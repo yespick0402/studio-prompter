@@ -10,3 +10,11 @@ Scope: first native C++17 / Qt 6.8.3 / CMake engine and compile/test lab. No HTM
 - CI: v2 branch only, Windows x64 MSVC 2022 and macOS arm64 macos-15, compile tests and lab, offscreen automated core regression. Existing main workflow untouched. No CI success until actual results read. PHASE 03 gate includes dual-platform passing CI and packaged runnable lab, so 03A is not completion.
 - Tests cover actual elapsed position, speed change/zero/negative, reverse hold/release, stall/end, selected character spacing and whole overwrite preserving other props, individual blank zero and paragraph spacing, visual wrap/row positions/snapshot revision.
 - Next: verify CI actual results and fix errors, add bounded cache/asynchronous layout & anchor tests, deploy test lab with licensing and platform packaging checks, then user PHASE 04 tests. Exact FPS/latency threshold measured on real equipment. Do not weaken tests to pass.
+
+## PHASE 03A first CI / local playback evidence
+- Source commit: b9ec43e260b174ad6d39e70eb587a23a2449638f.
+- CI run: https://github.com/yespick0402/studio-prompter/actions/runs/48741245253 . Branch push triggered automatically; observed jobs:
+- build (windows-2022, win64_msvc2022_64, windows-x64): in_progress; Compile native core, tests and lab=in_progress
+- build (macos-15, clang_64, mac-arm64): in_progress; Install pinned Qt=in_progress
+- Local Linux g++ C++17 isolated playback header compiled with -Wall -Wextra -Wpedantic -Werror; git blob 22c47e7be2139272e5e6a34c63a6c8079e5d210b matches the repository. 12/12 assertions PASS (elapsed time, speed change, zero limit, negative input, explicit restart, reverse, release, stall, end, beginning, NaN, reverse boundary). This is not the Qt or platform test result.
+- No executable package has been distributed. The CI workflow in 03A uploads test logs only. Dual-OS compile/tests and package/compliance gate remain outstanding until confirmed.

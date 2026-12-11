@@ -56,3 +56,12 @@
 
 ## 이후 작업 시 기록할 항목
 날짜 / 단계 ID / 사용자 요구·결정 / 변경 파일과 커밋 SHA / 자동 검사와 CI 링크 / 사용자 테스트 결과 / 미검증 및 차단 문제 / 다음 단계 및 진입 조건.
+
+
+## PHASE 03A first CI / local playback evidence
+- Source commit: b9ec43e260b174ad6d39e70eb587a23a2449638f.
+- CI run: https://github.com/yespick0402/studio-prompter/actions/runs/48741245253 . Branch push triggered automatically; observed jobs:
+- build (windows-2022, win64_msvc2022_64, windows-x64): in_progress; Compile native core, tests and lab=in_progress
+- build (macos-15, clang_64, mac-arm64): in_progress; Install pinned Qt=in_progress
+- Local Linux g++ C++17 isolated playback header compiled with -Wall -Wextra -Wpedantic -Werror; git blob 22c47e7be2139272e5e6a34c63a6c8079e5d210b matches the repository. 12/12 assertions PASS (elapsed time, speed change, zero limit, negative input, explicit restart, reverse, release, stall, end, beginning, NaN, reverse boundary). This is not the Qt or platform test result.
+- No executable package has been distributed. The CI workflow in 03A uploads test logs only. Dual-OS compile/tests and package/compliance gate remain outstanding until confirmed.
