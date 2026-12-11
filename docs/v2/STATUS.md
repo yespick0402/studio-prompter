@@ -1,11 +1,11 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-11 KST
-현재 단계: PHASE 04 — R1 재시도 3 (색상 인식 렌더링 검증)
+현재 단계: PHASE 04 — R1 자동검사 완료 / Windows·Mac 실사용 재검증 대기
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
 정식 2.0 배포: 없음
-신규 C++/Qt: Qt 6.12.1 Engine Lab v0.4.0; Windows·Mac 코어/패키지/통합 36/36 PASS; 물리 장비 검증 대기
+신규 C++/Qt: Qt 6.12.1 Engine Lab v0.4.1; Windows·Mac 코어/패키지/통합 68/68 PASS; 실사용 재검증 대기
 
 ## 확정된 사항
 - 기존 기능은 참고하고 UI/내부 엔진은 새로 설계한다. C++ + Qt 6 + CMake 방향, 웹 브라우저 엔진 미사용.
@@ -19,7 +19,7 @@
 | 01 기능 기획 | 완료 | 사용자 R1 기능 범위 승인 및 R2 A안 확정; PHASE01_FEATURE_PLAN.md |
 | 02 UI·UX | 기획 완료 | R2 이후 사용자 다음 진행 지시, R2 구현 기준 채택; 개별 사용자 실검증 미보고 |
 | 03 핵심 엔진 | 완료 | 03A–D 양 OS CI, 패키지 및 통합 검사 36/36 PASS; run 48750682947 |
-| 04 핵심 엔진 실사용 검증 | R1 수정 중 | Windows 사용자 보고, Lab v0.4.1 후보 CI; Mac/실제 성능 미검증 |
+| 04 핵심 엔진 실사용 검증 | 사용자 재검사 대기 | v0.4.1 R1 양 OS 통합 68/68 PASS, run 48762871998; 물리 GPU/FPS/전체 서식 지연 미해결 |
 | 05 편집 | 미착수 | |
 | 06 송출 | 미착수 | |
 | 07 부가 기능 | 미착수 | |
@@ -28,7 +28,7 @@
 | 10 정식 배포 | 미착수 | |
 
 ## 다음 작업 (순서)
-1. R1 v0.4.1 최신 CI 통과 및 패키지 확정 후 PHASE04_USER_TEST_PLAN.md에 따라 Windows x64와 Apple Silicon Mac에서 사용자 직접 검사. OS, 장비, 모니터 해상도/주사율, 진단 복사, 실제 서식/재생 결과 기록.
+1. PHASE04_USER_TEST_PLAN.md에 따라 확정 v0.4.1 패키지(run 48762871998)로 Windows x64와 Apple Silicon Mac에서 사용자 직접 재검사. OS, 장비, 모니터 해상도/주사율, 진단 복사, 실제 서식/재생 결과 기록.
 2. 10만 자 전체 서식 반영 지연 및 실제 GPU 프레임 성능을 측정하고 오류/미달 항목은 수정·자동 빌드·재검증. 목표 완화 또는 미검증 예외는 사용자 승인 필요.
 3. PHASE 04 통과 조건 충족 확인 후 PHASE 05 편집/대본 관리 진입. 기존 main 유지.
 
@@ -146,3 +146,12 @@
 - Keep real initial white-pixel gate unchanged. For long-document and reopened output require actual snapshot glyph pixels at matching positions/colors against a reference composed from visible row images, exclude letterbox/lead, require >30 expected and matching pixels and >=55% sample match with per-channel tolerance for resampling. Require same snapshot generation, fresh exposed native window, five cycles. Add pre-close 100k pixel gate and explicit red-only fixture including actual render and reopen; verify white count and colored glyph matches. Log expected/matched/white/actual bright counts and position/generation/exposure. This is stricter about placement/color than prior generic white threshold, not removing evidence or skipping failed cases. Reference uses same raster data, not an independent text shaping oracle. No product behavior change in this commit; real performance/physical GPU tests remain.
 
 - Retry 3 source acb12e7d518f7079341be3ee775581792d8b3b55; CI https://github.com/yespick0402/studio-prompter/actions/runs/48762871998. Observed source-notices completed/success; build (macos-15, clang_64, mac-arm64) in_progress/pending; build (windows-2022, win64_msvc2022_64, windows-x64) in_progress/pending. Qt source job PASS. No native package accepted until both full integration reports pass. Next inspect PIXELS expected/matched/white/actual_bright logs: verify whether previous failures were color-only false negatives or actual blank/misplaced rendering; correct actual bug if mismatch persists. Preserve previous rejected runs and 5-cycle checks. Main verified unchanged. No user action now; PHASE 04 remains open.
+
+## PHASE 04 R1 retry 3 — automated gate PASS (2026-12-11 KST)
+- Accepted for physical sample-only testing: Engine Lab v0.4.1, Qt 6.12.1, source acb12e7d518f7079341be3ee775581792d8b3b55; CI https://github.com/yespick0402/studio-prompter/actions/runs/48762871998 completed success. Both OS core regression, extracted package integrity and 68/68 integration checks PASS. No formal release and no PHASE 04 completion.
+- Windows x64 job 149907257502: manifest 333 entries, package artifact 16511462581 (21481210 bytes outer ZIP), evidence 16511737264, core logs 16511935039. Inner ZIP SHA256 7d7db199e861e728378467710bf1dbae39cdc9d39e7955454489b97e71b72c26.
+- Mac ARM64 job 149907257462: manifest 393 entries, package artifact 16511791645 (34160449 bytes outer ZIP), evidence 16510374492, core logs 16511806573. Inner ZIP SHA256 70a0facafb6bf28978638d1c91a98a03a15f92c46b679328dfa4ec323903072e. Source artifact 16510844251; Qt notices 16509299553. Artifact retention 30 days.
+- Color-probe evidence supports the previous false-negative hypothesis: 100k reference and actual had zero white pixels; before close Windows matched 4080/5415 and Mac 7300/8257 (tolerance-based check). After each of 5 fresh native window sessions Windows matched 5415/5415, Mac 8257/8257. Saturated red-only test before and after reopen Windows 3325/3325, Mac 6895/6895, zero white pixels. These are sampled expected bright glyph pixels matched within tolerance, not full image byte equality. Old white-only criterion would reject these renders. Earlier clipping defect separately corrected; cannot retrospectively prove all earlier runs were visually correct. Fresh native window recreation retained.
+- Integrated R1: exact 16:9 frame, distinct letterbox, consecutive Enter alignment, paused caret/preview navigation, actual app-local wheel and drag/playing locks, default 1/10 rows, custom key/count, duplicate/fixed-key rejection, Backspace, prior engine regressions, 100k anchor preservation, output lifecycle and exit PASS. Settings UI/save/restart and physical input, actual GPU, scroll/caret subjective feel still require user verification. Color test compares same snapshot raster reference, not independent shaping.
+- Current hosted software metrics: Windows 100k initial publish 5144.3 ms, incremental 11.0419 ms, whole style 5291.85 ms, preview/output callback fps 66.9852/91.2797. Mac initial 5913 ms, incremental 31.1386 ms, whole style 5979.22 ms, preview/output callback fps 12.0767/27.6885. 4304 reused blocks each. Full restyle still >5s in this fixture, not meeting immediate update goal. Different formatting from 03D (inherited red and larger style) and runner variation prevent direct like-for-like comparison. No claim physical FPS or total key-to-screen latency. Need physical performance data, optimize and retest before PHASE 05 if goals unmet.
+- Next: Windows and Mac physical test with v0.4.1 accepted packages (supersede v0.4.0). User feedback and copy diagnostics. Do not advance PHASE 05 until PHASE 04 gate met; do not relax targets. Existing main unchanged 65b6b95e92f4c5094dcdb32f22959ffa83f81365. No source code changes in this documentation checkpoint.
