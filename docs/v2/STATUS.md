@@ -83,3 +83,9 @@
 
 ## PHASE 03C implementation
 - Qt 보안 공지/공식 배포 문서 검토. 6.12.1로 갱신, macOS 14.4+ 최소 지원 변경(시험 기준), Windows x64 유지. Lab 0.3.0. Qt source/notice artifact, Windows/macOS ZIP, SHA-256, 추출 후 구조/서명/기본 실행 검사 workflow 구성. 결과 대기, 배포 완료 아님. PHASE03C_PACKAGING.md 참조.
+
+## 03C initial CI evidence
+- Source commit cc5fcfcb4c2691454d0448a72aa8d49762eb2335. CI https://github.com/yespick0402/studio-prompter/actions/runs/48748228788.
+- source-notices job 149857162969 completed/success; exact Qt source SHA-256 PASS, 297 extracted notice files. Artifacts: corresponding source 16501642054 (444373322 bytes); license notices 16501537487 (925907 bytes). 30-day retention, not a permanent source hosting solution for public distribution.
+- Observed matrix status: build (macos-15, clang_64, mac-arm64) in_progress/pending; build (windows-2022, win64_msvc2022_64, windows-x64) in_progress/pending. Package and launch results not yet confirmed at this checkpoint.
+- Qt 6.12 documented minimum macOS 14.4; actual package deployment target and compatibility need check. No production release or main changes.
