@@ -20,3 +20,6 @@ Implementation candidate, CI results pending. No production release.
 - Retry same gates; first failed run evidence retained. No user action or production release.
 
 - Retry commit 8b2f270d78b1dd80327539032984ec38c927f2f3; Actions run https://github.com/yespick0402/studio-prompter/actions/runs/48748812722. Local synthetic dependency filter check PASS: architecture header, @rpath and system dependency paths accepted; external runner SDK dependency rejected. Real package validation still required.
+
+- Local CI-only package_checks.py exact Git blob f60e70add44b6514509440f955e34b558959afc2: synthetic package manifest creation/readback PASS on both simulated package layouts; expected rejection PASS for tampered DLL, wrong PE machine architecture and absolute escaping symlink. These are checker tests, not actual packaged binaries or real OS launches.
+- R1 source-notices succeeded, artifacts 16502359046 (Qt source) and 16502304306 (notice set). Observed R1 matrix: build (windows-2022, win64_msvc2022_64, windows-x64) in_progress/pending Configure Windows; build (macos-15, clang_64, mac-arm64) in_progress/pending Upload verified test package. Follow current Actions run before claiming 03C completed.
