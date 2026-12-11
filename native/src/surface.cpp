@@ -58,6 +58,7 @@ QSGNode *Surface::updatePaintNode(QSGNode *old,UpdatePaintNodeData*){
     renderedRows_.store(int(root->images.size()),std::memory_order_release);
     renderedMarks_.store(int(root->marks.size()),std::memory_order_release);
     renderedGeneration_.store(s.generation,std::memory_order_release);
+    renderSerial_.fetch_add(1,std::memory_order_release);
     return root;
 }
 }

@@ -10,13 +10,14 @@ public:
     void setPosition(double value);
     void setOptions(bool enter,bool lead,bool flipX=false,bool flipY=false);
     quint64 renderedGeneration() const {return renderedGeneration_.load(std::memory_order_acquire);}
+    quint64 renderSerial() const {return renderSerial_.load(std::memory_order_acquire);}
     int renderedRows() const {return renderedRows_.load(std::memory_order_acquire);}
     int renderedMarks() const {return renderedMarks_.load(std::memory_order_acquire);}
 protected:
     QSGNode *updatePaintNode(QSGNode *old,UpdatePaintNodeData *) override;
     void geometryChange(const QRectF &now,const QRectF &before) override;
 private:
-    std::atomic<quint64> renderedGeneration_{0};
+    std::atomic<quint64> renderedGeneration_{0},renderSerial_{0};
     std::atomic<int> renderedRows_{0},renderedMarks_{0};
     SnapshotPtr snapshot_;
     double position_=0;

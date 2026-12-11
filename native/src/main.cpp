@@ -281,7 +281,7 @@ int Lab::integration(QTextStream &log){
         check(waitLayout()&&renderReady()&&fmtAt(0).fontLetterSpacing()==3&&fmtAt(editor_->document()->characterCount()-4).fontLetterSpacing()==3,"100k whole style change published");
         log<<"METRIC whole_style_worker_ms="<<layoutMs_<<" publish_ms="<<changeMs_<<"\n";
         playback_.reset();
-        for(int i=0;i<5;++i){output_->close();QCoreApplication::processEvents();button("output")->click();check(renderReady()&&output_->isVisible(),"output close and reopen");}
+        for(int i=0;i<5;++i){const auto serial=outSurface_->renderSerial();output_->close();QCoreApplication::processEvents();button("output")->click();outSurface_->update();check(renderReady()&&until([&]{return output_->isVisible()&&outSurface_->renderSerial()>serial;})&&visibleInk(output_->grabWindow()),"output close and reopen with new rendered pixels");}
         speed_->setValue(10);play_->click();until([]{return false;},400);
         auto pm=previewMeter_->read(),om=outputMeter_->read();
         log<<"METRIC preview_callbacks="<<pm.samples<<" output_callbacks="<<om.samples<<" preview_fps="<<pm.fps<<" output_fps="<<om.fps<<"\n";
@@ -300,5 +300,6 @@ int main(int argc,char **argv){QApplication app(argc,argv);app.setApplicationNam
         QFile report(args[test+1]);if(!report.open(QIODevice::WriteOnly|QIODevice::Text|QIODevice::Truncate))return 2;
         QTextStream log(&report);
         QTimer::singleShot(0,&app,[&]{const int result=lab.integration(log);app.exit(result);});
+        return app.exec(); // Keep report and stream alive until integration finishes.
     }else if(args.contains("--smoke"))QTimer::singleShot(500,&app,&QCoreApplication::quit);
     return app.exec();}
