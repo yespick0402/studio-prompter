@@ -144,7 +144,7 @@ public:
         editor_->userScroll=[this]{followEditorScroll();};
         connect(editor_->verticalScrollBar(),&QScrollBar::sliderMoved,this,[this](int){followEditorScroll();});
         connect(editor_->document(),&QTextDocument::contentsChange,this,[this](int at,int removed,int added){if(snapshot_&&removed!=added)edits_.append(TextEdit{at,removed,added});});
-        connect(editor_->document(),&QTextDocument::contentsChanged,this,[this]{++revision_;layoutDirty_=true;changeClock_.restart();worker_.cancel();});
+        connect(editor_->document(),&QTextDocument::contentsChanged,this,[this]{++revision_;layoutDirty_=true;changeClock_.restart();worker_.cancel();if(!syncing_&&editor_->hasFocus()&&playback_.mode()==Playback::Mode::Paused)pendingFollow_=editor_->textCursor().position();});
         connect(play_,&QPushButton::clicked,this,[this]{pendingFollow_=-1;playback_.toggle();refreshControls();setFocus();});
         connect(zero,&QPushButton::clicked,this,[this]{goStart();setFocus();});
         connect(speed_,qOverload<int>(&QSpinBox::valueChanged),this,[this](int v){playback_.setSpeed(v);refreshControls();});
@@ -401,21 +401,23 @@ int Lab::integration(QTextStream &log){
         previewNavigate(-80);
         check(editor_->textCursor().position()==snapshot_->anchorAt(playback_.position()),"paused preview navigation maps back to editor");
         // Exercise the actual QQuickItem event handlers via window-local input events.
-        auto beforeWheel=playback_.position();auto centerPoint=preview_->canvasRect().center();
+        playback_.seek(0);auto beforeWheel=playback_.position();auto centerPoint=preview_->canvasRect().center();
         QWheelEvent wheel(centerPoint,previewWindow_->mapToGlobal(centerPoint.toPoint()),QPoint(),QPoint(0,-120),Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);
         QCoreApplication::sendEvent(previewWindow_,&wheel);
-        check(playback_.position()>beforeWheel||playback_.position()==playback_.end(),"paused preview wheel event");
+        check(playback_.position()>beforeWheel,"paused preview wheel event");
         playback_.seek(0);playback_.setSpeed(10);playback_.toggle();beforeWheel=playback_.position();
         QWheelEvent wheelPlaying(centerPoint,previewWindow_->mapToGlobal(centerPoint.toPoint()),QPoint(),QPoint(0,-120),Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);
         QCoreApplication::sendEvent(previewWindow_,&wheelPlaying);
         check(playback_.position()==beforeWheel,"playing preview wheel locked");
         playback_.pause();editor_->clearFocus();setFocus();if(auto *f=QApplication::focusWidget())f->clearFocus();
+        QString rowTest;for(int i=0;i<24;++i)rowTest+=QStringLiteral("시험 줄 %1\n").arg(i+1);
+        editor_->setPlainText(rowTest);check(waitLayout()&&renderReady()&&snapshot_->rows.size()>15,"multirow shortcut fixture");
         lineKeys_=LineKeys{};check(lineKeys_.valid(),"two default line shortcut groups");
         auto bad=lineKeys_;bad.keys[1]=bad.keys[0];check(!bad.valid(),"duplicate line key rejected");
         bad=lineKeys_;bad.keys[0]=QKeySequence(Qt::Key_Backspace);check(!bad.valid(),"reset shortcut collision rejected");
         playback_.seek(0);double expected=0;for(int i=0;i<10;++i)expected=snapshot_->step(expected,1);
         key(QEvent::KeyPress,Qt::Key_Down,Qt::ShiftModifier|Qt::AltModifier);
-        check(std::abs(playback_.position()-expected)<.01,"ten row shortcut");
+        check(expected<snapshot_->end&&std::abs(playback_.position()-expected)<.01,"ten row shortcut without end clamp");
         lineKeys_.keys[3]=QKeySequence(Qt::CTRL|Qt::Key_Down);lineKeys_.counts[1]=2;check(lineKeys_.valid(),"custom key and count valid");
         playback_.seek(0);expected=snapshot_->step(snapshot_->step(0,1),1);
         key(QEvent::KeyPress,Qt::Key_Down,Qt::ControlModifier);check(std::abs(playback_.position()-expected)<.01,"custom key moves configured rows");

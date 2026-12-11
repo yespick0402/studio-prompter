@@ -93,3 +93,5 @@ Report actual results; failure reproduction and copied diagnostics without perso
 10. Shift+Alt+↑/↓ 10줄 이동
 11. 두 그룹 키 및 줄 수 변경, 중복 거부, 재실행 유지, 기본값 복원
 12. 기존 29개 검증 중 미검사 및 실패 항목, 실제 FPS 및 10만 자 반영 지연
+
+- R1 initial run 48759857086: macOS compile/core/manifests passed; integration failed at actual rendered text pixels after new clipping node. Suspected missing rectangular clip geometry, added QSGGeometry + explicit dirty flag and retained real pixel test; failure not waived. Strengthened paused wheel and ten-row test fixtures (no end clamp), and paused content edit follow even when cursor offset unchanged. New candidate awaits dual-platform CI. Initial package not accepted.

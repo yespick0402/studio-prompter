@@ -4,6 +4,7 @@
 #include <QSGSimpleRectNode>
 #include <QSGTransformNode>
 #include <QSGClipNode>
+#include <QSGGeometry>
 #include <QSGTexture>
 #include <QMatrix4x4>
 #include <map>
@@ -20,7 +21,7 @@ struct Root:QSGNode{
     QSGTransformNode *track=new QSGTransformNode;
     QSGSimpleRectNode *lead=new QSGSimpleRectNode;
     std::map<int,QSGSimpleTextureNode*> images,marks;
-    Root(){appendChildNode(canvas);canvas->appendChildNode(clip);clip->setIsRectangular(true);clip->appendChildNode(background);clip->appendChildNode(track);clip->appendChildNode(lead);background->setColor(Qt::black);}
+    Root(){appendChildNode(canvas);canvas->appendChildNode(clip);clip->setIsRectangular(true);auto *geometry=new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(),4);geometry->setDrawingMode(QSGGeometry::DrawTriangleStrip);clip->setGeometry(geometry);clip->setFlag(QSGNode::OwnsGeometry,true);clip->appendChildNode(background);clip->appendChildNode(track);clip->appendChildNode(lead);background->setColor(Qt::black);}
     void clear(){for(auto &entry:images){track->removeChildNode(entry.second);delete entry.second;}images.clear();for(auto &entry:marks){track->removeChildNode(entry.second);delete entry.second;}marks.clear();}
 };
 QSGSimpleTextureNode *makeTexture(QQuickWindow *window,QSGNode *parent,const QImage &image,const QRectF &rect){
@@ -67,7 +68,8 @@ QSGNode *Surface::updatePaintNode(QSGNode *old,UpdatePaintNodeData*){
     const double scale=std::min(width()/s.width,height()/s.height);
     QMatrix4x4 canvas;canvas.translate((width()-s.width*scale)/2,(height()-s.height*scale)/2);
     canvas.scale(scale);if(flipX_){canvas.translate(s.width,0);canvas.scale(-1,1);}if(flipY_){canvas.translate(0,s.height);canvas.scale(1,-1);}root->canvas->setMatrix(canvas);
-    root->clip->setClipRect(QRectF(0,0,s.width,s.height));
+    const QRectF bounds(0,0,s.width,s.height);
+    if(root->clip->clipRect()!=bounds){QSGGeometry::updateRectGeometry(root->clip->geometry(),bounds);root->clip->setClipRect(bounds);root->clip->markDirty(QSGNode::DirtyGeometry);}
     root->background->setRect(QRectF(0,0,s.width,s.height));
     const double shift=s.height/2.0-position_;
     QMatrix4x4 track;track.translate(0,shift);root->track->setMatrix(track);
