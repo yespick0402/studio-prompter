@@ -29,6 +29,15 @@
 #include <QScreen>
 #include <QSignalBlocker>
 #include <QMessageBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QFormLayout>
+#include <QKeySequenceEdit>
+#include <QSettings>
+#include <QScrollBar>
+#include <QWheelEvent>
+#include <QKeySequence>
+#include <array>
 #include <QClipboard>
 #include <QFile>
 #include <QTextStream>
@@ -41,10 +50,44 @@
 #include <functional>
 using namespace prompter;
 
+// Preserve current paragraph attributes across consecutive Enter presses.
+class ScriptEdit final : public QTextEdit {
+public:
+    using QTextEdit::QTextEdit;
+    std::function<void()> userScroll;
+protected:
+    void keyPressEvent(QKeyEvent *e) override {
+        const auto mods=e->modifiers() & ~Qt::KeypadModifier;
+        if(!isReadOnly()&&(e->key()==Qt::Key_Return||e->key()==Qt::Key_Enter)&&mods==Qt::NoModifier){
+            auto c=textCursor();c.beginEditBlock();
+            if(c.hasSelection())c.removeSelectedText();
+            auto block=c.blockFormat();auto ch=c.charFormat();
+            // Do not copy an explicitly tuned empty-line factor into new paragraphs.
+            block.clearProperty(BlankFactor);
+            c.insertBlock(block,ch);c.endEditBlock();setTextCursor(c);ensureCursorVisible();e->accept();return;
+        }
+        QTextEdit::keyPressEvent(e);
+    }
+    void wheelEvent(QWheelEvent *e) override {QTextEdit::wheelEvent(e);if(userScroll)userScroll();}
+};
+struct LineKeys {
+    std::array<QKeySequence,4> keys{QKeySequence(Qt::SHIFT|Qt::Key_Up),QKeySequence(Qt::SHIFT|Qt::Key_Down),QKeySequence(Qt::SHIFT|Qt::ALT|Qt::Key_Up),QKeySequence(Qt::SHIFT|Qt::ALT|Qt::Key_Down)};
+    std::array<int,2> counts{1,10};
+    bool valid()const{
+        const std::array<QKeySequence,5> fixed{QKeySequence(Qt::Key_Space),QKeySequence(Qt::Key_Left),QKeySequence(Qt::Key_Right),QKeySequence(Qt::SHIFT|Qt::Key_Left),QKeySequence(Qt::Key_Backspace)};
+        for(int i=0;i<4;++i){
+            if(keys[i].count()!=1||keys[i].isEmpty()||keys[i][0].key()==Qt::Key_unknown)return false;
+            for(int j=0;j<i;++j)if(keys[i]==keys[j])return false;
+            for(const auto &k:fixed)if(keys[i]==k)return false;
+        }
+        return counts[0]>=1&&counts[0]<=100&&counts[1]>=1&&counts[1]<=100;
+    }
+    int delta(const QKeySequence &k)const{for(int i=0;i<4;++i)if(keys[i]==k)return (i%2?1:-1)*counts[i/2];return 0;}
+};
 class Lab final : public QWidget {
 public:
     Lab(){
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — ENGINE LAB (PHASE 03D · v0.4.0)"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — ENGINE LAB (PHASE 04 R1 · v0.4.1)"));resize(1280,760);
         auto *main=new QVBoxLayout(this);auto *top=new QHBoxLayout;
         main->addWidget(new QLabel(QStringLiteral("핵심 엔진 검증용 · 실제 방송 사용 금지 · 저장 기능 미구현")));
         main->addLayout(top);
@@ -58,12 +101,13 @@ public:
         auto *blankSelect=new QPushButton(QStringLiteral("현재 빈 줄 선택"));blankSelect->setObjectName("blankSelect");top->addWidget(blankSelect);
         auto *center=new QPushButton(QStringLiteral("중앙 정렬"));top->addWidget(center);
         auto *split=new QSplitter;main->addWidget(split,1);
-        editor_=new QTextEdit;editor_->setAcceptRichText(false);
+        editor_=new ScriptEdit;editor_->setAcceptRichText(false);
         QFont start=QApplication::font();start.setPixelSize(45);editor_->document()->setDefaultFont(start);
         editor_->setPlainText(QStringLiteral("안녕하세요. 여러분.\n오늘 방송을 시작하겠습니다.\n\n이 문장은 글자별 서식을 시험하는 문장입니다.\n\n여러분과 함께하는 시간을 소개합니다.\n한글과 English 123을 함께 확인합니다.\n마지막 문장입니다."));
         applyAlignment(*editor_->document(),QTextCursor(editor_->document()),Qt::AlignHCenter);
         split->addWidget(editor_);
-        auto *view=new QQuickWindow;view->setColor(Qt::black);previewWindow_=view;preview_=makeSurface(view);attachMeter(view,previewMeter_);
+        auto *view=new QQuickWindow;view->setColor(QColor("#343a44"));previewWindow_=view;preview_=makeSurface(view);
+        preview_->setNavigation([this](double delta){previewNavigate(delta);},[this]{return playback_.mode()==Playback::Mode::Paused;});attachMeter(view,previewMeter_);
         auto *container=QWidget::createWindowContainer(view);container->setMinimumWidth(300);split->addWidget(container);split->setSizes({600,600});
         auto *controls=new QHBoxLayout;main->addLayout(controls);
         play_=new QPushButton(QStringLiteral("재생"));controls->addWidget(play_);
@@ -76,7 +120,10 @@ public:
         auto *output=new QPushButton(QStringLiteral("송출 테스트창"));output->setObjectName("output");controls->addWidget(output);
         auto *longText=new QPushButton(QStringLiteral("10만 자 시험 대본"));longText->setObjectName("longText");controls->addWidget(longText);
         controls->addStretch();
-        main->addWidget(new QLabel(QStringLiteral("조작 영역에서 Space 재생/정지 · ←/→ 속도 · Shift+← 누름 역재생 · Shift+↑/↓ 줄 이동")));
+        auto *settings=new QPushButton(QStringLiteral("줄 이동 설정"));settings->setObjectName("lineSettings");controls->addWidget(settings);
+        connect(settings,&QPushButton::clicked,this,[this]{editLineKeys();});
+        keyHint_=new QLabel;keyHint_->setWordWrap(true);main->addWidget(keyHint_);
+        loadLineKeys();updateKeyHint();
         timeline_=new QSlider(Qt::Horizontal);timeline_->setRange(0,10000);main->addWidget(timeline_);
         status_=new QLabel;main->addWidget(status_);metrics_=new QLabel;metrics_->setWordWrap(true);main->addWidget(metrics_);
         auto *copyMetrics=new QPushButton(QStringLiteral("진단 정보 복사"));main->addWidget(copyMetrics);
@@ -93,11 +140,13 @@ public:
         connect(center,&QPushButton::clicked,this,[this]{applyAlignment(*editor_->document(),editor_->textCursor(),Qt::AlignHCenter);});
         connect(blankSelect,&QPushButton::clicked,this,[this]{auto b=editor_->textCursor().block();explicitBlank_=b.text().trimmed().isEmpty()?b.position():-1;status_->setText(explicitBlank_>=0?QStringLiteral("현재 빈 줄 선택"):QStringLiteral("빈 줄에 커서를 놓으세요."));});
         connect(blank,qOverload<double>(&QDoubleSpinBox::valueChanged),this,[this](double v){if(!applyBlankFactor(*editor_->document(),editor_->textCursor(),v,explicitBlank_))status_->setText(QStringLiteral("선택한 영역에 빈 줄 없음"));});
-        connect(editor_,&QTextEdit::cursorPositionChanged,this,[this]{explicitBlank_=-1;});
+        connect(editor_,&QTextEdit::cursorPositionChanged,this,[this]{explicitBlank_=-1;if(!syncing_&&editor_->hasFocus())followEditor(editor_->textCursor().position());});
+        editor_->userScroll=[this]{followEditorScroll();};
+        connect(editor_->verticalScrollBar(),&QScrollBar::sliderMoved,this,[this](int){followEditorScroll();});
         connect(editor_->document(),&QTextDocument::contentsChange,this,[this](int at,int removed,int added){if(snapshot_&&removed!=added)edits_.append(TextEdit{at,removed,added});});
         connect(editor_->document(),&QTextDocument::contentsChanged,this,[this]{++revision_;layoutDirty_=true;changeClock_.restart();worker_.cancel();});
-        connect(play_,&QPushButton::clicked,this,[this]{playback_.toggle();refreshControls();setFocus();});
-        connect(zero,&QPushButton::clicked,this,[this]{playback_.reset();refreshControls();setFocus();});
+        connect(play_,&QPushButton::clicked,this,[this]{pendingFollow_=-1;playback_.toggle();refreshControls();setFocus();});
+        connect(zero,&QPushButton::clicked,this,[this]{goStart();setFocus();});
         connect(speed_,qOverload<int>(&QSpinBox::valueChanged),this,[this](int v){playback_.setSpeed(v);refreshControls();});
         connect(minus,&QPushButton::clicked,this,[this]{playback_.adjust(-2);refreshControls();setFocus();});
         connect(plus,&QPushButton::clicked,this,[this]{playback_.adjust(2);refreshControls();setFocus();});
@@ -108,7 +157,7 @@ public:
             if(!output_){output_=std::make_unique<QQuickWindow>();output_->setTitle(QStringLiteral("송출 엔진 테스트 — 정식 송출 아님"));output_->setColor(Qt::black);outSurface_=makeSurface(output_.get());attachMeter(output_.get(),outputMeter_);output_->resize(960,540);if(snapshot_)outSurface_->setSnapshot(snapshot_);}
             options();outSurface_->setPosition(playback_.position());output_->show();
         });
-        connect(timeline_,&QSlider::sliderMoved,this,[this](int v){playback_.seek(playback_.end()*v/10000.0);});
+        connect(timeline_,&QSlider::sliderMoved,this,[this](int v){pendingFollow_=-1;playback_.seek(playback_.end()*v/10000.0);syncEditorFromPreview();});
         setFocusPolicy(Qt::StrongFocus);qApp->installEventFilter(this);
         connect(qApp,&QGuiApplication::applicationStateChanged,this,[this](Qt::ApplicationState s){if(s!=Qt::ApplicationActive){playback_.releaseReverse();refreshControls();}});
         changeClock_.start();startLayout();clock_.start();timer_.setTimerType(Qt::PreciseTimer);timer_.setInterval(8);
@@ -126,14 +175,76 @@ protected:
         QWidget *f=QApplication::focusWidget();
         if(f&&(qobject_cast<QTextEdit*>(f)||qobject_cast<QLineEdit*>(f)||qobject_cast<QAbstractSpinBox*>(f)||qobject_cast<QComboBox*>(f)||editor_->isAncestorOf(f)))return false;
         if(QApplication::activeModalWidget())return false;
-        if(e->modifiers()==Qt::ShiftModifier && e->key()==Qt::Key_Left){if(!e->isAutoRepeat())playback_.beginReverse(2);refreshControls();return true;}
-        if(e->modifiers()==Qt::ShiftModifier&&(e->key()==Qt::Key_Up||e->key()==Qt::Key_Down)){if(snapshot_)playback_.seek(snapshot_->step(playback_.position(),e->key()==Qt::Key_Up?-1:1));return true;}
+        if(e->modifiers()==Qt::ShiftModifier && e->key()==Qt::Key_Left){pendingFollow_=-1;if(!e->isAutoRepeat())playback_.beginReverse(2);refreshControls();return true;}
+        const int lines=lineKeys_.delta(QKeySequence(e->keyCombination()));
+        if(lines){moveLines(lines);return true;}
         if(e->modifiers()!=Qt::NoModifier)return false;
-        if(e->key()==Qt::Key_Space&&!e->isAutoRepeat()){playback_.toggle();refreshControls();return true;}
+        if(e->key()==Qt::Key_Backspace){if(!e->isAutoRepeat())goStart();return true;}
+        if(e->key()==Qt::Key_Space&&!e->isAutoRepeat()){pendingFollow_=-1;playback_.toggle();refreshControls();return true;}
         if(e->key()==Qt::Key_Left||e->key()==Qt::Key_Right){playback_.adjust(e->key()==Qt::Key_Left?-2:2);refreshControls();return true;}
         return false;
     }
 private:
+    void loadLineKeys(){
+        if(QCoreApplication::arguments().contains("--integration"))return;
+        QSettings settings;settings.beginGroup("EngineLabLineKeysR1");LineKeys candidate;
+        for(int i=0;i<4;++i)candidate.keys[i]=QKeySequence::fromString(settings.value(QString("key%1").arg(i),candidate.keys[i].toString(QKeySequence::PortableText)).toString(),QKeySequence::PortableText);
+        for(int i=0;i<2;++i)candidate.counts[i]=settings.value(QString("count%1").arg(i),candidate.counts[i]).toInt();
+        if(candidate.valid())lineKeys_=candidate;
+    }
+    void updateKeyHint(){
+        keyHint_->setText(QStringLiteral("Space 재생/정지 · ←/→ 속도 · Shift+← 역재생 · Backspace 처음 | %1 / %2 : %3줄 · %4 / %5 : %6줄")
+            .arg(lineKeys_.keys[0].toString(QKeySequence::NativeText),lineKeys_.keys[1].toString(QKeySequence::NativeText)).arg(lineKeys_.counts[0])
+            .arg(lineKeys_.keys[2].toString(QKeySequence::NativeText),lineKeys_.keys[3].toString(QKeySequence::NativeText)).arg(lineKeys_.counts[1]));
+    }
+    void editLineKeys(){
+        QDialog dialog(this);dialog.setWindowTitle(QStringLiteral("줄 이동 단축키 설정"));auto *form=new QFormLayout(&dialog);
+        std::array<QKeySequenceEdit*,4> keys{};std::array<QSpinBox*,2> counts{};
+        const std::array<QString,4> names{QStringLiteral("이동 1 — 이전"),QStringLiteral("이동 1 — 다음"),QStringLiteral("이동 2 — 이전"),QStringLiteral("이동 2 — 다음")};
+        for(int i=0;i<4;++i){
+            keys[i]=new QKeySequenceEdit(lineKeys_.keys[i],&dialog);keys[i]->setMaximumSequenceLength(1);form->addRow(names[i],keys[i]);
+            if(i%2){counts[i/2]=new QSpinBox(&dialog);counts[i/2]->setRange(1,100);counts[i/2]->setValue(lineKeys_.counts[i/2]);form->addRow(QStringLiteral("한 번에 이동할 줄 수"),counts[i/2]);}
+        }
+        auto *reset=new QPushButton(QStringLiteral("기본값 복원"),&dialog);form->addRow(reset);
+        auto *buttons=new QDialogButtonBox(QDialogButtonBox::Save|QDialogButtonBox::Cancel,&dialog);form->addRow(buttons);
+        connect(reset,&QPushButton::clicked,&dialog,[&]{LineKeys d;for(int i=0;i<4;++i)keys[i]->setKeySequence(d.keys[i]);for(int i=0;i<2;++i)counts[i]->setValue(d.counts[i]);});
+        connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+        connect(buttons,&QDialogButtonBox::accepted,&dialog,[&]{
+            LineKeys c;for(int i=0;i<4;++i)c.keys[i]=keys[i]->keySequence();for(int i=0;i<2;++i)c.counts[i]=counts[i]->value();
+            if(!c.valid()){QMessageBox::warning(&dialog,QStringLiteral("단축키 확인"),QStringLiteral("빈 키, 중복 키, 재생/속도/역재생/처음 단축키와 충돌하는 키는 사용할 수 없습니다."));return;}
+            bool single=false;for(const auto &k:c.keys)if(k[0].keyboardModifiers()==Qt::NoModifier)single=true;
+            if(single&&QMessageBox::question(&dialog,QStringLiteral("오조작 주의"),QStringLiteral("조합키가 아닌 단일 키로 줄 이동을 지정할까요? 방송 중 의도하지 않은 이동이 발생할 수 있습니다."))!=QMessageBox::Yes)return;
+            lineKeys_=c;QSettings settings;settings.beginGroup("EngineLabLineKeysR1");
+            for(int i=0;i<4;++i)settings.setValue(QString("key%1").arg(i),c.keys[i].toString(QKeySequence::PortableText));
+            for(int i=0;i<2;++i)settings.setValue(QString("count%1").arg(i),c.counts[i]);
+            settings.endGroup();settings.sync();updateKeyHint();dialog.accept();
+        });dialog.exec();setFocus();
+    }
+    void goStart(){pendingFollow_=-1;playback_.reset();syncEditorFromPreview();refreshControls();}
+    void moveLines(int n){
+        if(!snapshot_)return;pendingFollow_=-1;
+        double p=playback_.position();for(int i=0;i<std::abs(n);++i)p=snapshot_->step(p,n>0?1:-1);
+        playback_.seek(p);syncEditorFromPreview();
+    }
+    void followEditor(int offset){
+        if(syncing_||playback_.mode()!=Playback::Mode::Paused)return;
+        if(!snapshot_||snapshot_->generation!=revision_){pendingFollow_=offset;return;}
+        pendingFollow_=-1;playback_.seek(snapshot_->positionFor(offset));
+    }
+    void followEditorScroll(){
+        if(syncing_||playback_.mode()!=Playback::Mode::Paused)return;
+        followEditor(editor_->cursorForPosition(QPoint(editor_->viewport()->width()/2,editor_->viewport()->height()/2)).position());
+    }
+    void syncEditorFromPreview(){
+        if(syncing_||!snapshot_||snapshot_->generation!=revision_||playback_.mode()!=Playback::Mode::Paused)return;
+        syncing_=true;QTextCursor c(editor_->document());
+        c.setPosition(std::clamp(snapshot_->anchorAt(playback_.position()),0,editor_->document()->characterCount()-1));
+        editor_->setTextCursor(c);editor_->ensureCursorVisible();syncing_=false;
+    }
+    void previewNavigate(double delta){
+        if(playback_.mode()!=Playback::Mode::Paused)return;
+        pendingFollow_=-1;playback_.seek(playback_.position()+delta);syncEditorFromPreview();
+    }
     Surface *makeSurface(QQuickWindow *w){
         auto *s=new Surface(w->contentItem());auto resize=[s,w]{s->setSize(QSizeF(w->width(),w->height()));};
         connect(w,&QQuickWindow::widthChanged,s,resize);connect(w,&QQuickWindow::heightChanged,s,resize);resize();return s;
@@ -155,6 +266,8 @@ private:
                 auto next=std::move(result->snapshot);
                 const double position=snapshot_?remapPosition(*snapshot_,*next,playback_.position(),edits_):0;
                 snapshot_=std::move(next);edits_.clear();playback_.setEnd(snapshot_->end);playback_.seek(position);
+                if(pendingFollow_>=0&&playback_.mode()==Playback::Mode::Paused)playback_.seek(snapshot_->positionFor(pendingFollow_));
+                pendingFollow_=-1;
                 preview_->setSnapshot(snapshot_);if(outSurface_)outSurface_->setSnapshot(snapshot_);
                 layoutError_.clear();layoutMs_=result->milliseconds;changeMs_=changeClock_.nsecsElapsed()/1e6;
             }else layoutError_=result->error;
@@ -180,7 +293,8 @@ private:
                 .arg(captureMs_,0,'f',1).arg(layoutMs_,0,'f',1).arg(changeMs_,0,'f',1).arg(snapshot_?double(snapshot_->compressedBytes)/1048576:0,0,'f',1).arg(snapshot_?snapshot_->reusedBlocks:0).arg(meterText(previewWindow_,previewMeter_),meterText(output_.get(),outputMeter_)));
         }
     }
-    QTextEdit *editor_=nullptr;Surface *preview_=nullptr,*outSurface_=nullptr;QPushButton *play_=nullptr;QSpinBox *speed_=nullptr;QSlider *timeline_=nullptr;QLabel *status_=nullptr,*metrics_=nullptr;QQuickWindow *previewWindow_=nullptr;
+    LineKeys lineKeys_;QLabel *keyHint_=nullptr;bool syncing_=false;int pendingFollow_=-1;
+    ScriptEdit *editor_=nullptr;Surface *preview_=nullptr,*outSurface_=nullptr;QPushButton *play_=nullptr;QSpinBox *speed_=nullptr;QSlider *timeline_=nullptr;QLabel *status_=nullptr,*metrics_=nullptr;QQuickWindow *previewWindow_=nullptr;
     std::unique_ptr<QQuickWindow> output_;SnapshotPtr snapshot_;Playback playback_;QElapsedTimer clock_;QTimer timer_;
     AsyncLayout worker_;QVector<TextEdit> edits_;QElapsedTimer changeClock_;quint64 revision_=1;bool layoutDirty_=true,lead_=true,enter_=false,mirror_=false;int explicitBlank_=-1,metricTick_=0;QString layoutError_;double captureMs_=0,layoutMs_=0,changeMs_=0;
     std::shared_ptr<FrameMeter> previewMeter_=std::make_shared<FrameMeter>(),outputMeter_=std::make_shared<FrameMeter>();
@@ -217,6 +331,12 @@ int Lab::integration(QTextStream &log){
         log<<"GRAPHICS_API preview="<<int(previewWindow_->rendererInterface()->graphicsApi())<<" output="<<int(output_->rendererInterface()->graphicsApi())<<"\n";
         check(previewWindow_->rendererInterface()->graphicsApi()==QSGRendererInterface::Software&&output_->rendererInterface()->graphicsApi()==QSGRendererInterface::Software,"software scene graph backend");
         check(visibleInk(previewWindow_->grabWindow())&&visibleInk(output_->grabWindow()),"both actual rendered images contain text pixels");
+        auto rect=preview_->canvasRect();
+        check(rect.width()>0&&std::abs(rect.width()/rect.height()-960.0/540)<.001,"preview canvas exact 16:9");
+        auto previewImage=previewWindow_->grabWindow();
+        const double sx=previewImage.width()/preview_->width(),sy=previewImage.height()/preview_->height();
+        if(rect.top()>3||rect.left()>3){auto outside=previewImage.pixelColor(1,1);auto inside=previewImage.pixelColor(int(rect.center().x()*sx),int((rect.top()+2)*sy));check(outside.red()>15&&inside.red()<10,"preview outside distinct from black canvas");}
+        else check(std::abs(rect.width()-preview_->width())<1&&std::abs(rect.height()-preview_->height())<1,"preview fits exactly when ratios match");
         toggle("enter")->setChecked(true);
         check(until([&]{return preview_->renderedMarks()>0&&outSurface_->renderedMarks()==0;}),"Enter overlay preview only");
         toggle("enter")->setChecked(false);
@@ -268,12 +388,45 @@ int Lab::integration(QTextStream &log){
         // Real successive edits cancel superseded calculation and publish only latest.
         edit=QTextCursor(editor_->document());edit.movePosition(QTextCursor::End);edit.insertText(" A");startLayout();edit.insertText(" B");edit.insertText(" C");
         check(waitLayout()&&renderReady()&&snapshot_->input.blocks.back().text.endsWith(" A B C"),"rapid edits latest generation");
+        // User regression: actual editor Enter event, paused bidirectional navigation, configurable row groups.
+        editor_->setPlainText(QStringLiteral("중앙정렬\n두 번째 줄\n세 번째 줄"));
+        applyAlignment(*editor_->document(),QTextCursor(editor_->document()),Qt::AlignHCenter);
+        auto c=editor_->textCursor();c.movePosition(QTextCursor::End);editor_->setTextCursor(c);editor_->setFocus();
+        for(int i=0;i<2;++i){QKeyEvent e(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QCoreApplication::sendEvent(editor_,&e);}
+        editor_->insertPlainText(QStringLiteral("새 문단"));
+        check(editor_->document()->lastBlock().blockFormat().alignment().testFlag(Qt::AlignHCenter)&&editor_->document()->lastBlock().previous().blockFormat().alignment().testFlag(Qt::AlignHCenter),"two Enter preserve paragraph alignment");
+        check(waitLayout()&&renderReady(),"consecutive Enter layout published");
+        followEditor(editor_->textCursor().position());
+        check(std::abs(playback_.position()-snapshot_->positionFor(editor_->textCursor().position()))<.01,"paused caret maps to preview visual row");
+        previewNavigate(-80);
+        check(editor_->textCursor().position()==snapshot_->anchorAt(playback_.position()),"paused preview navigation maps back to editor");
+        // Exercise the actual QQuickItem event handlers via window-local input events.
+        auto beforeWheel=playback_.position();auto centerPoint=preview_->canvasRect().center();
+        QWheelEvent wheel(centerPoint,previewWindow_->mapToGlobal(centerPoint.toPoint()),QPoint(),QPoint(0,-120),Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);
+        QCoreApplication::sendEvent(previewWindow_,&wheel);
+        check(playback_.position()>beforeWheel||playback_.position()==playback_.end(),"paused preview wheel event");
+        playback_.seek(0);playback_.setSpeed(10);playback_.toggle();beforeWheel=playback_.position();
+        QWheelEvent wheelPlaying(centerPoint,previewWindow_->mapToGlobal(centerPoint.toPoint()),QPoint(),QPoint(0,-120),Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);
+        QCoreApplication::sendEvent(previewWindow_,&wheelPlaying);
+        check(playback_.position()==beforeWheel,"playing preview wheel locked");
+        playback_.pause();editor_->clearFocus();setFocus();if(auto *f=QApplication::focusWidget())f->clearFocus();
+        lineKeys_=LineKeys{};check(lineKeys_.valid(),"two default line shortcut groups");
+        auto bad=lineKeys_;bad.keys[1]=bad.keys[0];check(!bad.valid(),"duplicate line key rejected");
+        bad=lineKeys_;bad.keys[0]=QKeySequence(Qt::Key_Backspace);check(!bad.valid(),"reset shortcut collision rejected");
+        playback_.seek(0);double expected=0;for(int i=0;i<10;++i)expected=snapshot_->step(expected,1);
+        key(QEvent::KeyPress,Qt::Key_Down,Qt::ShiftModifier|Qt::AltModifier);
+        check(std::abs(playback_.position()-expected)<.01,"ten row shortcut");
+        lineKeys_.keys[3]=QKeySequence(Qt::CTRL|Qt::Key_Down);lineKeys_.counts[1]=2;check(lineKeys_.valid(),"custom key and count valid");
+        playback_.seek(0);expected=snapshot_->step(snapshot_->step(0,1),1);
+        key(QEvent::KeyPress,Qt::Key_Down,Qt::ControlModifier);check(std::abs(playback_.position()-expected)<.01,"custom key moves configured rows");
+        key(QEvent::KeyPress,Qt::Key_Backspace);check(playback_.position()==0&&playback_.mode()==Playback::Mode::Paused,"Backspace reset");
+        lineKeys_=LineKeys{};
         QString text;for(int i=0;text.size()<100000;++i)text+=QStringLiteral("%1 한글과 English 123 다양한 문장입니다. 송출 화면을 확인합니다.\n\n").arg(i);
         editor_->setPlainText(text);playback_.reset();
         check(waitLayout()&&renderReady()&&snapshot_->input.blocks.size()==editor_->document()->blockCount(),"100k document published to both surfaces");
         log<<"METRIC full_worker_ms="<<layoutMs_<<" publish_ms="<<changeMs_<<" compressed="<<snapshot_->compressedBytes<<"\n";log.flush();
         auto large=snapshot_;const int block=100;const int anchor=large->input.blocks[block].offset;
-        playback_.seek(large->positionFor(anchor));select(0,0);QTextCursor insert(editor_->document());insert.setPosition(0);insert.insertText("X");
+        select(0,0);playback_.seek(large->positionFor(anchor));QTextCursor insert(editor_->document());insert.setPosition(0);insert.insertText("X");
         check(waitLayout()&&renderReady()&&snapshot_->reusedBlocks>=editor_->document()->blockCount()-2,"100k incremental reuse live");
         check(std::abs(playback_.position()-snapshot_->positionFor(anchor+1))<.01,"logical reading position after insertion");
         log<<"METRIC incremental_worker_ms="<<layoutMs_<<" publish_ms="<<changeMs_<<" reused="<<snapshot_->reusedBlocks<<"\n";log.flush();

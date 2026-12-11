@@ -1,6 +1,9 @@
 #pragma once
 #include "layout.hpp"
 #include <QQuickItem>
+#include <functional>
+#include <QMouseEvent>
+#include <QWheelEvent>
 
 namespace prompter {
 class Surface final : public QQuickItem {
@@ -9,16 +12,24 @@ public:
     void setSnapshot(SnapshotPtr value);
     void setPosition(double value);
     void setOptions(bool enter,bool lead,bool flipX=false,bool flipY=false);
+    void setNavigation(std::function<void(double)> move,std::function<bool()> allowed);
+    QRectF canvasRect() const;
     quint64 renderedGeneration() const {return renderedGeneration_.load(std::memory_order_acquire);}
     quint64 renderSerial() const {return renderSerial_.load(std::memory_order_acquire);}
     int renderedRows() const {return renderedRows_.load(std::memory_order_acquire);}
     int renderedMarks() const {return renderedMarks_.load(std::memory_order_acquire);}
 protected:
     QSGNode *updatePaintNode(QSGNode *old,UpdatePaintNodeData *) override;
+    void mousePressEvent(QMouseEvent *e) override;
+    void mouseMoveEvent(QMouseEvent *e) override;
+    void mouseReleaseEvent(QMouseEvent *e) override;
+    void mouseUngrabEvent() override {dragging_=false;}
+    void wheelEvent(QWheelEvent *e) override;
     void geometryChange(const QRectF &now,const QRectF &before) override;
 private:
     std::atomic<quint64> renderedGeneration_{0},renderSerial_{0};
     std::atomic<int> renderedRows_{0},renderedMarks_{0};
+    std::function<void(double)> navigate_;std::function<bool()> allowed_;bool dragging_=false;double lastY_=0;
     SnapshotPtr snapshot_;
     double position_=0;
     bool enter_=false,lead_=true,flipX_=false,flipY_=false;

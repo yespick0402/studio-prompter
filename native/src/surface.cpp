@@ -3,6 +3,7 @@
 #include <QSGSimpleTextureNode>
 #include <QSGSimpleRectNode>
 #include <QSGTransformNode>
+#include <QSGClipNode>
 #include <QSGTexture>
 #include <QMatrix4x4>
 #include <map>
@@ -14,10 +15,12 @@ struct Root:QSGNode{
     quint64 generation=0;
     const Snapshot *identity=nullptr;
     QSGTransformNode *canvas=new QSGTransformNode;
+    QSGClipNode *clip=new QSGClipNode;
+    QSGSimpleRectNode *background=new QSGSimpleRectNode;
     QSGTransformNode *track=new QSGTransformNode;
     QSGSimpleRectNode *lead=new QSGSimpleRectNode;
     std::map<int,QSGSimpleTextureNode*> images,marks;
-    Root(){appendChildNode(canvas);canvas->appendChildNode(track);canvas->appendChildNode(lead);}
+    Root(){appendChildNode(canvas);canvas->appendChildNode(clip);clip->setIsRectangular(true);clip->appendChildNode(background);clip->appendChildNode(track);clip->appendChildNode(lead);background->setColor(Qt::black);}
     void clear(){for(auto &entry:images){track->removeChildNode(entry.second);delete entry.second;}images.clear();for(auto &entry:marks){track->removeChildNode(entry.second);delete entry.second;}marks.clear();}
 };
 QSGSimpleTextureNode *makeTexture(QQuickWindow *window,QSGNode *parent,const QImage &image,const QRectF &rect){
@@ -30,6 +33,28 @@ template<typename Map>void discardOutside(Map &map,QSGNode *parent,int lo,int hi
 }
 }
 Surface::Surface(QQuickItem *p):QQuickItem(p){setFlag(ItemHasContents,true);setClip(true);}
+void Surface::setNavigation(std::function<void(double)> move,std::function<bool()> allowed){navigate_=std::move(move);allowed_=std::move(allowed);setAcceptedMouseButtons(Qt::LeftButton);}
+QRectF Surface::canvasRect() const{
+    if(!snapshot_)return {};
+    const double scale=std::min(width()/snapshot_->width,height()/snapshot_->height);
+    return QRectF((width()-snapshot_->width*scale)/2,(height()-snapshot_->height*scale)/2,snapshot_->width*scale,snapshot_->height*scale);
+}
+void Surface::mousePressEvent(QMouseEvent *e){
+    if(navigate_&&allowed_&&allowed_()&&canvasRect().contains(e->position())){dragging_=true;lastY_=e->position().y();e->accept();}else e->ignore();
+}
+void Surface::mouseMoveEvent(QMouseEvent *e){
+    if(!dragging_||!allowed_||!allowed_()){dragging_=false;e->ignore();return;}
+    const double scale=snapshot_?canvasRect().height()/snapshot_->height:0;
+    if(scale>0)navigate_((lastY_-e->position().y())/scale);
+    lastY_=e->position().y();e->accept();
+}
+void Surface::mouseReleaseEvent(QMouseEvent *e){dragging_=false;e->accept();}
+void Surface::wheelEvent(QWheelEvent *e){
+    if(!navigate_||!allowed_||!allowed_()||!canvasRect().contains(e->position())){e->accept();return;}
+    const double scale=snapshot_?canvasRect().height()/snapshot_->height:0;
+    if(scale>0){const double delta=e->pixelDelta().isNull()?-e->angleDelta().y()/120.0*80:-e->pixelDelta().y()/scale;navigate_(delta);}
+    e->accept();
+}
 void Surface::setSnapshot(SnapshotPtr s){snapshot_=std::move(s);update();}
 void Surface::setPosition(double v){if(position_!=v){position_=v;update();}}
 void Surface::setOptions(bool e,bool l,bool x,bool y){enter_=e;lead_=l;flipX_=x;flipY_=y;update();}
@@ -42,6 +67,8 @@ QSGNode *Surface::updatePaintNode(QSGNode *old,UpdatePaintNodeData*){
     const double scale=std::min(width()/s.width,height()/s.height);
     QMatrix4x4 canvas;canvas.translate((width()-s.width*scale)/2,(height()-s.height*scale)/2);
     canvas.scale(scale);if(flipX_){canvas.translate(s.width,0);canvas.scale(-1,1);}if(flipY_){canvas.translate(0,s.height);canvas.scale(1,-1);}root->canvas->setMatrix(canvas);
+    root->clip->setClipRect(QRectF(0,0,s.width,s.height));
+    root->background->setRect(QRectF(0,0,s.width,s.height));
     const double shift=s.height/2.0-position_;
     QMatrix4x4 track;track.translate(0,shift);root->track->setMatrix(track);
     root->lead->setColor(lead_?QColor("#d94841"):QColor(Qt::transparent));

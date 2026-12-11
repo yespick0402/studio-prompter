@@ -1,6 +1,6 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-11 KST
-현재 단계: PHASE 04 — 핵심 엔진 실사용 검증 (사용자 Windows·Mac 테스트 대기)
+현재 단계: PHASE 04 — R1 사용자 피드백 수정 및 CI 검증
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
@@ -19,7 +19,7 @@
 | 01 기능 기획 | 완료 | 사용자 R1 기능 범위 승인 및 R2 A안 확정; PHASE01_FEATURE_PLAN.md |
 | 02 UI·UX | 기획 완료 | R2 이후 사용자 다음 진행 지시, R2 구현 기준 채택; 개별 사용자 실검증 미보고 |
 | 03 핵심 엔진 | 완료 | 03A–D 양 OS CI, 패키지 및 통합 검사 36/36 PASS; run 48750682947 |
-| 04 핵심 엔진 실사용 검증 | 사용자 테스트 대기 | PHASE04_USER_TEST_PLAN.md, v0.4.0 실장비/성능 검사; 미해결 전체 변경 지연 및 FPS 확인 |
+| 04 핵심 엔진 실사용 검증 | R1 수정 중 | Windows 사용자 보고, Lab v0.4.1 후보 CI; Mac/실제 성능 미검증 |
 | 05 편집 | 미착수 | |
 | 06 송출 | 미착수 | |
 | 07 부가 기능 | 미착수 | |
@@ -123,3 +123,10 @@
 - Both: actual scene graph textured rows/current snapshot generations and nonempty bright text pixels from grabWindow; preview-only Enter markers; selected character spacing/size/weight/color, selected paragraph/explicit blank, overwrite only changed property; positive playback, live edit, zero stop, app-local synthetic protected reverse/release/deactivate/row seek; stale result ignored and injected error retains existing snapshot; rapid edits latest; 100k publish and incremental reused blocks 4304 plus logical read anchor; whole spacing change; five output close/reopen with fresh render and pixel evidence; callback samples; clean exit with pending layout. Pixel checks are not pixel-for-pixel identity and injected failure is not a real OS worker fault. No physical-key/IME/device tests yet. Whole style 100k test executed stopped, not while playing; that live workload remains for PHASE 04.
 - Measured integration metrics (one hosted run; publication measured after last contentsChanged, not key-to-screen/scanout): Windows initial full worker 3421.2 ms, publish 3434.51 ms, compressed 30557437 bytes; incremental worker 3.1246 ms, publish 18.6711 ms; whole-style worker 3465.66 ms, publish 3474.85 ms; callbacks preview 42 / output 43, avg 74.2775 / 75.5794 fps. Mac initial full worker 2387.29 ms, publish 2398.32 ms, compressed 38973616 bytes; incremental worker 7.96275 ms, publish 47.7808 ms; whole-style worker 2540.93 ms, publish 2555.59 ms; callbacks preview 10 / output 16, avg 16.1621 / 25.8194 fps. These are short rolling software callback samples, not physical display FPS. Mac below 60, Windows above 60 does not prove refresh cadence. Long whole-document restyle still 2.6–3.5 s and is a performance concern, not accepted as meeting immediate update. Investigate in PHASE 04, optimize and retest before PHASE 05 if needed. No relaxed goal or exception approved.
 - PHASE 03 automated scope completed (03A–D); PHASE 04 now awaiting user physical tests on both OS. Accepted artifacts only from run 48750682947. App lab not final R2 UI, no file save/recovery, configurable shortcuts/presets, full monitor selection/fullscreen, or real production use. Windows unsigned, official VC runtime may be needed; Mac ad-hoc signed/no notarization, ARM64 macOS 14.4+. Existing main unchanged 65b6b95e92f4c5094dcdb32f22959ffa83f81365. User data not modified. Before formal release review permanent corresponding source/third-party notices and signing. 
+
+## PHASE 04 R1 — Windows 사용자 피드백 (2026-12-11)
+- 사용자 Windows 11 Pro, 1920x1080, 60Hz. v0.4.0 사용 중 중앙 정렬 Enter 2회 후 왼쪽 정렬 오류 및 아래 개선 요청 보고. 나머지 체크리스트 개별 PASS 및 실제 FPS/진단, Mac 결과는 미보고. PHASE 04 유지.
+- Backspace 처음(편집/입력 필드에서는 문자 삭제 유지); 프리뷰 기준 캔버스 960x540, 비율 고정 및 외부 회색, 실제 송출은 검정 외부, 캔버스 외부 글자 클리핑; Enter 연속 시 현재 문단 정렬/서식 계승(개별 빈 줄 속성은 새 문단에 복사하지 않음).
+- 정지 중 프리뷰 드래그/휠 위치 조정, 재생/역재생 중 차단. 정지 중 편집 커서와 프리뷰 읽기 줄을 연동, 편집창 사용자 스크롤 연동, 프리뷰 이동 시 편집 커서 해당 줄로 이동; 재생 중 편집은 송출 위치를 강제 변경하지 않음. 오래된 레이아웃 사용 방지 및 최신 발행 시 커서 반영. 자동 줄바꿈은 공통 송출 레이아웃 기준.
+- 이전/다음 줄 이동 두 그룹, 기본 Shift+↑/↓ 1줄 및 Shift+Alt+↑/↓ 10줄. 설정에서 4개 단일/조합 키와 두 그룹 1–100줄 범위, 중복/기존 고정키 충돌 검사, 단일키 경고, 복원 및 테스트 앱 전용 QSettings 저장. 전체 단축키/프리셋은 PHASE 07에서 완성. 정지 중에만 편집 위치 동기화; 명시 줄 이동은 재생 중에도 가능.
+- UI는 핵심 엔진 검증용, 최종 디자인 아님. R2 합의 레이아웃 및 실제 제품 UI/UX 개선은 PHASE 05~07에서 적용하고 PHASE 08 사용자 디자인 검토. 임시 줄 이동 설정 버튼은 최종 우측 상단 설정으로 통합. 현재 Lab v0.4.1 후보. Qt 6.12.1 유지. 기존 main 변경 금지. 양 OS 통합 회귀 CI 결과 대기; 10만 자 전체 스타일 지연 및 실제 GPU FPS는 여전히 미해결/미검증.
