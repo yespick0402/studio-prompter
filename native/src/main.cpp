@@ -44,6 +44,8 @@
 #include <QThread>
 #include <QEventLoop>
 #include <QSGRendererInterface>
+#include <QPainter>
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <memory>
@@ -327,6 +329,53 @@ int Lab::integration(QTextStream &log){
         return until([&]{return snapshot_&&preview_->renderedGeneration()==snapshot_->generation&&outSurface_&&outSurface_->renderedGeneration()==snapshot_->generation&&preview_->renderedRows()>0&&outSurface_->renderedRows()>0;});
     };
     auto visibleInk=[](const QImage &im){if(im.isNull())return false;int count=0;for(int y=0;y<im.height();y+=2)for(int x=0;x<im.width();x+=2){const auto c=im.pixelColor(x,y);if(c.red()>100&&c.green()>100&&c.blue()>100&&++count>30)return true;}return false;};
+    // Compare actual output against the current snapshot's visible colored glyphs.
+    // A white-only probe incorrectly rejects saturated red/blue text. Ignore the
+    // lead line and letterbox, and require matching text at expected coordinates.
+    struct PixelProbe {int expected=0,matched=0,actualBright=0,expectedWhite=0,actualWhite=0;bool ok()const{return expected>30&&matched>30&&double(matched)/expected>=.55;}};
+    auto probe=[&](QQuickWindow *w,Surface *surface,double pos){
+        PixelProbe result;
+        if(!snapshot_||!w||!surface||!w->isExposed())return result;
+        const auto actual=w->grabWindow().convertToFormat(QImage::Format_RGB32);
+        if(actual.isNull()||surface->width()<=0||surface->height()<=0)return result;
+        const auto &snap=*snapshot_;const auto rect=surface->canvasRect();
+        const double sx=actual.width()/surface->width(),sy=actual.height()/surface->height();
+        QImage expected(actual.size(),QImage::Format_RGB32);expected.fill(Qt::black);
+        const double shift=snap.height/2.0-pos;
+        {
+            QPainter p(&expected);p.setRenderHint(QPainter::SmoothPixmapTransform,true);
+            p.scale(sx,sy);p.translate(rect.left(),rect.top());p.scale(rect.width()/snap.width,rect.height()/snap.height);
+            p.setClipRect(QRectF(0,0,snap.width,snap.height));
+            const auto range=snap.visibleRange(-shift,snap.height-shift);
+            for(int i=range.first;i<range.second;++i){
+                const auto &row=snap.rows[i];if(row.raster.isEmpty())continue;
+                auto img=row.image(snap.width);if(!img.isNull())p.drawImage(QPointF(0,row.y+shift),img);
+            }
+        }
+        const int left=std::max(0,int(std::ceil(rect.left()*sx))),right=std::min(actual.width(),int(std::floor(rect.right()*sx)));
+        const int top=std::max(0,int(std::ceil(rect.top()*sy))),bottom=std::min(actual.height(),int(std::floor(rect.bottom()*sy)));
+        const double lead=rect.center().y()*sy;
+        for(int y=top;y<bottom;y+=2){
+            if(std::abs(y-lead)<5*sy)continue;
+            const auto *ar=reinterpret_cast<const QRgb*>(actual.constScanLine(y));
+            const auto *er=reinterpret_cast<const QRgb*>(expected.constScanLine(y));
+            for(int x=left;x<right;x+=2){
+                auto a=ar[x],e=er[x];
+                const int eMax=std::max({qRed(e),qGreen(e),qBlue(e)}),aMax=std::max({qRed(a),qGreen(a),qBlue(a)});
+                if(aMax>100)++result.actualBright;
+                if(std::min({qRed(a),qGreen(a),qBlue(a)})>100)++result.actualWhite;
+                if(eMax<=100)continue;
+                ++result.expected;if(std::min({qRed(e),qGreen(e),qBlue(e)})>100)++result.expectedWhite;
+                if(aMax>70&&std::abs(qRed(a)-qRed(e))<=85&&std::abs(qGreen(a)-qGreen(e))<=85&&std::abs(qBlue(a)-qBlue(e))<=85)++result.matched;
+            }
+        }
+        return result;
+    };
+    auto requireOutputPixels=[&](const char *label){
+        PixelProbe last;const bool ok=until([&]{if(!output_||!outSurface_||!output_->isExposed()||!snapshot_||outSurface_->renderedGeneration()!=snapshot_->generation||outSurface_->renderedRows()<=0)return false;last=probe(output_.get(),outSurface_,playback_.position());return last.ok();});
+        log<<"PIXELS "<<label<<" expected="<<last.expected<<" matched="<<last.matched<<" expected_white="<<last.expectedWhite<<" actual_white="<<last.actualWhite<<" actual_bright="<<last.actualBright<<" pos="<<playback_.position()<<" generation="<<(snapshot_?snapshot_->generation:0)<<" exposed="<<(output_&&output_->isExposed())<<"\n";log.flush();
+        return ok;
+    };
     try{
         log<<"VERSION "<<QCoreApplication::applicationVersion()<<" QT "<<qVersion()<<" QPA "<<QGuiApplication::platformName()<<"\n";log.flush();
         check(QCoreApplication::applicationVersion()==QStringLiteral(PROMPTER_LAB_VERSION)&&QString::fromLatin1(qVersion())=="6.12.1","version and Qt runtime");
@@ -451,13 +500,23 @@ int Lab::integration(QTextStream &log){
         check(waitLayout()&&renderReady()&&fmtAt(0).fontLetterSpacing()==3&&fmtAt(editor_->document()->characterCount()-4).fontLetterSpacing()==3,"100k whole style change published");
         log<<"METRIC whole_style_worker_ms="<<layoutMs_<<" publish_ms="<<changeMs_<<"\n";
         playback_.reset();
+        check(renderReady()&&requireOutputPixels("100k before close"),"100k actual colored glyphs before output close");
         for(int i=0;i<5;++i){
             const auto session=outputSession_;
             output_->close();QCoreApplication::processEvents();
             button("output")->click();outSurface_->update();
             check(outputSession_==session+1,"output reopen creates fresh native window");
-            check(renderReady()&&until([&]{return output_->isVisible()&&output_->isExposed()&&outSurface_->renderSerial()>0&&visibleInk(output_->grabWindow());}),"output close and reopen with new rendered pixels");
+            check(renderReady()&&until([&]{return output_->isVisible()&&output_->isExposed()&&outSurface_->renderSerial()>0;}),"output reopen new exposed render");
+            check(requireOutputPixels("reopened 100k"),"output close and reopen with matching actual glyph pixels");
         }
+        editor_->setPlainText(QStringLiteral("색상 렌더링 검사 RED ONLY\n빨간색 글자만 표시\n세 번째 줄\n네 번째 줄"));
+        QTextCharFormat onlyRed;onlyRed.setForeground(QColor(Qt::red));applyCharacter(*editor_->document(),QTextCursor(editor_->document()),onlyRed);
+        playback_.reset();
+        check(waitLayout()&&renderReady()&&requireOutputPixels("saturated red"),"saturated red glyphs render without white requirement");
+        auto redProbe=probe(output_.get(),outSurface_,playback_.position());
+        check(redProbe.expectedWhite==0&&redProbe.expected>30&&redProbe.actualWhite<=30&&redProbe.ok(),"red-only fixture excludes white pixels and matches glyphs");
+        const auto redSession=outputSession_;output_->close();QCoreApplication::processEvents();button("output")->click();
+        check(outputSession_==redSession+1&&renderReady()&&requireOutputPixels("reopened red"),"red text survives output reopen");
         speed_->setValue(10);play_->click();until([]{return false;},400);
         auto pm=previewMeter_->read(),om=outputMeter_->read();
         log<<"METRIC preview_callbacks="<<pm.samples<<" output_callbacks="<<om.samples<<" preview_fps="<<pm.fps<<" output_fps="<<om.fps<<"\n";

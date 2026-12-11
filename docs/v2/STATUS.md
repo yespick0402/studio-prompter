@@ -1,6 +1,6 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-11 KST
-현재 단계: PHASE 04 — R1 재시도 2 (송출창 재개방 검증)
+현재 단계: PHASE 04 — R1 재시도 3 (색상 인식 렌더링 검증)
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
@@ -139,3 +139,8 @@
 - Windows previous retry metrics initial publish 6640.49 ms, incremental 20.46 ms, whole style 6898.05 ms. Failed run, not accepted performance. Whole-document delay still open. New CI results pending.
 
 - Retry 2 source 8a906c4c47f1078f8dc9a34dc5575395922fdc5a, CI https://github.com/yespick0402/studio-prompter/actions/runs/48761254764 observed pending/pending; queued behind preceding run. Previous 48760339916 jobs: source-notices completed/success; build (macos-15, clang_64, mac-arm64) in_progress/pending; build (windows-2022, win64_msvc2022_64, windows-x64) completed/failure. Only retry 2 or a newer verified candidate may be used; no new package accepted at this checkpoint. Next action: inspect both OS actual integration logs, fix any failures, record checksums/artifacts and provide R1 user test only once both pass. Do not advance PHASE 05. Mac user and Windows physical FPS/long document delay remain open. Main verified unchanged.
+
+## PHASE 04 R1 retry 3 — color-aware rendered pixel gate
+- Retry 1 (48760339916) both OS failed output reopen pixels, after all preceding checks passed. Retry 2 (48761254764) both OS failed same pixel check even though new native window/session assertion passed. Qt source, compile, core and package manifests PASS; both new drag/playing lock tests PASS. No packages accepted. Windows 100k publish 6641.05 ms / incremental 18.08 ms / whole style 6795.86 ms; Mac 5773.56 / 57.46 / 5058.13 ms. Long full changes still not meeting goal.
+- Code inspection: old probe requires >30 pixels with R,G,B all >100, rejecting saturated colors. QTextEdit setPlainText retains current char format if cursor is at start (Qt docs https://doc.qt.io/qt-6/qtextedit.html#plainText-prop); earlier selection tests set red and reset caret at start. Hypothesis, not confirmed until pixel diagnostics: inherited red may explain failure. Do not assume native window recreation resolved actual rendering.
+- Keep real initial white-pixel gate unchanged. For long-document and reopened output require actual snapshot glyph pixels at matching positions/colors against a reference composed from visible row images, exclude letterbox/lead, require >30 expected and matching pixels and >=55% sample match with per-channel tolerance for resampling. Require same snapshot generation, fresh exposed native window, five cycles. Add pre-close 100k pixel gate and explicit red-only fixture including actual render and reopen; verify white count and colored glyph matches. Log expected/matched/white/actual bright counts and position/generation/exposure. This is stricter about placement/color than prior generic white threshold, not removing evidence or skipping failed cases. Reference uses same raster data, not an independent text shaping oracle. No product behavior change in this commit; real performance/physical GPU tests remain.
