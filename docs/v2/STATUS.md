@@ -1,11 +1,11 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-11 KST
-현재 단계: PHASE 03 — 03D 패키지 통합 검증 진행
+현재 단계: PHASE 04 — 핵심 엔진 실사용 검증 (사용자 Windows·Mac 테스트 대기)
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
 정식 2.0 배포: 없음
-신규 C++/Qt: 03C v0.3.0 양 OS 패키지 PASS; 03D v0.4.0 통합 테스트 후보 CI 진행 중
+신규 C++/Qt: Qt 6.12.1 Engine Lab v0.4.0; Windows·Mac 코어/패키지/통합 36/36 PASS; 물리 장비 검증 대기
 
 ## 확정된 사항
 - 기존 기능은 참고하고 UI/내부 엔진은 새로 설계한다. C++ + Qt 6 + CMake 방향, 웹 브라우저 엔진 미사용.
@@ -18,8 +18,8 @@
 |---|---|---|
 | 01 기능 기획 | 완료 | 사용자 R1 기능 범위 승인 및 R2 A안 확정; PHASE01_FEATURE_PLAN.md |
 | 02 UI·UX | 기획 완료 | R2 이후 사용자 다음 진행 지시, R2 구현 기준 채택; 개별 사용자 실검증 미보고 |
-| 03 핵심 엔진 | 진행 중 | 03A·B·C 완료; 03D 통합 테스트 모드 v0.4.0 및 재패키징 CI 검증 대기 |
-| 04 엔진 실검증 | 미착수 | 실제 결함 원인/성능 미측정 |
+| 03 핵심 엔진 | 완료 | 03A–D 양 OS CI, 패키지 및 통합 검사 36/36 PASS; run 48750682947 |
+| 04 핵심 엔진 실사용 검증 | 사용자 테스트 대기 | PHASE04_USER_TEST_PLAN.md, v0.4.0 실장비/성능 검사; 미해결 전체 변경 지연 및 FPS 확인 |
 | 05 편집 | 미착수 | |
 | 06 송출 | 미착수 | |
 | 07 부가 기능 | 미착수 | |
@@ -28,9 +28,9 @@
 | 10 정식 배포 | 미착수 | |
 
 ## 다음 작업 (순서)
-1. PHASE 03D 최신 후보 CI run 48750682947 결과 확인, 실패 로그 수정/재검증. 통합 게이트 미통과 시 사용자 테스트 진입 금지.
-2. PHASE 03 전체 통과 조건 확인 후 사용자 테스트용 확정 산출물 안내, PHASE 04 양 OS 실제 장비 검사.
-3. 실제 사용자 피드백/검증 결과 기록, 다음 단계 진입. 기존 main 유지.
+1. PHASE04_USER_TEST_PLAN.md에 따라 v0.4.0 확정 패키지를 Windows x64와 Apple Silicon Mac에서 사용자 직접 검사. OS, 장비, 모니터 해상도/주사율, 진단 복사, 실제 서식/재생 결과 기록.
+2. 10만 자 전체 서식 반영 지연 및 실제 GPU 프레임 성능을 측정하고 오류/미달 항목은 수정·자동 빌드·재검증. 목표 완화 또는 미검증 예외는 사용자 승인 필요.
+3. PHASE 04 통과 조건 충족 확인 후 PHASE 05 편집/대본 관리 진입. 기존 main 유지.
 
 ## 결정·변경 기록
 - 2026-12-11: 기존 프로그램은 기능 만족도가 높지만 설정 복잡성, 송출 끊김 및 부분 서식 오류가 있어 신규 엔진/화면 재개발 방향을 합의했다. 최종 목표와 단계별 검증 계획을 GitHub에 저장하도록 요청받았다.
@@ -115,3 +115,11 @@
 - Source candidate 9c287b9e526eb10115c56f327bd7188a4db479e1 / run 48750617241 superseded before acceptance: code review found report/stream lifetime would end before event loop; fixed in 524f504d70e2057949dc892c90eb2373299b87ab / run 48750682947. Also require fresh render serial and visible pixel evidence after each output reopen rather than relying on cached counters. Use only the latter candidate (or subsequent corrected run) as evidence; never distribute superseded artifacts. CI runs serialized.
 
 - Superseded run 48750617241 completed/failure on both platforms. Both compile/core tests and extracted package manifests passed; Mac integration process SIGSEGV, Windows report lacked INTEGRATION_PASS. The pre-existing report/stream lifetime defect was found by code review before run completion and corrected in R1; crash stack not captured, so exact crash causation not asserted. No packages from this run accepted. R1 run 48750682947 source-notices PASS, matrix now started. Integration results still pending.
+
+## PHASE 03D R1 — completed automated integration gate (2026-12-11 KST)
+- Accepted source commit 524f504d70e2057949dc892c90eb2373299b87ab; CI https://github.com/yespick0402/studio-prompter/actions/runs/48750682947 completed/success. Version 0.4.0, Qt 6.12.1, Windows x64 QPA windows and macOS ARM64 QPA cocoa; software scene graph explicitly verified. Qt exact source and notices passed; source artifact 16503342667, notice artifact 16503660981, same 30-day retention. No production release.
+- Windows job 149867186227: core regressions PASS, 333 manifest entries verified pre/post ZIP extraction, executable architecture/version PASS, actual packaged application integration 36/36 PASS and successful process exit. Package artifact 16504290421 (21459251 bytes outer ZIP), evidence 16504530187, core logs 16502759298. Inner ZIP SHA256 480253b68c27ced5a5fb1e87a34002c34600216d07a16db97ca21057ca10ffe4.
+- macOS job 149867186298: core regressions PASS, 393 manifest entries verified pre/post extraction, ARM64/macOS min 14.4/dependencies/ad-hoc signature PASS, actual packaged app integration 36/36 PASS and successful process exit. Package artifact 16503373105 (34137393 bytes outer ZIP), evidence 16503865848, core logs 16503492473. Inner ZIP SHA256 6fa1add3c3b3f92424cf88d49bfc1a1ec993204df21de89d2966aa0e4d46d787.
+- Both: actual scene graph textured rows/current snapshot generations and nonempty bright text pixels from grabWindow; preview-only Enter markers; selected character spacing/size/weight/color, selected paragraph/explicit blank, overwrite only changed property; positive playback, live edit, zero stop, app-local synthetic protected reverse/release/deactivate/row seek; stale result ignored and injected error retains existing snapshot; rapid edits latest; 100k publish and incremental reused blocks 4304 plus logical read anchor; whole spacing change; five output close/reopen with fresh render and pixel evidence; callback samples; clean exit with pending layout. Pixel checks are not pixel-for-pixel identity and injected failure is not a real OS worker fault. No physical-key/IME/device tests yet. Whole style 100k test executed stopped, not while playing; that live workload remains for PHASE 04.
+- Measured integration metrics (one hosted run; publication measured after last contentsChanged, not key-to-screen/scanout): Windows initial full worker 3421.2 ms, publish 3434.51 ms, compressed 30557437 bytes; incremental worker 3.1246 ms, publish 18.6711 ms; whole-style worker 3465.66 ms, publish 3474.85 ms; callbacks preview 42 / output 43, avg 74.2775 / 75.5794 fps. Mac initial full worker 2387.29 ms, publish 2398.32 ms, compressed 38973616 bytes; incremental worker 7.96275 ms, publish 47.7808 ms; whole-style worker 2540.93 ms, publish 2555.59 ms; callbacks preview 10 / output 16, avg 16.1621 / 25.8194 fps. These are short rolling software callback samples, not physical display FPS. Mac below 60, Windows above 60 does not prove refresh cadence. Long whole-document restyle still 2.6–3.5 s and is a performance concern, not accepted as meeting immediate update. Investigate in PHASE 04, optimize and retest before PHASE 05 if needed. No relaxed goal or exception approved.
+- PHASE 03 automated scope completed (03A–D); PHASE 04 now awaiting user physical tests on both OS. Accepted artifacts only from run 48750682947. App lab not final R2 UI, no file save/recovery, configurable shortcuts/presets, full monitor selection/fullscreen, or real production use. Windows unsigned, official VC runtime may be needed; Mac ad-hoc signed/no notarization, ARM64 macOS 14.4+. Existing main unchanged 65b6b95e92f4c5094dcdb32f22959ffa83f81365. User data not modified. Before formal release review permanent corresponding source/third-party notices and signing. 
