@@ -1,6 +1,6 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-11 KST
-현재 단계: PHASE 03 — 핵심 엔진 제작 (A·B 자동검사 완료 / C: 테스트 앱 패키징 준비)
+현재 단계: PHASE 03 — 핵심 엔진 제작 (03C 패키징 및 Qt 버전 갱신 CI 검증)
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
@@ -18,7 +18,7 @@
 |---|---|---|
 | 01 기능 기획 | 완료 | 사용자 R1 기능 범위 승인 및 R2 A안 확정; PHASE01_FEATURE_PLAN.md |
 | 02 UI·UX | 기획 완료 | R2 이후 사용자 다음 진행 지시, R2 구현 기준 채택; 개별 사용자 실검증 미보고 |
-| 03 핵심 엔진 | 진행 중 | PHASE03_ENGINE_PLAN.md, native/ 및 전용 CI; 03A 양 OS 빌드·코어 테스트 PASS; 03A·03B 양 OS 빌드/코어 테스트 PASS; 03C 패키징 및 03D 통합 검증 대기 |
+| 03 핵심 엔진 | 진행 중 | PHASE03_ENGINE_PLAN.md, native/ 및 전용 CI; 03A 양 OS 빌드·코어 테스트 PASS; 03A·03B 양 OS 빌드/코어 테스트 PASS; 03C 패키징/Qt 6.12.1 소스 작성 및 CI 결과 대기; 03D 통합 검증 대기 |
 | 04 엔진 실검증 | 미착수 | 실제 결함 원인/성능 미측정 |
 | 05 편집 | 미착수 | |
 | 06 송출 | 미착수 | |
@@ -28,7 +28,7 @@
 | 10 정식 배포 | 미착수 | |
 
 ## 다음 작업 (순서)
-1. PHASE 03C: 테스트 앱 패키징, Qt 라이선스/보안/배포 검토, 버전 및 진단 표기 수정. 03B 실제 프레임/GUI 검증은 패키징 후.
+1. PHASE 03C 신규 CI: Qt 6.12.1 및 source/notice artifact, 양 OS 회귀/패키지/추출/기본 실행 검사 결과 확인. 실패 시 수정. 03B 실제 프레임/GUI 검증은 패키징 후.
 2. PHASE 03D 통합 실행 및 자동 검증, 사용자 검사 가능한 산출물 확인. PHASE 03 통과 조건 확인 후 PHASE 04 실사용 검증.
 3. 실제 사용자 UI/엔진 검증 결과를 기록하고 다음 단계 진행. 기존 main 유지.
 
@@ -80,3 +80,6 @@
 - frameSwapped instrumentation implemented but not exercised by offscreen core tests; physical display/60FPS not established. Latest-revision publication and live GUI behavior need integration/physical tests. Current frame meter ignores idle gaps >1s and reports rolling intervals; stalls separately counted. 
 - Minor known packaging/UI corrections: CMake project and bundle build version 0.2.0 but macOS short version string remains 0.1.0; diagnostics and METRICS output contain literal backslash-n in a few labels/logs. Correct with 03C before delivering a package, and retest. No standalone binaries distributed; Qt license/security/deployment review and app smoke test still pending.
 - PHASE 03B implementation and automated engine gate PASS. Next 03C package preparation, version/diagnostic cleanup, Qt license review, deployment validation; then 03D integrated smoke/automated gate before PHASE 04 real user test. Do not claim PHASE 03 or final product complete. Main unchanged at 65b6b95e92f4c5094dcdb32f22959ffa83f81365.
+
+## PHASE 03C implementation
+- Qt 보안 공지/공식 배포 문서 검토. 6.12.1로 갱신, macOS 14.4+ 최소 지원 변경(시험 기준), Windows x64 유지. Lab 0.3.0. Qt source/notice artifact, Windows/macOS ZIP, SHA-256, 추출 후 구조/서명/기본 실행 검사 workflow 구성. 결과 대기, 배포 완료 아님. PHASE03C_PACKAGING.md 참조.

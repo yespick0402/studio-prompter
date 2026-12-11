@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT="$PWD"
+STAGE="$ROOT/package-stage"
+OUT="$ROOT/package-out"
+VERIFY="$ROOT/package-verify"
+mkdir -p "$STAGE" "$OUT" "$VERIFY"
+ditto native-build/PrompterEngineLab.app "$STAGE/PrompterEngineLab.app"
+APP="$STAGE/PrompterEngineLab.app"
+EXE="$APP/Contents/MacOS/PrompterEngineLab"
+macdeployqt "$APP" -verbose=2 -codesign=-
+for d in tls networkinformation sqldrivers multimedia position geoservices; do
+  if [[ -d "$APP/Contents/PlugIns/$d" ]]; then rm -rf "$APP/Contents/PlugIns/$d"; fi
+done
+codesign --force --deep --sign - "$APP"
+codesign --verify --deep --strict --verbose=2 "$APP"
+test "$(lipo -archs "$EXE")" = arm64
+while IFS= read -r -d '' f; do
+  if file "$f" | grep -q 'Mach-O'; then
+    lipo -archs "$f" | grep -qw arm64
+    otool -L "$f" | awk 'NR>1 && $1 ~ /^\// && $1 !~ /^\/usr\/lib\// && $1 !~ /^\/System\/Library\// {print; bad=1} END {exit bad}'
+    otool -l "$f" | awk '/cmd LC_RPATH/{r=1;next} r&&/path /{if($2 ~ /^\// && $2 !~ /^\/usr\/lib/ && $2 !~ /^\/System\/Library/){print;bad=1}r=0} END{exit bad}'
+  fi
+done < <(find "$APP" -type f -print0)
+cp native/packaging/{README_TEST.txt,THIRD_PARTY_NOTICES.txt} "$STAGE/"
+ditto qt-notices "$STAGE/QT_NOTICES"
+python3 native/packaging/package_checks.py manifest "$STAGE" mac-arm64 "$GITHUB_SHA"
+python3 native/packaging/package_checks.py verify "$STAGE"
+ZIP="$OUT/StudioPrompter-EngineLab-0.3.0-mac-arm64.zip"
+ditto -c -k "$STAGE" "$ZIP"
+ditto -x -k "$ZIP" "$VERIFY"
+python3 native/packaging/package_checks.py verify "$VERIFY"
+codesign --verify --deep --strict --verbose=2 "$VERIFY/PrompterEngineLab.app"
+(cd "$OUT"; shasum -a 256 "$(basename "$ZIP")" > "$(basename "$ZIP").sha256"; shasum -a 256 -c "$(basename "$ZIP").sha256")
+cat "$ZIP.sha256"
+cd "$VERIFY"
+env -i HOME="$HOME" PATH=/usr/bin:/bin TMPDIR="$TMPDIR" QT_QUICK_BACKEND=software ./PrompterEngineLab.app/Contents/MacOS/PrompterEngineLab --smoke &
+pid=$!
+( sleep 30; kill "$pid" 2>/dev/null || true ) &
+watchdog=$!
+set +e
+wait "$pid"
+rc=$?
+kill "$watchdog" 2>/dev/null
+wait "$watchdog" 2>/dev/null
+set -e
+test "$rc" = 0
+echo PACKAGE_SOFTWARE_LAUNCH_PASS

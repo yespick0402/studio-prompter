@@ -79,11 +79,11 @@ int main(int argc,char **argv){
         worker.start(captureLayout(large),11);auto full=waitResult();
         check(full.snapshot&&full.snapshot->generation==11&&full.snapshot->input.blocks.size()==large.blockCount(),"100k mixed text async layout");
         check(full.snapshot->compressedBytes<128ll*1024*1024&&full.snapshot->rawBytes>full.snapshot->compressedBytes,"compressed cache bounds and reduction");
-        std::cout<<"METRICS chars="<<script.size()<<" rows="<<full.snapshot->rows.size()<<" raw="<<full.snapshot->rawBytes<<" compressed="<<full.snapshot->compressedBytes<<" worker_ms="<<full.milliseconds<<" total_ms="<<timer.elapsed()<<"\\n";
+        std::cout<<"METRICS chars="<<script.size()<<" rows="<<full.snapshot->rows.size()<<" raw="<<full.snapshot->rawBytes<<" compressed="<<full.snapshot->compressedBytes<<" worker_ms="<<full.milliseconds<<" total_ms="<<timer.elapsed()<<"\n";
         QTextCursor lc(&large);lc.setPosition(1);lc.insertText(QStringLiteral("가"));
         worker.start(captureLayout(large),12,full.snapshot);auto incremental=waitResult();
         check(incremental.snapshot&&incremental.snapshot->reusedBlocks>=large.blockCount()-2,"100k incremental paragraph reuse");
-        std::cout<<"METRICS reused_blocks="<<incremental.snapshot->reusedBlocks<<" incremental_ms="<<incremental.milliseconds<<"\\n";
+        std::cout<<"METRICS reused_blocks="<<incremental.snapshot->reusedBlocks<<" incremental_ms="<<incremental.milliseconds<<"\n";
         std::cout<<"ENGINE_TESTS_PASS\n";return 0;
     }catch(const std::exception &e){std::cerr<<"FAIL "<<e.what()<<"\n";return 1;}
 }

@@ -1,0 +1,8 @@
+Qt 6.12.1 (The Qt Company Ltd and contributors), dynamically linked, LGPL version 3 option for deployed LGPL-eligible modules.
+Qt Core, Gui, Widgets, Quick and runtime dependencies. No Qt WebEngine or Qt Quick 3D. Qt license texts and third-party notices/attribution metadata in QT_NOTICES. Full corresponding upstream Qt source is supplied in the same GitHub Actions run as artifact qt-6.12.1-corresponding-source. Exact archive: https://download.qt.io/official_releases/qt/6.12/6.12.1/single/qt-everywhere-src-6.12.1.tar.xz
+SHA-256: cedb7a6dd4aec5d1c9d03df46028a523c9a274869528a6f3041667f47d14966f
+No intentional Qt source modifications. Qt deployment tools relocate libraries. Qt libraries may be replaced by compatible modified builds; reverse engineering for debugging such modifications is not restricted. On Windows replace the DLLs/plugins in the extracted folder; on macOS replace compatible frameworks/plugins in a copy of the app bundle, then apply local ad-hoc signing if necessary (codesign --force --deep --sign - PrompterEngineLab.app). Application source and CMake build instructions are in the GitHub commit in MANIFEST.json. Internal test artifact, not a formal release. Retain source and notices for recipients; public release needs final per-component license and redistribution review.
+Qt LGPL guidance: https://www.qt.io/development/open-source-lgpl-obligations
+Qt license information: https://doc.qt.io/qt-6.12/licensing.html
+Third-party code: https://doc.qt.io/qt-6.12/licenses-used-in-qt.html
+Microsoft Visual C++ runtime is not bundled; use official Microsoft redistributable if required. Windows system graphics components supplied by OS. No third-party font files bundled. Version update does not certify absence of vulnerabilities.

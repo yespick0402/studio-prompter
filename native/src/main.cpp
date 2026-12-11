@@ -36,7 +36,7 @@ using namespace prompter;
 class Lab final : public QWidget {
 public:
     Lab(){
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — ENGINE LAB (PHASE 03B)"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — ENGINE LAB (PHASE 03C · v0.3.0)"));resize(1280,760);
         auto *main=new QVBoxLayout(this);auto *top=new QHBoxLayout;
         main->addWidget(new QLabel(QStringLiteral("핵심 엔진 검증용 · 실제 방송 사용 금지 · 저장 기능 미구현")));
         main->addLayout(top);
@@ -165,7 +165,7 @@ private:
         if(!layoutError_.isEmpty())status_->setText(QStringLiteral("레이아웃 오류(기존 화면 유지): ")+layoutError_);
         else status_->setText(QStringLiteral("레이아웃 %1/%2 %3 · 위치 %4/%5 · 긴 정지 %6").arg(snapshot_?snapshot_->generation:0).arg(revision_).arg(worker_.busy()?QStringLiteral("계산 중"):QStringLiteral("반영됨")).arg(playback_.position(),0,'f',1).arg(playback_.end(),0,'f',1).arg(playback_.stalls()));
         if(++metricTick_%30==0){
-            metrics_->setText(QStringLiteral("문서 복사 %1 ms · 계산 %2 ms · 변경→반영 %3 ms · 압축 캐시 %4 MiB · 재사용 문단 %5\\n프리뷰: %6 | 송출: %7")
+            metrics_->setText(QStringLiteral("문서 복사 %1 ms · 계산 %2 ms · 변경→반영 %3 ms · 압축 캐시 %4 MiB · 재사용 문단 %5\n프리뷰: %6 | 송출: %7")
                 .arg(captureMs_,0,'f',1).arg(layoutMs_,0,'f',1).arg(changeMs_,0,'f',1).arg(snapshot_?double(snapshot_->compressedBytes)/1048576:0,0,'f',1).arg(snapshot_?snapshot_->reusedBlocks:0).arg(meterText(previewWindow_,previewMeter_),meterText(output_.get(),outputMeter_)));
         }
     }
@@ -174,4 +174,4 @@ private:
     AsyncLayout worker_;QVector<TextEdit> edits_;QElapsedTimer changeClock_;quint64 revision_=1;bool layoutDirty_=true,lead_=true,enter_=false,mirror_=false;int explicitBlank_=-1,metricTick_=0;QString layoutError_;double captureMs_=0,layoutMs_=0,changeMs_=0;
     std::shared_ptr<FrameMeter> previewMeter_=std::make_shared<FrameMeter>(),outputMeter_=std::make_shared<FrameMeter>();
 };
-int main(int argc,char **argv){QApplication app(argc,argv);app.setApplicationName("StudioPrompterEngineLab");app.setOrganizationName("StudioPrompterV2Lab");Lab lab;lab.show();if(app.arguments().contains("--smoke"))QTimer::singleShot(500,&app,&QCoreApplication::quit);return app.exec();}
+int main(int argc,char **argv){QApplication app(argc,argv);app.setApplicationName("StudioPrompterEngineLab");app.setApplicationVersion(QStringLiteral(PROMPTER_LAB_VERSION));app.setOrganizationName("StudioPrompterV2Lab");Lab lab;lab.show();if(app.arguments().contains("--smoke"))QTimer::singleShot(500,&app,&QCoreApplication::quit);return app.exec();}

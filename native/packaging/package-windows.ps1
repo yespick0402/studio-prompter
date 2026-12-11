@@ -1,0 +1,42 @@
+$ErrorActionPreference = 'Stop'
+function Check { if ($LASTEXITCODE -ne 0) { throw "Native command failed: $LASTEXITCODE" } }
+$root = (Get-Location).Path
+$stage = Join-Path $root 'package-stage'
+$out = Join-Path $root 'package-out'
+$verify = Join-Path $root 'package-verify'
+foreach ($p in @($stage,$out,$verify)) { New-Item -ItemType Directory -Path $p -Force | Out-Null }
+Copy-Item 'native-build/Release/PrompterEngineLab.exe' $stage
+$exe = Join-Path $stage 'PrompterEngineLab.exe'
+$deploy = (Get-Command windeployqt.exe -ErrorAction Stop).Source
+$help = & $deploy --help | Out-String
+$argsDeploy = @('--release','--no-translations','--no-compiler-runtime','--no-opengl-sw','--no-system-d3d-compiler')
+if ($help -match '--no-system-dxc-compiler') { $argsDeploy += '--no-system-dxc-compiler' }
+& $deploy @argsDeploy $exe; Check
+foreach ($dir in @('tls','networkinformation','sqldrivers','multimedia','position','geoservices')) {
+  $p=Join-Path $stage $dir
+  if (Test-Path $p) { Remove-Item $p -Recurse -Force }
+}
+Get-ChildItem $stage -Filter '*.dll' -File | ForEach-Object {
+  if ($_.Name -notmatch '^Qt6[A-Za-z0-9]+\.dll$') { throw "Unexpected third-party runtime: $($_.Name)" }
+}
+if ((Get-Item $exe).VersionInfo.ProductVersion -ne '0.3.0') { throw "Windows version mismatch" }
+Copy-Item 'native/packaging/README_TEST.txt' $stage
+Copy-Item 'native/packaging/THIRD_PARTY_NOTICES.txt' $stage
+Copy-Item 'qt-notices' (Join-Path $stage 'QT_NOTICES') -Recurse
+Set-Content -Path (Join-Path $stage 'qt.conf') -Encoding ascii -Value @('[Paths]','Prefix=.','Plugins=.')
+python native/packaging/package_checks.py manifest $stage windows-x64 $env:GITHUB_SHA; Check
+python native/packaging/package_checks.py verify $stage; Check
+$zip=Join-Path $out 'StudioPrompter-EngineLab-0.3.0-windows-x64.zip'
+Compress-Archive -Path "$stage\*" -DestinationPath $zip -CompressionLevel Optimal
+Expand-Archive -Path $zip -DestinationPath $verify
+python native/packaging/package_checks.py verify $verify; Check
+$hash=(Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+Set-Content -Path "$zip.sha256" -Encoding ascii -Value "$hash  $([IO.Path]::GetFileName($zip))"
+Write-Host "PACKAGE_SHA256 $hash"
+$env:PATH="$env:SystemRoot\System32;$env:SystemRoot"
+foreach($name in @('QT_PLUGIN_PATH','QT_QPA_PLATFORM_PLUGIN_PATH','QML2_IMPORT_PATH','QML_IMPORT_PATH','QTDIR','QT_ROOT_DIR','QT_QPA_PLATFORM')){Remove-Item "Env:$name" -ErrorAction SilentlyContinue}
+$env:QT_QUICK_BACKEND='software'
+$p=Start-Process -FilePath (Join-Path $verify 'PrompterEngineLab.exe') -ArgumentList '--smoke' -WorkingDirectory $verify -PassThru
+if (-not $p.WaitForExit(30000)) { $p.Kill(); throw 'Package launch timeout' }
+if ($p.ExitCode -ne 0) { throw "Package launch failed: $($p.ExitCode)" }
+Write-Host "PACKAGE_SOFTWARE_LAUNCH_PASS"

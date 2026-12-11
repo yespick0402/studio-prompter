@@ -12,7 +12,36 @@ concurrency:
   group: v2-native-${{ github.ref }}
   cancel-in-progress: false
 jobs:
+  source-notices:
+    if: github.ref == 'refs/heads/v2-development'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch and verify corresponding Qt source
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p qt-source
+          curl --fail --location --retry 3 --max-time 600 -o qt-source/qt-everywhere-src-6.12.1.tar.xz https://download.qt.io/official_releases/qt/6.12/6.12.1/single/qt-everywhere-src-6.12.1.tar.xz
+          printf '%s  %s\n' cedb7a6dd4aec5d1c9d03df46028a523c9a274869528a6f3041667f47d14966f qt-source/qt-everywhere-src-6.12.1.tar.xz | sha256sum -c -
+          python3 native/packaging/package_checks.py notices qt-source/qt-everywhere-src-6.12.1.tar.xz qt-notices
+          (cd qt-source; sha256sum qt-everywhere-src-6.12.1.tar.xz > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qt-6.12.1-corresponding-source
+          path: qt-source/
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qt-license-notices
+          path: qt-notices/
+          retention-days: 30
+          if-no-files-found: error
   build:
+    needs: source-notices
     if: github.ref == 'refs/heads/v2-development'
     strategy:
       fail-fast: false
@@ -25,13 +54,13 @@ jobs:
             arch: clang_64
             target: mac-arm64
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - name: Install pinned Qt
         uses: jurplel/install-qt-action@v4
         with:
-          version: '6.8.3'
+          version: '6.12.1'
           arch: ${{ matrix.arch }}
           cache: false
       - name: Verify macOS ARM64 runner
@@ -54,4 +83,24 @@ jobs:
           name: v2-engine-test-logs-${{ matrix.target }}
           path: native-build/Testing/Temporary/
           if-no-files-found: ignore
-      # Binary distribution deferred pending licensing/deployment verification.
+      - name: Download verified license notices
+        uses: actions/download-artifact@v4
+        with:
+          name: qt-license-notices
+          path: qt-notices
+      - name: Package Windows x64 and verify extracted launch
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./native/packaging/package-windows.ps1
+      - name: Package macOS ARM64 and verify extracted launch
+        if: runner.os == 'macOS'
+        shell: bash
+        run: bash native/packaging/package-macos.sh
+      - name: Upload verified test package
+        uses: actions/upload-artifact@v4
+        with:
+          name: StudioPrompter-EngineLab-0.3.0-${{ matrix.target }}
+          path: package-out/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30

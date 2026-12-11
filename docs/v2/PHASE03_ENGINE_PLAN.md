@@ -38,3 +38,6 @@ Scope: first native C++17 / Qt 6.8.3 / CMake engine and compile/test lab. No HTM
 - frameSwapped instrumentation implemented but not exercised by offscreen core tests; physical display/60FPS not established. Latest-revision publication and live GUI behavior need integration/physical tests. Current frame meter ignores idle gaps >1s and reports rolling intervals; stalls separately counted. 
 - Minor known packaging/UI corrections: CMake project and bundle build version 0.2.0 but macOS short version string remains 0.1.0; diagnostics and METRICS output contain literal backslash-n in a few labels/logs. Correct with 03C before delivering a package, and retest. No standalone binaries distributed; Qt license/security/deployment review and app smoke test still pending.
 - PHASE 03B implementation and automated engine gate PASS. Next 03C package preparation, version/diagnostic cleanup, Qt license review, deployment validation; then 03D integrated smoke/automated gate before PHASE 04 real user test. Do not claim PHASE 03 or final product complete. Main unchanged at 65b6b95e92f4c5094dcdb32f22959ffa83f81365.
+
+## PHASE 03C packaging
+See [PHASE03C_PACKAGING.md](PHASE03C_PACKAGING.md). Qt 6.12.1 pin, lab 0.3.0, source and license artifacts, portable Windows / Mac ZIP package verification. CI results pending; 03D integration and actual hardware tests remain.
