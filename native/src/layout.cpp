@@ -1,74 +1,145 @@
 #include "layout.hpp"
 #include "document.hpp"
 #include <QTextBlock>
-#include <QTextLayout>
 #include <QPainter>
 #include <QFontMetricsF>
 #include <algorithm>
 #include <cmath>
-#include <stdexcept>
+#include <cstring>
+#include <limits>
 
 namespace prompter {
+bool BlockInput::sameContent(const BlockInput &b) const {
+    if(text!=b.text||emptyFont!=b.emptyFont||alignment!=b.alignment||rowFactor!=b.rowFactor||blankFactor!=b.blankFactor||enter!=b.enter||formats.size()!=b.formats.size())return false;
+    for(qsizetype i=0;i<formats.size();++i){const auto &a=formats[i],&f=b.formats[i];if(a.start!=f.start||a.length!=f.length||a.format!=f.format)return false;}
+    return true;
+}
+LayoutInput captureLayout(const QTextDocument &doc){
+    if(doc.characterCount()>1000001)throw std::runtime_error("engine lab document limit: 1000000 UTF-16 units");
+    LayoutInput in;in.font=doc.defaultFont();
+    for(QTextBlock b=doc.begin();b.isValid();b=b.next()){
+        BlockInput p;p.offset=b.position();p.text=b.text();p.emptyFont=b.charFormat().font().resolve(in.font);p.enter=b.next().isValid();
+        p.alignment=b.blockFormat().alignment();p.rowFactor=prompter::rowFactor(b);p.blankFactor=prompter::blankFactor(b);
+        for(auto it=b.begin();!it.atEnd();++it){auto f=it.fragment();if(f.isValid()){QTextLayout::FormatRange r;r.start=f.position()-b.position();r.length=f.length();r.format=f.charFormat();p.formats.append(r);}}
+        in.blocks.append(std::move(p));
+    }
+    return in;
+}
+QImage Row::image(int width) const{
+    if(raster.isEmpty()||rasterHeight<=0||width<=0)return {};
+    const auto data=qUncompress(raster);
+    if(data.size()!=qsizetype(width)*rasterHeight*4)return {};
+    QImage img(width,rasterHeight,QImage::Format_ARGB32_Premultiplied);
+    if(img.isNull())return {};
+    std::memcpy(img.bits(),data.constData(),size_t(data.size()));
+    return img;
+}
+static int rowForOffset(const Snapshot &s,int offset){
+    auto it=std::upper_bound(s.rows.cbegin(),s.rows.cend(),offset,[](int p,const Row &r){return p<r.offset;});
+    return it==s.rows.cbegin()?0:int(it-s.rows.cbegin()-1);
+}
 int Snapshot::anchorAt(double y) const {
     if(rows.isEmpty())return 0;
     auto it=std::upper_bound(rows.cbegin(),rows.cend(),y,[](double p,const Row &r){return p<r.y;});
     return it==rows.cbegin()?rows.front().offset:(--it)->offset;
 }
-double Snapshot::positionFor(int offset) const{
-    if(rows.isEmpty())return 0;
-    auto it=std::upper_bound(rows.cbegin(),rows.cend(),offset,[](int p,const Row &r){return p<r.offset;});
-    return it==rows.cbegin()?rows.front().y:(--it)->y;
-}
+double Snapshot::positionFor(int offset) const{return rows.isEmpty()?0:rows[rowForOffset(*this,offset)].y;}
+double Snapshot::rowHeightFor(int offset) const{return rows.isEmpty()?0:rows[rowForOffset(*this,offset)].height;}
 double Snapshot::step(double y,int direction) const {
-    if(direction>0){for(const auto &r:rows)if(r.y>y+0.01)return r.y;return end;}
-    for(auto it=rows.crbegin();it!=rows.crend();++it)if(it->y<y-0.01)return it->y;
-    return 0;
+    if(direction>0){auto it=std::upper_bound(rows.cbegin(),rows.cend(),y+0.01,[](double p,const Row &r){return p<r.y;});return it==rows.cend()?end:it->y;}
+    auto it=std::lower_bound(rows.cbegin(),rows.cend(),y-0.01,[](const Row &r,double p){return r.y<p;});
+    return it==rows.cbegin()?0:(--it)->y;
 }
-SnapshotPtr buildLayout(const QTextDocument &doc,quint64 generation,int width,int height,int margin){
-    if(width<320||width>4096||height<180||height>2160||margin<0||margin*2>=width)throw std::runtime_error("invalid canvas");
-    auto out=std::make_shared<Snapshot>(); out->width=width;out->height=height;out->generation=generation;
-    QFont base=doc.defaultFont(); if(base.pixelSize()<=0 && base.pointSizeF()<=0)base.setPixelSize(45);
-    double y=0;qsizetype bytes=0;const double avail=width-2*margin;
-    for(QTextBlock b=doc.begin();b.isValid();b=b.next()){
-        const QString text=b.text(); const bool hasBreak=b.next().isValid();
-        if(text.trimmed().isEmpty()){
-            QFont emptyFont=base;
-            const QFont f=b.charFormat().font();if(f.pixelSize()>0||f.pointSizeF()>0)emptyFont=f;
-            double h=QFontMetricsF(emptyFont).height()*rowFactor(b)*blankFactor(b);
-            out->rows.append(Row{b.position(),int(text.size()),y,h,double(margin),true,hasBreak,{}});y+=h;continue;
-        }
-        QTextLayout layout(text,base);
-        QTextOption option;option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);layout.setTextOption(option);
-        QList<QTextLayout::FormatRange> formats;
-        for(auto it=b.begin();!it.atEnd();++it){auto f=it.fragment();if(f.isValid()){QTextLayout::FormatRange range;range.start=f.position()-b.position();range.length=f.length();range.format=f.charFormat();formats.append(range);}}
-        layout.setFormats(formats);
-        layout.beginLayout();
-        for(;;){auto line=layout.createLine();if(!line.isValid())break;
-            line.setLineWidth(avail);
-            double x=margin;const double natural=line.naturalTextWidth();
-            auto align=b.blockFormat().alignment();
-            if(align.testFlag(Qt::AlignHCenter))x+=std::max(0.0,(avail-natural)/2.0);
-            else if(align.testFlag(Qt::AlignRight))x+=std::max(0.0,avail-natural);
-            line.setPosition(QPointF(x,0));
-            // Keep the glyph image independent of inter-line spacing.
-            const int imageH=std::max(1,int(std::ceil(line.height()))+4);
-            bytes+=qsizetype(width)*imageH*4;
-            if(bytes>256ll*1024*1024)throw std::runtime_error("layout row cache limit; previous snapshot retained");
-            QImage image(width,imageH,QImage::Format_ARGB32_Premultiplied);
-            if(image.isNull())throw std::runtime_error("row image allocation failed");
-            image.fill(Qt::transparent);
-            QPainter p(&image);p.setRenderHint(QPainter::TextAntialiasing);p.setPen(Qt::white);
-            line.draw(&p,QPointF(0,0));p.end();
-            double h=std::max(1.0,line.height()*rowFactor(b));
-            const bool last=line.textStart()+line.textLength()>=text.size();
-            out->rows.append(Row{b.position()+line.textStart(),line.textLength(),y,h,std::clamp(x+natural+3,0.0,double(width-24)),false,last&&hasBreak,std::move(image)});
-            y+=h;
-        }
-        layout.endLayout();
+std::pair<int,int> Snapshot::visibleRange(double top,double bottom) const {
+    auto lo=std::lower_bound(rows.cbegin(),rows.cend(),top-std::max(maxRasterHeight,24.0),[](const Row &r,double p){return r.y<p;});
+    auto hi=std::upper_bound(lo,rows.cend(),bottom,[](double p,const Row &r){return p<r.y;});
+    return {int(lo-rows.cbegin()),int(hi-rows.cbegin())};
+}
+int mapOffset(int offset,const QVector<TextEdit> &edits){
+    qint64 pos=std::max(0,offset);
+    for(const auto &e:edits){
+        if(e.removed==e.added||pos<e.at)continue; // equal-length edits preserve the relative logical offset
+        if(pos>=qint64(e.at)+e.removed)pos+=qint64(e.added)-e.removed;
+        else pos=qint64(e.at)+std::min<qint64>(pos-e.at,e.added);
     }
-    out->end=std::max(0.0,y);
+    return int(std::clamp<qint64>(pos,0,std::numeric_limits<int>::max()));
+}
+double remapPosition(const Snapshot &old,const Snapshot &next,double current,const QVector<TextEdit> &edits){
+    if(current<=0)return 0;
+    if(current>=old.end)return next.end;
+    const int oldAnchor=old.anchorAt(current),anchor=mapOffset(oldAnchor,edits);
+    const double oldHeight=old.rowHeightFor(oldAnchor);
+    const double fraction=oldHeight>0?std::clamp((current-old.positionFor(oldAnchor))/oldHeight,0.0,1.0):0;
+    return std::clamp(next.positionFor(anchor)+fraction*next.rowHeightFor(anchor),0.0,next.end);
+}
+SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width,int height,int margin,SnapshotPtr previous,const std::atomic_bool *cancel){
+    if(width<320||width>4096||height<180||height>2160||margin<0||margin*2>=width)throw std::runtime_error("invalid canvas");
+    auto checkCancel=[&]{if(cancel&&cancel->load(std::memory_order_relaxed))throw LayoutCancelled();};
+    checkCancel();
+    auto out=std::make_shared<Snapshot>();out->width=width;out->height=height;out->margin=margin;out->generation=generation;
+    QFont base=input.font;if(base.pixelSize()<=0&&base.pointSizeF()<=0)base.setPixelSize(45);
+    out->input=std::move(input);
+    double y=0;const double avail=width-2*margin;
+    const bool reusable=previous&&previous->width==width&&previous->height==height&&previous->margin==margin&&previous->input.font==out->input.font&&previous->spans.size()==previous->input.blocks.size();
+    const int n=int(out->input.blocks.size()),m=reusable?int(previous->input.blocks.size()):0;
+    int prefix=0,suffix=0;
+    if(reusable){
+        while(prefix<std::min(n,m)&&out->input.blocks[prefix].sameContent(previous->input.blocks[prefix])){checkCancel();++prefix;}
+        while(suffix<std::min(n,m)-prefix&&out->input.blocks[n-1-suffix].sameContent(previous->input.blocks[m-1-suffix])){checkCancel();++suffix;}
+    }
+    auto append=[&](Row r){
+        out->compressedBytes+=r.raster.size();out->rawBytes+=qsizetype(width)*r.rasterHeight*4;
+        out->maxRasterHeight=std::max(out->maxRasterHeight,double(r.rasterHeight));
+        if(out->compressedBytes>128ll*1024*1024||out->rows.size()>=250000)throw std::runtime_error("engine lab cache/row limit; previous layout retained");
+        out->rows.append(std::move(r));
+    };
+    for(int bi=0;bi<n;++bi){
+        checkCancel();const auto &b=out->input.blocks[bi];
+        const int first=int(out->rows.size());const double startY=y;
+        int reuse=-1;
+        if(reusable){
+            if(bi<prefix)reuse=bi;
+            else if(bi>=n-suffix)reuse=m-(n-bi);
+            else if(n==m&&b.sameContent(previous->input.blocks[bi]))reuse=bi;
+        }
+        if(reuse>=0){
+            const auto &span=previous->spans[reuse];const int delta=b.offset-previous->input.blocks[reuse].offset;
+            for(int i=span.first;i<span.first+span.count;++i){checkCancel();Row r=previous->rows[i];r.offset+=delta;r.y=startY+(r.y-span.y);append(std::move(r));}
+            y+=span.height;++out->reusedBlocks;
+        }else if(b.text.trimmed().isEmpty()){
+            double h=QFontMetricsF(b.emptyFont).height()*b.rowFactor*b.blankFactor;
+            append(Row{b.offset,int(b.text.size()),y,h,double(margin),true,b.enter,0,{}});y+=h;
+        }else{
+            QTextLayout layout(b.text,base);QTextOption option;option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);layout.setTextOption(option);
+            layout.setFormats(b.formats);layout.beginLayout();
+            for(;;){
+                checkCancel();auto line=layout.createLine();if(!line.isValid())break;
+                line.setLineWidth(avail);
+                double x=margin;const double natural=line.naturalTextWidth();
+                if(b.alignment.testFlag(Qt::AlignHCenter))x+=std::max(0.0,(avail-natural)/2.0);
+                else if(b.alignment.testFlag(Qt::AlignRight))x+=std::max(0.0,avail-natural);
+                line.setPosition(QPointF(x,0));
+                const int imageH=std::max(1,int(std::ceil(line.height()))+4);
+                if(qint64(width)*imageH*4>32ll*1024*1024)throw std::runtime_error("row image limit");
+                QImage image(width,imageH,QImage::Format_ARGB32_Premultiplied);
+                if(image.isNull())throw std::runtime_error("row image allocation failed");
+                image.fill(Qt::transparent);
+                QPainter p(&image);p.setRenderHint(QPainter::TextAntialiasing);p.setPen(Qt::white);line.draw(&p,QPointF(0,0));p.end();
+                auto packed=qCompress(image.constBits(),image.sizeInBytes(),1);
+                if(packed.isEmpty())throw std::runtime_error("row compression failed");
+                const double h=std::max(1.0,line.height()*b.rowFactor);
+                const bool last=line.textStart()+line.textLength()>=b.text.size();
+                append(Row{b.offset+line.textStart(),line.textLength(),y,h,std::clamp(x+natural+3,0.0,double(width-24)),false,last&&b.enter,imageH,std::move(packed)});
+                y+=h;
+            }
+            layout.endLayout();
+        }
+        out->spans.append(BlockSpan{first,int(out->rows.size())-first,startY,y-startY});
+    }
+    checkCancel();out->end=std::max(0.0,y);
     out->enterImage=QImage(24,24,QImage::Format_ARGB32_Premultiplied);out->enterImage.fill(Qt::transparent);
     QPainter mark(&out->enterImage);QFont f=base;f.setPixelSize(19);mark.setFont(f);mark.setPen(QColor("#82aaff"));mark.drawText(out->enterImage.rect(),Qt::AlignCenter,QStringLiteral("↵"));mark.end();
     return out;
 }
+SnapshotPtr buildLayout(const QTextDocument &doc,quint64 generation,int width,int height,int margin){return buildLayout(captureLayout(doc),generation,width,height,margin);}
 }

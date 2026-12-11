@@ -31,7 +31,7 @@ template<typename Map>void discardOutside(Map &map,QSGNode *parent,int lo,int hi
 }
 Surface::Surface(QQuickItem *p):QQuickItem(p){setFlag(ItemHasContents,true);setClip(true);}
 void Surface::setSnapshot(SnapshotPtr s){snapshot_=std::move(s);update();}
-void Surface::setPosition(double v){position_=v;update();}
+void Surface::setPosition(double v){if(position_!=v){position_=v;update();}}
 void Surface::setOptions(bool e,bool l,bool x,bool y){enter_=e;lead_=l;flipX_=x;flipY_=y;update();}
 void Surface::geometryChange(const QRectF &now,const QRectF &before){QQuickItem::geometryChange(now,before);update();}
 QSGNode *Surface::updatePaintNode(QSGNode *old,UpdatePaintNodeData*){
@@ -46,14 +46,13 @@ QSGNode *Surface::updatePaintNode(QSGNode *old,UpdatePaintNodeData*){
     QMatrix4x4 track;track.translate(0,shift);root->track->setMatrix(track);
     root->lead->setColor(lead_?QColor("#d94841"):QColor(Qt::transparent));
     root->lead->setRect(QRectF(0,s.height/2.0,s.width,1.5));
-    int lo=0,hi=int(s.rows.size());
-    // Only upload rows that are close to the visible viewport.
-    while(lo<hi && s.rows[lo].y+std::max(s.rows[lo].height,double(s.rows[lo].image.height()))+shift < -150)++lo;
-    hi=lo;while(hi<s.rows.size()&&s.rows[hi].y+shift<s.height+150)++hi;
+    // Binary-search only visible rows plus prefetch margin.
+    const auto range=s.visibleRange(-shift-150,s.height-shift+150);
+    const int lo=range.first,hi=range.second;
     discardOutside(root->images,root->track,lo,hi);
     discardOutside(root->marks,root->track,enter_?lo:0,enter_?hi:0);
     for(int i=lo;i<hi;++i){const auto &r=s.rows[i];
-        if(!r.image.isNull()&&!root->images.count(i)){auto *n=makeTexture(window(),root->track,r.image,QRectF(0,r.y,r.image.width(),r.image.height()));if(n)root->images.emplace(i,n);}
+        if(!r.raster.isEmpty()&&!root->images.count(i)){auto image=r.image(s.width);if(!image.isNull()){auto *n=makeTexture(window(),root->track,image,QRectF(0,r.y,image.width(),image.height()));if(n)root->images.emplace(i,n);}}
         if(enter_&&r.enter&&!root->marks.count(i)){auto *n=makeTexture(window(),root->track,s.enterImage,QRectF(r.enterX,r.y,24,24));if(n)root->marks.emplace(i,n);}
     }
     return root;

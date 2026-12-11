@@ -46,7 +46,7 @@ jobs:
       - name: Compile native core, tests and lab
         run: cmake --build native-build --config Release --parallel 2
       - name: Run core regression tests
-        run: ctest --test-dir native-build -C Release --output-on-failure
+        run: ctest --test-dir native-build -C Release --output-on-failure --verbose
       - name: Preserve test evidence
         if: always()
         uses: actions/upload-artifact@v4

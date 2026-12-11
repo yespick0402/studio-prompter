@@ -1,6 +1,9 @@
 #include "document.hpp"
 #include "layout.hpp"
 #include "playback.hpp"
+#include "async_layout.hpp"
+#include <QThread>
+#include <QElapsedTimer>
 #include <QGuiApplication>
 #include <QTextBlock>
 #include <QFont>
@@ -15,7 +18,7 @@ static QTextCharFormat charAt(QTextDocument &d,int i){return select(d,i,i+1).cha
 int main(int argc,char **argv){
     QGuiApplication app(argc,argv);
     try{
-        Playback p;p.setEnd(1000);p.toggle();p.advance(.1);check(std::abs(p.position()-9)<.001,"time based playback");
+        Playback p;p.setRampSeconds(0);p.setEnd(1000);p.toggle();p.advance(.1);check(std::abs(p.position()-9)<.001,"time based playback");
         p.setSpeed(20);p.advance(.1);check(std::abs(p.position()-27)<.001,"speed change preserves position");
         p.adjust(-100);check(p.speed()==0&&p.mode()==Playback::Mode::Paused,"normal speed clamps zero and pauses");
         p.setSpeed(-5);check(p.speed()==0,"negative normal input rejected");
@@ -43,6 +46,44 @@ int main(int argc,char **argv){
         QTextDocument longLine;longLine.setDefaultFont(font);longLine.setPlainText(QString(500,QChar(0xac00)));auto wrap=buildLayout(longLine,2);check(wrap->rows.size()>1,"automatic wrap creates visual rows");
         check(wrap->rows.front().enter==false&&wrap->rows.back().enter==false,"automatic wrap is not Enter");
         check(s->generation==1&&wrap->generation==2,"snapshot revisions immutable");
+        Playback smooth,split;smooth.setEnd(10000);split.setEnd(10000);smooth.toggle();split.toggle();
+        smooth.advance(.2);for(int i=0;i<20;++i)split.advance(.01);
+        check(std::abs(smooth.position()-split.position())<1e-8&&smooth.position()>0&&smooth.position()<18,"eased motion independent of frame intervals");
+        const auto velocity=smooth.velocity();smooth.setSpeed(2);smooth.advance(.02);
+        check(smooth.velocity()<velocity&&smooth.velocity()>18,"smooth positive deceleration");
+        const auto stopped=smooth.position();smooth.setSpeed(0);smooth.advance(.1);
+        check(smooth.position()==stopped&&smooth.velocity()==0,"zero immediate stop despite easing");
+        smooth.seek(50);smooth.beginReverse(2);smooth.advance(.1);smooth.releaseReverse();const auto rev=smooth.position();smooth.advance(.1);
+        check(rev<50&&smooth.position()==rev&&smooth.speed()==0,"reverse release immediate stop despite easing");
+        auto original=s;auto unchanged=buildLayout(captureLayout(d),3,960,540,60,original);
+        check(unchanged->reusedBlocks==d.blockCount()&&unchanged->compressedBytes==original->compressedBytes,"all unchanged blocks reuse compressed rows");
+        auto raster=unchanged->rows.front().image(unchanged->width);
+        check(!raster.isNull()&&raster.height()==unchanged->rows.front().rasterHeight,"lossless row decode");
+        QTextCursor edit(&d);edit.setPosition(0);edit.insertText(QStringLiteral("추가\n"));
+        auto updated=buildLayout(captureLayout(d),4,960,540,60,unchanged);
+        check(updated->reusedBlocks>=d.blockCount()-2,"shifted unchanged suffix reuse");
+        QVector<TextEdit> edits{{0,0,3}};
+        const int anchor=unchanged->input.blocks[2].offset;
+        check(mapOffset(anchor,edits)==anchor+3&&mapOffset(5,{{2,5,1}})==3&&mapOffset(5,{{0,10,10}})==5,"edit journal logical offsets");
+        const double oldPos=unchanged->positionFor(anchor)+unchanged->rowHeightFor(anchor)*.25;
+        const double newPos=remapPosition(*unchanged,*updated,oldPos,edits);
+        check(std::abs(newPos-(updated->positionFor(anchor+3)+updated->rowHeightFor(anchor+3)*.25))<.01,"read anchor remap at publication");
+        auto range=updated->visibleRange(0,540);check(range.first==0&&range.second>0&&range.second<=updated->rows.size(),"binary visible range");
+        QTextDocument large;large.setDefaultFont(font);QString script;
+        for(int i=0;script.size()<100000;++i)script+=QStringLiteral("%1 한글과 English 123 다양한 문장입니다. 송출 화면을 확인합니다.\n\n").arg(i);
+        large.setPlainText(script);
+        QElapsedTimer timer;timer.start();AsyncLayout worker;
+        worker.start(captureLayout(large),10);worker.cancel();
+        auto waitResult=[&](){std::optional<LayoutResult> result;QElapsedTimer timeout;timeout.start();while(!(result=worker.poll())&&timeout.elapsed()<120000)QThread::msleep(5);if(!result)throw std::runtime_error("worker timed out");return *result;};
+        auto cancelled=waitResult();check(cancelled.generation==10&&(cancelled.cancelled||cancelled.snapshot),"superseded worker completes or cancels");
+        worker.start(captureLayout(large),11);auto full=waitResult();
+        check(full.snapshot&&full.snapshot->generation==11&&full.snapshot->input.blocks.size()==large.blockCount(),"100k mixed text async layout");
+        check(full.snapshot->compressedBytes<128ll*1024*1024&&full.snapshot->rawBytes>full.snapshot->compressedBytes,"compressed cache bounds and reduction");
+        std::cout<<"METRICS chars="<<script.size()<<" rows="<<full.snapshot->rows.size()<<" raw="<<full.snapshot->rawBytes<<" compressed="<<full.snapshot->compressedBytes<<" worker_ms="<<full.milliseconds<<" total_ms="<<timer.elapsed()<<"\\n";
+        QTextCursor lc(&large);lc.setPosition(1);lc.insertText(QStringLiteral("가"));
+        worker.start(captureLayout(large),12,full.snapshot);auto incremental=waitResult();
+        check(incremental.snapshot&&incremental.snapshot->reusedBlocks>=large.blockCount()-2,"100k incremental paragraph reuse");
+        std::cout<<"METRICS reused_blocks="<<incremental.snapshot->reusedBlocks<<" incremental_ms="<<incremental.milliseconds<<"\\n";
         std::cout<<"ENGINE_TESTS_PASS\n";return 0;
     }catch(const std::exception &e){std::cerr<<"FAIL "<<e.what()<<"\n";return 1;}
 }

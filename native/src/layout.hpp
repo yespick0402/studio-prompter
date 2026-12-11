@@ -1,27 +1,59 @@
 #pragma once
 #include <QImage>
+#include <QByteArray>
 #include <QTextDocument>
+#include <QTextLayout>
 #include <QVector>
+#include <atomic>
 #include <memory>
+#include <utility>
+#include <stdexcept>
 
 namespace prompter {
-struct Row {
-    int offset=0, length=0;
-    double y=0, height=0, enterX=0;
-    bool blank=false, enter=false;
-    QImage image;
+struct BlockInput {
+    int offset=0;
+    QString text;
+    QFont emptyFont;
+    Qt::Alignment alignment=Qt::AlignLeft;
+    double rowFactor=1.5,blankFactor=0.3;
+    bool enter=false;
+    QList<QTextLayout::FormatRange> formats;
+    bool sameContent(const BlockInput &other) const;
 };
+struct LayoutInput { QFont font; QVector<BlockInput> blocks; };
+// Capture on the document owner's thread; worker receives only value data.
+LayoutInput captureLayout(const QTextDocument &doc);
+struct Row {
+    int offset=0,length=0;
+    double y=0,height=0,enterX=0;
+    bool blank=false,enter=false;
+    int rasterHeight=0;
+    QByteArray raster;
+    QImage image(int width) const;
+};
+struct BlockSpan { int first=0,count=0;double y=0,height=0; };
 struct Snapshot {
-    int width=960,height=540;
-    double end=0;
+    int width=960,height=540,margin=60;
+    double end=0,maxRasterHeight=0;
     quint64 generation=0;
+    qsizetype compressedBytes=0,rawBytes=0;
+    int reusedBlocks=0;
+    LayoutInput input;
+    QVector<BlockSpan> spans;
     QVector<Row> rows;
     QImage enterImage;
     int anchorAt(double y) const;
     double positionFor(int offset) const;
+    double rowHeightFor(int offset) const;
     double step(double y,int direction) const;
+    std::pair<int,int> visibleRange(double top,double bottom) const;
 };
 using SnapshotPtr=std::shared_ptr<const Snapshot>;
-// Initial engine lab uses cached raster rows, bounded to 256 MiB. No HTML or browser.
+struct LayoutCancelled:std::runtime_error { LayoutCancelled():std::runtime_error("layout cancelled"){} };
+SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width=960,int height=540,int margin=60,SnapshotPtr previous={},const std::atomic_bool *cancel=nullptr);
 SnapshotPtr buildLayout(const QTextDocument &doc,quint64 generation,int width=960,int height=540,int margin=60);
+
+struct TextEdit {int at,removed,added;};
+int mapOffset(int offset,const QVector<TextEdit> &edits);
+double remapPosition(const Snapshot &old,const Snapshot &next,double current,const QVector<TextEdit> &edits);
 }
