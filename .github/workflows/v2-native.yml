@@ -1,0 +1,57 @@
+name: Studio Prompter 2.0 - Native Engine CI
+on:
+  push:
+    branches: [v2-development]
+    paths:
+      - 'native/**'
+      - '.github/workflows/v2-native.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: v2-native-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/v2-development'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            arch: win64_msvc2022_64
+            target: windows-x64
+          - os: macos-15
+            arch: clang_64
+            target: mac-arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          arch: ${{ matrix.arch }}
+          cache: false
+      - name: Verify macOS ARM64 runner
+        if: runner.os == 'macOS'
+        run: test "$(uname -m)" = arm64
+      - name: Configure Windows
+        if: runner.os == 'Windows'
+        run: cmake -S native -B native-build -G "Visual Studio 17 2022" -A x64
+      - name: Configure macOS
+        if: runner.os == 'macOS'
+        run: cmake -S native -B native-build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64
+      - name: Compile native core, tests and lab
+        run: cmake --build native-build --config Release --parallel 2
+      - name: Run core regression tests
+        run: ctest --test-dir native-build -C Release --output-on-failure
+      - name: Preserve test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v2-engine-test-logs-${{ matrix.target }}
+          path: native-build/Testing/Temporary/
+          if-no-files-found: ignore
+      # Binary distribution deferred pending licensing/deployment verification.
