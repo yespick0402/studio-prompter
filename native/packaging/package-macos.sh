@@ -27,7 +27,7 @@ cp native/packaging/{README_TEST.txt,THIRD_PARTY_NOTICES.txt} "$STAGE/"
 ditto qt-notices "$STAGE/QT_NOTICES"
 python3 native/packaging/package_checks.py manifest "$STAGE" mac-arm64 "$GITHUB_SHA"
 python3 native/packaging/package_checks.py verify "$STAGE"
-ZIP="$OUT/StudioPrompter-EngineLab-0.3.0-mac-arm64.zip"
+ZIP="$OUT/StudioPrompter-EngineLab-0.4.0-mac-arm64.zip"
 ditto -c -k "$STAGE" "$ZIP"
 ditto -x -k "$ZIP" "$VERIFY"
 python3 native/packaging/package_checks.py verify "$VERIFY"
@@ -35,9 +35,9 @@ codesign --verify --deep --strict --verbose=2 "$VERIFY/PrompterEngineLab.app"
 (cd "$OUT"; shasum -a 256 "$(basename "$ZIP")" > "$(basename "$ZIP").sha256"; shasum -a 256 -c "$(basename "$ZIP").sha256")
 cat "$ZIP.sha256"
 cd "$VERIFY"
-env -i HOME="$HOME" PATH=/usr/bin:/bin TMPDIR="$TMPDIR" QT_QUICK_BACKEND=software ./PrompterEngineLab.app/Contents/MacOS/PrompterEngineLab --smoke &
+env -i HOME="$HOME" PATH=/usr/bin:/bin TMPDIR="$TMPDIR" QT_QUICK_BACKEND=software ./PrompterEngineLab.app/Contents/MacOS/PrompterEngineLab --integration "$OUT/integration-report.txt" &
 pid=$!
-( sleep 30; kill "$pid" 2>/dev/null || true ) &
+( sleep 240; kill "$pid" 2>/dev/null || true ) &
 watchdog=$!
 set +e
 wait "$pid"
@@ -45,5 +45,7 @@ rc=$?
 kill "$watchdog" 2>/dev/null
 wait "$watchdog" 2>/dev/null
 set -e
+cat "$OUT/integration-report.txt"
 test "$rc" = 0
-echo PACKAGE_SOFTWARE_LAUNCH_PASS
+grep -q "^INTEGRATION_PASS checks=" "$OUT/integration-report.txt"
+echo PACKAGE_INTEGRATION_PASS

@@ -7,3 +7,6 @@ Status: planned only; do not start before 03C dual-platform package gate PASS.
 5. Record callback frame metrics and latency without claiming physical GPU or display testing. Validate actual GPU backend/monitor timings in PHASE 04.
 6. Repeat open/close lab output and quit, verify no hang or stale worker access. Repackage and validate integrity and Qt source/notice accessibility. Verify actual macOS minimum deployment target. Test-package IDs must differ from v1.2.7.
 7. Document platform/runner limits and provide user test checklist only after both validated artifacts. Real monitor/user test gate PHASE 04; no actual broadcast, no production release.
+
+## Implementation v0.4.0
+Real extracted executable with --integration report path; fail closed on assertions, timeout or missing report. Render generation/texture/marker counters atomic; actual preview and output grabWindow text pixels checked, not pixel-identical comparison (different window sizes). Widget slots and application-local synthetic Qt events, injected publication failure explicitly labeled (not real worker error). 100k full/partial/reflow with anchor remap, output lifecycle and callback sampling. Software rendering only. User diagnostic copy button. CI results pending. No physical monitor, GPU or IME acceptance.

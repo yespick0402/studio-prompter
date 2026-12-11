@@ -1,6 +1,6 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-11 KST
-현재 단계: PHASE 03 — 핵심 엔진 제작 (03A·B·C 완료 / 03D 통합 검증 예정)
+현재 단계: PHASE 03 — 03D 패키지 통합 검증 진행
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
@@ -18,7 +18,7 @@
 |---|---|---|
 | 01 기능 기획 | 완료 | 사용자 R1 기능 범위 승인 및 R2 A안 확정; PHASE01_FEATURE_PLAN.md |
 | 02 UI·UX | 기획 완료 | R2 이후 사용자 다음 진행 지시, R2 구현 기준 채택; 개별 사용자 실검증 미보고 |
-| 03 핵심 엔진 | 진행 중 | 03A·B·C 완료, Qt 6.12.1 양 OS 패키지와 기본 실행 PASS; 03D 통합 검증 대기 |
+| 03 핵심 엔진 | 진행 중 | 03A·B·C 완료; 03D 통합 테스트 모드 v0.4.0 및 재패키징 CI 검증 대기 |
 | 04 엔진 실검증 | 미착수 | 실제 결함 원인/성능 미측정 |
 | 05 편집 | 미착수 | |
 | 06 송출 | 미착수 | |
@@ -108,3 +108,6 @@
 - App version 0.3.0, separate engine-lab identifier. Windows unsigned and Microsoft VC runtime may require official installer; Mac ad-hoc signed, no notarization. Qt 6.12.1 update and macOS min 14.4 chosen for this lab; no actual macOS 14.4 device test. No final release.
 - Both packages uploaded after checks, not user acceptance. Smoke only verifies short process launch/exit on hosted runners with software backend, does not prove initialized scene graph, correct displayed text, GPU performance or clean user machines. PHASE 03C completed. Next 03D integrated state/scene graph verification per PHASE03D_INTEGRATION_PLAN.md, then package/readback and PHASE 04 actual user test after gate. No manual user action now.
 - Main unchanged: 65b6b95e92f4c5094dcdb32f22959ffa83f81365.
+
+## PHASE 03D 구현
+- Lab 0.4.0, Qt 6.12.1 유지. 추출된 실제 앱에서 --integration 보고서 및 실패 exit code 검증, 장면 그래프 렌더 세대/텍스처/Enter 표시와 grabWindow 문자 픽셀 검사, 위젯 서식/재생, 최신 결과/오류 보존, 10만 자, 반복 송출창/종료 및 프레임 콜백 검증 추가. 실패 시 보고서 보관. GPU 및 실제 장비는 PHASE 04. CI 결과 대기. 사용자 자료 저장 없음.

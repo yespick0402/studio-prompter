@@ -55,6 +55,9 @@ QSGNode *Surface::updatePaintNode(QSGNode *old,UpdatePaintNodeData*){
         if(!r.raster.isEmpty()&&!root->images.count(i)){auto image=r.image(s.width);if(!image.isNull()){auto *n=makeTexture(window(),root->track,image,QRectF(0,r.y,image.width(),image.height()));if(n)root->images.emplace(i,n);}}
         if(enter_&&r.enter&&!root->marks.count(i)){auto *n=makeTexture(window(),root->track,s.enterImage,QRectF(r.enterX,r.y,24,24));if(n)root->marks.emplace(i,n);}
     }
+    renderedRows_.store(int(root->images.size()),std::memory_order_release);
+    renderedMarks_.store(int(root->marks.size()),std::memory_order_release);
+    renderedGeneration_.store(s.generation,std::memory_order_release);
     return root;
 }
 }

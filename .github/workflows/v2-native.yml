@@ -89,18 +89,25 @@ jobs:
         with:
           name: qt-license-notices
           path: qt-notices
-      - name: Package Windows x64 and verify extracted launch
+      - name: Package Windows x64 and verify extracted integration
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./native/packaging/package-windows.ps1
-      - name: Package macOS ARM64 and verify extracted launch
+      - name: Package macOS ARM64 and verify extracted integration
         if: runner.os == 'macOS'
         shell: bash
         run: bash native/packaging/package-macos.sh
+      - name: Preserve integration evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v2-integration-evidence-${{ matrix.target }}
+          path: package-out/integration-report.txt
+          if-no-files-found: ignore
       - name: Upload verified test package
         uses: actions/upload-artifact@v4
         with:
-          name: StudioPrompter-EngineLab-0.3.0-${{ matrix.target }}
+          name: StudioPrompter-EngineLab-0.4.0-${{ matrix.target }}
           path: package-out/
           if-no-files-found: error
           compression-level: 0
