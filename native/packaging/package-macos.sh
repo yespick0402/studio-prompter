@@ -15,11 +15,12 @@ done
 codesign --force --deep --sign - "$APP"
 codesign --verify --deep --strict --verbose=2 "$APP"
 test "$(lipo -archs "$EXE")" = arm64
+vtool -show-build "$EXE"
 while IFS= read -r -d '' f; do
   if file "$f" | grep -q 'Mach-O'; then
     lipo -archs "$f" | grep -qw arm64
-    otool -L "$f" | awk 'NR>1 && $1 ~ /^\// && $1 !~ /^\/usr\/lib\// && $1 !~ /^\/System\/Library\// {print; bad=1} END {exit bad}'
-    otool -l "$f" | awk '/cmd LC_RPATH/{r=1;next} r&&/path /{if($2 ~ /^\// && $2 !~ /^\/usr\/lib/ && $2 !~ /^\/System\/Library/){print;bad=1}r=0} END{exit bad}'
+    otool -arch arm64 -L "$f" | awk '$0 ~ /^[[:space:]]/ && $1 ~ /^\// && $1 !~ /^\/usr\/lib\// && $1 !~ /^\/System\/Library\// {print; bad=1} END {exit bad}'
+    otool -arch arm64 -l "$f" | awk '/cmd LC_RPATH/{r=1;next} r&&/path /{if($2 ~ /^\// && $2 !~ /^\/usr\/lib/ && $2 !~ /^\/System\/Library/){print;bad=1}r=0} END{exit bad}'
   fi
 done < <(find "$APP" -type f -print0)
 cp native/packaging/{README_TEST.txt,THIRD_PARTY_NOTICES.txt} "$STAGE/"

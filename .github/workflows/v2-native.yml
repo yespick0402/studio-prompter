@@ -63,6 +63,7 @@ jobs:
           version: '6.12.1'
           arch: ${{ matrix.arch }}
           cache: false
+          aqtsource: 'git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4'
       - name: Verify macOS ARM64 runner
         if: runner.os == 'macOS'
         run: test "$(uname -m)" = arm64
@@ -71,7 +72,7 @@ jobs:
         run: cmake -S native -B native-build -G "Visual Studio 17 2022" -A x64
       - name: Configure macOS
         if: runner.os == 'macOS'
-        run: cmake -S native -B native-build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64
+        run: cmake -S native -B native-build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4
       - name: Compile native core, tests and lab
         run: cmake --build native-build --config Release --parallel 2
       - name: Run core regression tests
