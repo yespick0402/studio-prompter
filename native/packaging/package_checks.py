@@ -2,7 +2,7 @@
 import argparse, hashlib, json, os, struct, tarfile, shutil, plistlib
 from pathlib import Path, PurePosixPath
 QT_VERSION = "6.12.1"
-VERSION = "0.4.1"
+VERSION = "0.4.2"
 SOURCE_SHA = "cedb7a6dd4aec5d1c9d03df46028a523c9a274869528a6f3041667f47d14966f"
 SOURCE_URL = "https://download.qt.io/official_releases/qt/6.12/6.12.1/single/qt-everywhere-src-6.12.1.tar.xz"
 MODULES = {"qtbase","qtdeclarative","qtshadertools","qtsvg","qtimageformats","qttranslations","qttools"}

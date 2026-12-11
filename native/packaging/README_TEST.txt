@@ -1,4 +1,4 @@
-Studio Prompter PRO 2.0 — ENGINE LAB v0.4.1 (PHASE 04 R1)
+Studio Prompter PRO 2.0 — ENGINE LAB v0.4.2 (PHASE 04 R2)
 핵심 엔진 시험 전용. 실제 방송 및 업무 대본 사용 금지. 정식 배포 아님.
 Windows x64: ZIP 전체를 풀고 PrompterEngineLab.exe 실행. DLL과 platforms 폴더를 분리하지 마십시오. Qt/개발 환경 설치 불필요. Microsoft Visual C++ v14 x64 런타임이 없는 PC는 Microsoft 공식 재배포 패키지 설치 필요: https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist
 macOS: Apple Silicon, macOS 14.4 이상. ZIP 전체를 풀고 PrompterEngineLab.app 실행. ad-hoc 서명(Developer ID/공증 없음). Gatekeeper 경고가 발생할 수 있으며 시스템 보안 기능 전체 해제 금지.
@@ -9,3 +9,5 @@ Qt 6.12.1 동적 링크. Qt/제3자 고지와 소스 안내는 QT_NOTICES 및 TH
 진단 정보 복사 버튼으로 성능 지표를 복사할 수 있습니다. 실제 방송 대신 제공된 시험 대본으로만 검사하십시오.
 
 Backspace 처음, 정지 중 프리뷰 드래그/휠 및 편집 위치 동기화, 줄 이동 설정. UI는 시험용이며 최종 디자인 아님.
+
+Ctrl+왼쪽: 보호된 감속/역재생(-100~100), 키 해제 후에도 역재생 지속, 오른쪽으로 0 정지 후 양수 전환. 재생 중 편집창 중앙 따라가기(커서/선택 보존), 정지 중 프리뷰 이동 시 편집창 중앙 정렬. 문서 시작/끝 스크롤 한계에서는 중앙 정렬 제한.

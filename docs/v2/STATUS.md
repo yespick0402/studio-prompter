@@ -1,6 +1,6 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-11 KST
-현재 단계: PHASE 04 — R1 자동검사 완료 / Windows·Mac 실사용 재검증 대기
+현재 단계: PHASE 04 — R2 사용자 피드백 수정 및 CI 검증
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
@@ -19,7 +19,7 @@
 | 01 기능 기획 | 완료 | 사용자 R1 기능 범위 승인 및 R2 A안 확정; PHASE01_FEATURE_PLAN.md |
 | 02 UI·UX | 기획 완료 | R2 이후 사용자 다음 진행 지시, R2 구현 기준 채택; 개별 사용자 실검증 미보고 |
 | 03 핵심 엔진 | 완료 | 03A–D 양 OS CI, 패키지 및 통합 검사 36/36 PASS; run 48750682947 |
-| 04 핵심 엔진 실사용 검증 | 사용자 재검사 대기 | v0.4.1 R1 양 OS 통합 68/68 PASS, run 48762871998; 물리 GPU/FPS/전체 서식 지연 미해결 |
+| 04 핵심 엔진 실사용 검증 | R2 수정 중 | v0.4.2 음수 속도/중앙 동기화 후보 CI, 실장비 검증 대기 |
 | 05 편집 | 미착수 | |
 | 06 송출 | 미착수 | |
 | 07 부가 기능 | 미착수 | |
@@ -155,3 +155,9 @@
 - Integrated R1: exact 16:9 frame, distinct letterbox, consecutive Enter alignment, paused caret/preview navigation, actual app-local wheel and drag/playing locks, default 1/10 rows, custom key/count, duplicate/fixed-key rejection, Backspace, prior engine regressions, 100k anchor preservation, output lifecycle and exit PASS. Settings UI/save/restart and physical input, actual GPU, scroll/caret subjective feel still require user verification. Color test compares same snapshot raster reference, not independent shaping.
 - Current hosted software metrics: Windows 100k initial publish 5144.3 ms, incremental 11.0419 ms, whole style 5291.85 ms, preview/output callback fps 66.9852/91.2797. Mac initial 5913 ms, incremental 31.1386 ms, whole style 5979.22 ms, preview/output callback fps 12.0767/27.6885. 4304 reused blocks each. Full restyle still >5s in this fixture, not meeting immediate update goal. Different formatting from 03D (inherited red and larger style) and runner variation prevent direct like-for-like comparison. No claim physical FPS or total key-to-screen latency. Need physical performance data, optimize and retest before PHASE 05 if goals unmet.
 - Next: Windows and Mac physical test with v0.4.1 accepted packages (supersede v0.4.0). User feedback and copy diagnostics. Do not advance PHASE 05 until PHASE 04 gate met; do not relax targets. Existing main unchanged 65b6b95e92f4c5094dcdb32f22959ffa83f81365. No source code changes in this documentation checkpoint.
+
+## PHASE 04 R2 — 사용자 요구 변경 (2026-12-11)
+- R1 v0.4.1 사용자 추가 피드백: Ctrl+왼쪽 보호 역재생 및 음수 속도 변화, Ctrl 해제 후 일반 오른쪽으로 음수 감소→0→양수, 재생 중 편집창 위치 연동, 프리뷰 이동 시 편집창 읽는 줄을 하단 아닌 중앙에 배치. 개별 기존 검사 결과는 아직 미보고.
+- R2가 이전 R2 UI/PHASE 04 R1의 hold-to-reverse/키 해제 즉시정지 규칙을 대체한다. 물리 Ctrl+← (macOS Qt MetaModifier 매핑), 2단위 감속; 양수에서 0을 거쳐 음수, -100~100 시험 범위. 키 누름 반복으로 연속 조절, 키 해제 후 역재생 지속. 일반 왼쪽/직접 입력/버튼은 역재생 진입·심화 금지, 일반 오른쪽/+는 음수 완화, 정확히 0에서 즉시 정지, 다음 + 입력으로 정방향 자동 재생(역재생에서 복귀하는 경우). 일반 정지 상태에서 양수 설정만으로 재생하지 않는 이전 규칙 유지. 명시 정지/처음/앱 비활성/긴 지연/문서 시작 도달은 역재생 0 정지. -100 한계, 2단위 및 정확한 0 경유는 시험 구현값.
+- 편집창과 프리뷰 읽기 줄 중앙 연동. 재생/역재생 중 약 32ms 간격 편집창 스크롤만 동기화; 편집 커서/선택 유지, 현재 송출 스냅샷의 오프셋을 편집 저널로 매핑. 정지 중 프리뷰 이동은 커서도 이동하고 읽기 줄 중앙으로 스크롤. 문서 양 끝은 스크롤 범위 내 제한(빈 여백 추가하지 않음). 실제 편집/IME 및 프레임 영향은 사용자 검증 필요.
+- v0.4.2 시험 후보. 이전 68개 통합 검사 기반으로 역재생 계약 변경에 따른 기존 검사를 수정하고 음수 속도 경계/중앙 스크롤/편집 선택 보존 추가. Qt 6.12.1 유지, main 보존. CI 미확정. 10만 자 전체 스타일 지연, 실제 GPU FPS 여전히 미해결. PHASE 04 유지.
