@@ -1,11 +1,11 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-11 KST
-현재 단계: PHASE 04 — R2 사용자 피드백 수정 및 CI 검증
+현재 단계: PHASE 04 — R2 자동검사 완료 / Windows·Mac 사용자 재검증 대기
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
 정식 2.0 배포: 없음
-신규 C++/Qt: Qt 6.12.1 Engine Lab v0.4.1; Windows·Mac 코어/패키지/통합 68/68 PASS; 실사용 재검증 대기
+신규 C++/Qt: Qt 6.12.1 Engine Lab v0.4.2; 양 OS 코어/패키지/통합 76/76 PASS; 실장비 재검증 대기
 
 ## 확정된 사항
 - 기존 기능은 참고하고 UI/내부 엔진은 새로 설계한다. C++ + Qt 6 + CMake 방향, 웹 브라우저 엔진 미사용.
@@ -19,7 +19,7 @@
 | 01 기능 기획 | 완료 | 사용자 R1 기능 범위 승인 및 R2 A안 확정; PHASE01_FEATURE_PLAN.md |
 | 02 UI·UX | 기획 완료 | R2 이후 사용자 다음 진행 지시, R2 구현 기준 채택; 개별 사용자 실검증 미보고 |
 | 03 핵심 엔진 | 완료 | 03A–D 양 OS CI, 패키지 및 통합 검사 36/36 PASS; run 48750682947 |
-| 04 핵심 엔진 실사용 검증 | R2 수정 중 | v0.4.2 음수 속도/중앙 동기화 후보 CI, 실장비 검증 대기 |
+| 04 핵심 엔진 실사용 검증 | R2 사용자 재검사 대기 | v0.4.2 양 OS 통합 76/76 PASS, run 48774252463; 실제 GPU 및 긴 대본 지연 미해결 |
 | 05 편집 | 미착수 | |
 | 06 송출 | 미착수 | |
 | 07 부가 기능 | 미착수 | |
@@ -28,7 +28,7 @@
 | 10 정식 배포 | 미착수 | |
 
 ## 다음 작업 (순서)
-1. PHASE04_USER_TEST_PLAN.md에 따라 확정 v0.4.1 패키지(run 48762871998)로 Windows x64와 Apple Silicon Mac에서 사용자 직접 재검사. OS, 장비, 모니터 해상도/주사율, 진단 복사, 실제 서식/재생 결과 기록.
+1. PHASE04_USER_TEST_PLAN.md에 따라 확정 v0.4.2 패키지(run 48774252463)로 Windows x64와 Apple Silicon Mac에서 사용자 직접 재검사. OS, 장비, 모니터 해상도/주사율, 진단 복사, 실제 서식/재생 결과 기록.
 2. 10만 자 전체 서식 반영 지연 및 실제 GPU 프레임 성능을 측정하고 오류/미달 항목은 수정·자동 빌드·재검증. 목표 완화 또는 미검증 예외는 사용자 승인 필요.
 3. PHASE 04 통과 조건 충족 확인 후 PHASE 05 편집/대본 관리 진입. 기존 main 유지.
 
@@ -168,3 +168,11 @@
 - Playback.hpp exact Git blob a00ed04296a8746fd34b2542a2137d4d982b980e independently reproduced in analysis container, g++ C++17 -O2 -Wall -Wextra -Wpedantic -Werror: 20/20 PASS (signed positive/negative crossing including odd steps, protected entry/deepening, reverse slowdown, 0 immediate stop, forward recovery, speed cap, focus/stall/start/reset safety, ordinary positive paused). No user local environment required. This is not native Qt GUI evidence.
 - Superseded source 7341437ff66b37789103dab88476e4a6cf88e7d9 run https://github.com/yespick0402/studio-prompter/actions/runs/48774053754. Mac job 149945462932 completed/success, integration 76/76 including signed reverse, center and selection retention. Observed jobs source-notices completed/success; build (macos-15, clang_64, mac-arm64) completed/success; build (windows-2022, win64_msvc2022_64, windows-x64) completed/success. This candidate is not accepted for download; normalization/real key repeat enhancement is later.
 - Latest source 241751e81f3baf7486b5987cb1e3a0f9f91dbfd9, run https://github.com/yespick0402/studio-prompter/actions/runs/48774252463; source-notices in_progress/pending. Verify both OS full reports and package checks before accepting new v0.4.2 artifacts; record actual hashes, IDs and replace current download references. Until then no additional user test. PHASE 04 not complete. Main unchanged.
+
+## PHASE 04 R2 — accepted automated gate (2026-12-11 KST)
+- Latest source 241751e81f3baf7486b5987cb1e3a0f9f91dbfd9; CI https://github.com/yespick0402/studio-prompter/actions/runs/48774252463 completed success. Qt 6.12.1, Engine Lab 0.4.2. Both platforms core CTest PASS, package manifest before/after extraction PASS, extracted executable integration 76/76 PASS and successful exit. Approved for physical sample-only tests, not final production release.
+- Windows job 149947260054; artifact 16518645470 (21484382 bytes outer ZIP), manifest 333 entries; inner ZIP SHA256 54dc98240ce8c62fc9fcd88c0fcb38e09d182a41e72306cf877731158fde9a86; integration evidence 16518041087, core logs 16518390757.
+- macOS job 149947259984; artifact 16517613586 (34164522 bytes outer ZIP), manifest 393 entries; inner ZIP SHA256 d106cdbbe39552ea9028ba7e1392378c3d0871de0e8c3242ef66d4efa7b90d3d; integration evidence 16517932841, core logs 16516974729. Qt source 16516764736, notices 16517782301, 30-day retention.
+- Confirmed protected signed reverse, magnitude increase including synthetic auto-repeat/keypad modifier, modifier release retains negative speed, ordinary left cannot deepen, right slows/zero/forward, deactivation stops; centered paused preview and actual playing editor scrollbar movement preserving selection; earlier R1 regression and colored glyph reopen checks retained. Real keyboard/OS shortcut conflicts (Mac Ctrl+Left may switch Spaces), IME, subjective scroll behavior and reverse-direction physical following remain user tests. Centering limited by scrollbar range at document ends. 
+- Hosted software-rendered 100k publish timings Windows full 5141.24 ms, incremental 17.2121 ms, whole style 5300.75 ms; Mac full 5166.21 ms, incremental 53.2805 ms, whole style 5683.83 ms. Reused 4304 blocks each. Short callback samples Windows preview/output 67.2174/92.301 fps, Mac 13.045/27.5059 fps; not physical screen FPS. Global style latency still >5s and target 60FPS/real-time not established. Do not relax goals or advance PHASE 05 without physical verification and resolution or explicitly approved exception.
+- User test next: download only accepted 0.4.2 packages, supersede 0.4.1/earlier candidate. Use sample scripts, current R2 checklist and earlier untested R1 items, copy diagnostics during playback. No changes to main (65b6b95e92f4c5094dcdb32f22959ffa83f81365), no code change in this checkpoint.

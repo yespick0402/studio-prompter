@@ -1,5 +1,5 @@
 # PHASE 04 — physical device test plan (user test pending)
-Use only v0.4.1 R1 artifacts from accepted run 48762871998 recorded in STATUS. Both OS integration 68/68 PASS; authorized for sample-only user tests. v0.4.0 superseded.
+Use only v0.4.2 R2 artifacts from accepted run 48774252463 recorded in STATUS. Both OS integration 76/76 PASS; authorized for sample-only user tests. v0.4.0 and v0.4.1 superseded. R2 signed reverse replaces older hold-to-reverse checklist items.
 This is the engine lab, not the final R2 UI, no file save/recovery, no real broadcast. Test only sample scripts. Keep existing v1.2.7 unchanged.
 Windows x64: download Actions artifact, extract outer ZIP then inner ZIP, keep DLLs and plugins beside EXE. Use official Microsoft VC runtime if needed. macOS Apple Silicon 14.4+: extract outer ZIP then inner ZIP, run .app. Ad-hoc signed, not notarized, do not globally disable OS protection. Verify checksum against recorded inner ZIP SHA256 and source commit. No local development tools/Python.
 Test approach: report OS version, machine model, displays and resolution/refresh rate, scale, test duration and actual observed symptoms. Test 60 Hz if available first, other modes separately. Use the built-in sample and 100k sample (replaces current text after confirmation). Use diagnostics copy during forward playback, not while stopped. Start with normal playback 30-60 s on each window, then at least 5 min with output visible. Initial proposed criteria: no visible persistent jitter, text disappearing, unintended jumps/stops, wrong formatting, missed latest edit; callback avg FPS near monitor refresh on 60 Hz (target 60, investigate <57), p95 interval ideally <=20 ms, report max and late counts rather than hide; software-hosted metrics do not prove physical cadence. Record edit publish latency, investigate small text/partial edit >100ms and global 100k edit >1s; thresholds are proposed investigation triggers, not user-approved relaxation of 60FPS/instant-update goal. 8h and 100 cycles are PHASE 09.
@@ -17,7 +17,7 @@ Test approach: report OS version, machine model, displays and resolution/refresh
 11. Play and pause
 12. Positive speed acceleration/deceleration
 13. Zero speed immediate stop
-14. Shift+left hold reverse, release immediate stop
+14. Ctrl+left protected signed reverse, key release retains negative speed; right slows through zero into forward
 15. Reverse focus loss stop
 16. Shift+up/down visual line movement
 17. Plain arrow keys do not move by line; editor typing safe
@@ -35,11 +35,11 @@ Test approach: report OS version, machine model, displays and resolution/refresh
 Report actual results; failure reproduction and copied diagnostics without personal content. No claim of final UI or file functions. If user reports blocker, remain in PHASE 04 and fix/retest before PHASE 05.
 
 ## 확정 테스트 파일 및 실행 안내 (한국어)
-- Actions: https://github.com/yespick0402/studio-prompter/actions/runs/48762871998
-- Windows x64: https://github.com/yespick0402/studio-prompter/actions/runs/48762871998/artifacts/16511462581
-- Apple Silicon Mac: https://github.com/yespick0402/studio-prompter/actions/runs/48762871998/artifacts/16511791645
+- Actions: https://github.com/yespick0402/studio-prompter/actions/runs/48774252463
+- Windows x64: https://github.com/yespick0402/studio-prompter/actions/runs/48774252463/artifacts/16518645470
+- Apple Silicon Mac: https://github.com/yespick0402/studio-prompter/actions/runs/48774252463/artifacts/16517613586
 - GitHub 로그인 후 Artifacts에서 해당 OS만 다운로드. 바깥 ZIP을 풀면 안쪽 ZIP과 SHA-256 파일, 통합 보고서가 있음. 안쪽 ZIP도 풀고 Windows는 PrompterEngineLab.exe, Mac은 PrompterEngineLab.app 실행. Windows DLL 및 Mac 앱 번들은 분리하지 않는다. macOS Gatekeeper/Windows SmartScreen 경고 시 실제 표시 내용을 먼저 보고하고 전체 보안 해제 금지. 테스트용 앱, 실제 방송/업무 대본 금지. 저장 미구현.
-- 진단 정보 복사 버튼: 재생 중 (일시정지하지 말고) 클릭하여 이 대화에 붙여넣는다. 60Hz 테스트부터 권장. R1 CI 초기/전체 서식 반영 약 5.1~6.0초, 개별 문자 변경 발행 11~31ms; 실기기 반영·GPU FPS 확인 필요.
+- 진단 정보 복사 버튼: 재생 중 (일시정지하지 말고) 클릭하여 이 대화에 붙여넣는다. 60Hz 테스트부터 권장. R2 CI 초기/전체 서식 반영 약 5.1~5.7초, 개별 문자 변경 발행 17~53ms; 실기기 반영·GPU FPS 확인 필요.
 - Windows / Mac 결과를 각각 기록: OS 버전, 모니터 수·해상도·주사율, 증상 및 진단.
 ```text
 1. 앱 실행 및 기본 대본 표시
@@ -55,7 +55,7 @@ Report actual results; failure reproduction and copied diagnostics without perso
 11. 재생·일시정지
 12. 양수 속도 가감속
 13. 속도 0 즉시 정지
-14. Shift+← 누름 역재생 및 해제 정지
+14. Ctrl+← 음수 속도 조절 및 해제 후 유지, → 0 경유 정방향 전환
 15. 역재생 중 포커스 상실 정지
 16. Shift+↑/↓ 줄 이동
 17. 일반 방향키 줄 이동 방지 및 편집 중 키 입력
@@ -173,3 +173,31 @@ Report actual results; failure reproduction and copied diagnostics without perso
 - Playback.hpp exact Git blob a00ed04296a8746fd34b2542a2137d4d982b980e independently reproduced in analysis container, g++ C++17 -O2 -Wall -Wextra -Wpedantic -Werror: 20/20 PASS (signed positive/negative crossing including odd steps, protected entry/deepening, reverse slowdown, 0 immediate stop, forward recovery, speed cap, focus/stall/start/reset safety, ordinary positive paused). No user local environment required. This is not native Qt GUI evidence.
 - Superseded source 7341437ff66b37789103dab88476e4a6cf88e7d9 run https://github.com/yespick0402/studio-prompter/actions/runs/48774053754. Mac job 149945462932 completed/success, integration 76/76 including signed reverse, center and selection retention. Observed jobs source-notices completed/success; build (macos-15, clang_64, mac-arm64) completed/success; build (windows-2022, win64_msvc2022_64, windows-x64) completed/success. This candidate is not accepted for download; normalization/real key repeat enhancement is later.
 - Latest source 241751e81f3baf7486b5987cb1e3a0f9f91dbfd9, run https://github.com/yespick0402/studio-prompter/actions/runs/48774252463; source-notices in_progress/pending. Verify both OS full reports and package checks before accepting new v0.4.2 artifacts; record actual hashes, IDs and replace current download references. Until then no additional user test. PHASE 04 not complete. Main unchanged.
+
+## PHASE 04 R2 — accepted automated gate (2026-12-11 KST)
+- Latest source 241751e81f3baf7486b5987cb1e3a0f9f91dbfd9; CI https://github.com/yespick0402/studio-prompter/actions/runs/48774252463 completed success. Qt 6.12.1, Engine Lab 0.4.2. Both platforms core CTest PASS, package manifest before/after extraction PASS, extracted executable integration 76/76 PASS and successful exit. Approved for physical sample-only tests, not final production release.
+- Windows job 149947260054; artifact 16518645470 (21484382 bytes outer ZIP), manifest 333 entries; inner ZIP SHA256 54dc98240ce8c62fc9fcd88c0fcb38e09d182a41e72306cf877731158fde9a86; integration evidence 16518041087, core logs 16518390757.
+- macOS job 149947259984; artifact 16517613586 (34164522 bytes outer ZIP), manifest 393 entries; inner ZIP SHA256 d106cdbbe39552ea9028ba7e1392378c3d0871de0e8c3242ef66d4efa7b90d3d; integration evidence 16517932841, core logs 16516974729. Qt source 16516764736, notices 16517782301, 30-day retention.
+- Confirmed protected signed reverse, magnitude increase including synthetic auto-repeat/keypad modifier, modifier release retains negative speed, ordinary left cannot deepen, right slows/zero/forward, deactivation stops; centered paused preview and actual playing editor scrollbar movement preserving selection; earlier R1 regression and colored glyph reopen checks retained. Real keyboard/OS shortcut conflicts (Mac Ctrl+Left may switch Spaces), IME, subjective scroll behavior and reverse-direction physical following remain user tests. Centering limited by scrollbar range at document ends. 
+- Hosted software-rendered 100k publish timings Windows full 5141.24 ms, incremental 17.2121 ms, whole style 5300.75 ms; Mac full 5166.21 ms, incremental 53.2805 ms, whole style 5683.83 ms. Reused 4304 blocks each. Short callback samples Windows preview/output 67.2174/92.301 fps, Mac 13.045/27.5059 fps; not physical screen FPS. Global style latency still >5s and target 60FPS/real-time not established. Do not relax goals or advance PHASE 05 without physical verification and resolution or explicitly approved exception.
+- User test next: download only accepted 0.4.2 packages, supersede 0.4.1/earlier candidate. Use sample scripts, current R2 checklist and earlier untested R1 items, copy diagnostics during playback. No changes to main (65b6b95e92f4c5094dcdb32f22959ffa83f81365), no code change in this checkpoint.
+
+## R2 current user checklist
+1. Ctrl+← 음수 속도 진입
+2. Ctrl+← 반복 입력 시 역재생 가속
+3. Ctrl 해제 후 역재생 유지
+4. → 입력 시 역재생 감속
+5. 속도 0 즉시 정지
+6. → 추가 입력 시 정방향 재생
+7. 일반 ← 역재생 진입 및 가속 방지
+8. 역재생 중 Space 정지
+9. 역재생 중 Backspace 처음 이동
+10. 정방향 재생 중 편집창 위치 동기화
+11. 역재생 중 편집창 위치 동기화
+12. 재생 중 편집 커서 및 선택 영역 유지
+13. 프리뷰 휠 이동 시 편집창 중앙 동기화
+14. 프리뷰 드래그 시 편집창 중앙 동기화
+15. 편집창 스크롤 시 프리뷰 리드선 동기화
+16. 기존 R1 미검사 항목
+17. 10만 자 대본 재생 중 전체 자간 변경
+18. 5분 연속 송출 및 진단 정보 복사
