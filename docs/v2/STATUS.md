@@ -1,11 +1,11 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-11 KST
-현재 단계: PHASE 03 — 핵심 엔진 제작 (A: 네이티브 첫 구현 및 CI 검증)
+현재 단계: PHASE 03 — 핵심 엔진 제작 (A 완료 / B: 실시간 처리 개선 및 테스트 앱 패키징 준비)
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
 정식 2.0 배포: 없음
-신규 C++/Qt: native/ 첫 엔진 소스 및 CI 정의 추가; 실행 결과 별도 확인
+신규 C++/Qt: native/ 첫 엔진 소스, Windows x64 / Mac ARM64 빌드 및 코어 자동검사 PASS; 패키지 미제공
 
 ## 확정된 사항
 - 기존 기능은 참고하고 UI/내부 엔진은 새로 설계한다. C++ + Qt 6 + CMake 방향, 웹 브라우저 엔진 미사용.
@@ -18,7 +18,7 @@
 |---|---|---|
 | 01 기능 기획 | 완료 | 사용자 R1 기능 범위 승인 및 R2 A안 확정; PHASE01_FEATURE_PLAN.md |
 | 02 UI·UX | 기획 완료 | R2 이후 사용자 다음 진행 지시, R2 구현 기준 채택; 개별 사용자 실검증 미보고 |
-| 03 핵심 엔진 | 진행 중 | PHASE03_ENGINE_PLAN.md, native/ 및 전용 CI; 양 OS 결과/패키징/성능 검증 대기 |
+| 03 핵심 엔진 | 진행 중 | PHASE03_ENGINE_PLAN.md, native/ 및 전용 CI; 03A 양 OS 빌드·코어 테스트 PASS; 03B 실시간 처리/패키징 및 실제 성능 검증 대기 |
 | 04 엔진 실검증 | 미착수 | 실제 결함 원인/성능 미측정 |
 | 05 편집 | 미착수 | |
 | 06 송출 | 미착수 | |
@@ -28,8 +28,8 @@
 | 10 정식 배포 | 미착수 | |
 
 ## 다음 작업 (순서)
-1. PHASE 03A 신규 C++/Qt 빌드 및 자동 회귀 테스트 결과 확인, 실패 원인 수정.
-2. 엔진 테스트 앱 패키징 및 라이선스 조건 확인 후 사용자 검사 가능한 산출물 제공. PHASE 03 통과 조건 확인 후 PHASE 04 실사용 검증.
+1. PHASE 03B: 비동기 레이아웃 갱신, 메모리 제한/캐시 개선, 읽기 위치 보존, 가감속 및 프레임 계측을 구현·검증한다.
+2. 엔진 테스트 앱 패키징 및 Qt/제3자 라이선스 조건 확인 후 사용자 검사 가능한 산출물 제공. PHASE 03 통과 조건 확인 후 PHASE 04 실사용 검증.
 3. 실제 사용자 UI/엔진 검증 결과를 기록하고 다음 단계 진행. 기존 main 유지.
 
 ## 결정·변경 기록
@@ -51,7 +51,7 @@
 ## 이슈 / 미확정
 - 끊김과 부분 자간/빈 줄 오류는 사용자 보고이며, 정확한 발생 조건과 원인 재현은 미완료.
 - 구체 UI/TXT 메타 스키마/기본값/Qt 모듈·버전·라이선스/서명·공증/Intel Mac 등 지원 범위 미확정. 기존 기능 분류 및 주요 정책은 R1 승인.
-- 기존 main Actions 성공은 신규 엔진의 증거가 아님. 신규 CI 정의 추가, 실행 결과/성능/실사용 안정성은 확인 대기.
+- 기존 main Actions 성공은 신규 엔진의 증거가 아님. 신규 CI 양 OS 빌드/코어 테스트 성공; 패키징·실제 화면/성능/실사용 안정성 확인 대기.
 - 공개 GitHub 저장소이므로 실제 사용자 대본, 개인정보, 인증정보, 비밀 키를 커밋하지 않는다.
 
 ## 이후 작업 시 기록할 항목
@@ -61,7 +61,7 @@
 ## PHASE 03A first CI / local playback evidence
 - Source commit: b9ec43e260b174ad6d39e70eb587a23a2449638f.
 - CI run: https://github.com/yespick0402/studio-prompter/actions/runs/48741245253 . Branch push triggered automatically; observed jobs:
-- build (windows-2022, win64_msvc2022_64, windows-x64): in_progress; Compile native core, tests and lab=in_progress
-- build (macos-15, clang_64, mac-arm64): in_progress; Install pinned Qt=in_progress
+- build (windows-2022, win64_msvc2022_64, windows-x64): completed/success; engine_tests 1/1 PASS, 100%, 0.05 sec; artifact 16499710204.
+- build (macos-15, clang_64, mac-arm64): completed/success; ARM64 runner verified; PrompterEngineLab built; engine_tests 1/1 PASS, 100%, 1.01 sec; artifact 16499536527.
 - Local Linux g++ C++17 isolated playback header compiled with -Wall -Wextra -Wpedantic -Werror; git blob 22c47e7be2139272e5e6a34c63a6c8079e5d210b matches the repository. 12/12 assertions PASS (elapsed time, speed change, zero limit, negative input, explicit restart, reverse, release, stall, end, beginning, NaN, reverse boundary). This is not the Qt or platform test result.
-- No executable package has been distributed. The CI workflow in 03A uploads test logs only. Dual-OS compile/tests and package/compliance gate remain outstanding until confirmed.
+- No executable package has been distributed. The CI workflow in 03A uploads test logs only. Dual-OS compile and offscreen core tests PASS. PHASE 03A complete. Standalone package/compliance, async layout, memory scaling and real GUI/performance verification remain outstanding. PHASE 03 is not yet complete.
