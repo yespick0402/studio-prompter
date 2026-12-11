@@ -5,7 +5,7 @@
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
 정식 2.0 배포: 없음
-신규 C++/Qt: Qt 6.12.1 Engine Lab v0.3.0; 양 OS 빌드/코어 테스트/ZIP 패키지/기본 실행 PASS; 통합 및 실사용 테스트 대기
+신규 C++/Qt: 03C v0.3.0 양 OS 패키지 PASS; 03D v0.4.0 통합 테스트 후보 CI 진행 중
 
 ## 확정된 사항
 - 기존 기능은 참고하고 UI/내부 엔진은 새로 설계한다. C++ + Qt 6 + CMake 방향, 웹 브라우저 엔진 미사용.
@@ -28,7 +28,7 @@
 | 10 정식 배포 | 미착수 | |
 
 ## 다음 작업 (순서)
-1. PHASE 03D: PHASE03D_INTEGRATION_PLAN.md를 기준으로 실제 패키지 통합 상태/렌더링/재생·서식 변경·종료 검사 자동화, 재빌드 및 패키지 검증.
+1. PHASE 03D 최신 후보 CI run 48750682947 결과 확인, 실패 로그 수정/재검증. 통합 게이트 미통과 시 사용자 테스트 진입 금지.
 2. PHASE 03 전체 통과 조건 확인 후 사용자 테스트용 확정 산출물 안내, PHASE 04 양 OS 실제 장비 검사.
 3. 실제 사용자 피드백/검증 결과 기록, 다음 단계 진입. 기존 main 유지.
 
@@ -111,3 +111,5 @@
 
 ## PHASE 03D 구현
 - Lab 0.4.0, Qt 6.12.1 유지. 추출된 실제 앱에서 --integration 보고서 및 실패 exit code 검증, 장면 그래프 렌더 세대/텍스처/Enter 표시와 grabWindow 문자 픽셀 검사, 위젯 서식/재생, 최신 결과/오류 보존, 10만 자, 반복 송출창/종료 및 프레임 콜백 검증 추가. 실패 시 보고서 보관. GPU 및 실제 장비는 PHASE 04. CI 결과 대기. 사용자 자료 저장 없음.
+
+- Source candidate 9c287b9e526eb10115c56f327bd7188a4db479e1 / run 48750617241 superseded before acceptance: code review found report/stream lifetime would end before event loop; fixed in 524f504d70e2057949dc892c90eb2373299b87ab / run 48750682947. Also require fresh render serial and visible pixel evidence after each output reopen rather than relying on cached counters. Use only the latter candidate (or subsequent corrected run) as evidence; never distribute superseded artifacts. CI runs serialized.

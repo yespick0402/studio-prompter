@@ -1,5 +1,5 @@
 # PHASE 03D — integration gate preparation
-Status: planned only; do not start before 03C dual-platform package gate PASS.
+Status: 03C PASS; 03D implementation and CI running, not yet accepted.
 1. Start the actual extracted application on each runner without Qt SDK PATH and with bundled Qt plugins. Verify application version, Qt version, QPA and rendering backend explicitly.
 2. Add an integrated test mode (not time-only --smoke) that exits nonzero on failed assertions; observe initial snapshot generation, preview and output showing the same generation, non-null scene graph/pixel evidence, no test mode data persistence.
 3. Start forward playback, change positive speed, zero stop, protected reverse hold/release and focus loss, move by actual visual rows. Verify current playback states and positions; no UI keyboard injection into other apps.
@@ -10,3 +10,5 @@ Status: planned only; do not start before 03C dual-platform package gate PASS.
 
 ## Implementation v0.4.0
 Real extracted executable with --integration report path; fail closed on assertions, timeout or missing report. Render generation/texture/marker counters atomic; actual preview and output grabWindow text pixels checked, not pixel-identical comparison (different window sizes). Widget slots and application-local synthetic Qt events, injected publication failure explicitly labeled (not real worker error). 100k full/partial/reflow with anchor remap, output lifecycle and callback sampling. Software rendering only. User diagnostic copy button. CI results pending. No physical monitor, GPU or IME acceptance.
+
+- Source candidate 9c287b9e526eb10115c56f327bd7188a4db479e1 / run 48750617241 superseded before acceptance: code review found report/stream lifetime would end before event loop; fixed in 524f504d70e2057949dc892c90eb2373299b87ab / run 48750682947. Also require fresh render serial and visible pixel evidence after each output reopen rather than relying on cached counters. Use only the latter candidate (or subsequent corrected run) as evidence; never distribute superseded artifacts. CI runs serialized.
