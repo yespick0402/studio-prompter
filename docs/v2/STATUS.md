@@ -1,11 +1,11 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-11 KST
-현재 단계: PHASE 03 — 핵심 엔진 제작 (03C 패키징 및 Qt 버전 갱신 CI 검증)
+현재 단계: PHASE 03 — 핵심 엔진 제작 (03A·B·C 완료 / 03D 통합 검증 예정)
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
 정식 2.0 배포: 없음
-신규 C++/Qt: native/ 첫 엔진 소스, Windows x64 / Mac ARM64 빌드 및 코어 자동검사 PASS; 패키지 미제공
+신규 C++/Qt: Qt 6.12.1 Engine Lab v0.3.0; 양 OS 빌드/코어 테스트/ZIP 패키지/기본 실행 PASS; 통합 및 실사용 테스트 대기
 
 ## 확정된 사항
 - 기존 기능은 참고하고 UI/내부 엔진은 새로 설계한다. C++ + Qt 6 + CMake 방향, 웹 브라우저 엔진 미사용.
@@ -18,7 +18,7 @@
 |---|---|---|
 | 01 기능 기획 | 완료 | 사용자 R1 기능 범위 승인 및 R2 A안 확정; PHASE01_FEATURE_PLAN.md |
 | 02 UI·UX | 기획 완료 | R2 이후 사용자 다음 진행 지시, R2 구현 기준 채택; 개별 사용자 실검증 미보고 |
-| 03 핵심 엔진 | 진행 중 | PHASE03_ENGINE_PLAN.md, native/ 및 전용 CI; 03A 양 OS 빌드·코어 테스트 PASS; 03A·03B 양 OS 빌드/코어 테스트 PASS; 03C 패키징/Qt 6.12.1 소스 작성 및 CI 결과 대기; 03D 통합 검증 대기 |
+| 03 핵심 엔진 | 진행 중 | 03A·B·C 완료, Qt 6.12.1 양 OS 패키지와 기본 실행 PASS; 03D 통합 검증 대기 |
 | 04 엔진 실검증 | 미착수 | 실제 결함 원인/성능 미측정 |
 | 05 편집 | 미착수 | |
 | 06 송출 | 미착수 | |
@@ -28,9 +28,9 @@
 | 10 정식 배포 | 미착수 | |
 
 ## 다음 작업 (순서)
-1. PHASE 03C 신규 CI: Qt 6.12.1 및 source/notice artifact, 양 OS 회귀/패키지/추출/기본 실행 검사 결과 확인. 실패 시 수정. 03B 실제 프레임/GUI 검증은 패키징 후.
-2. PHASE 03D 통합 실행 및 자동 검증, 사용자 검사 가능한 산출물 확인. PHASE 03 통과 조건 확인 후 PHASE 04 실사용 검증.
-3. 실제 사용자 UI/엔진 검증 결과를 기록하고 다음 단계 진행. 기존 main 유지.
+1. PHASE 03D: PHASE03D_INTEGRATION_PLAN.md를 기준으로 실제 패키지 통합 상태/렌더링/재생·서식 변경·종료 검사 자동화, 재빌드 및 패키지 검증.
+2. PHASE 03 전체 통과 조건 확인 후 사용자 테스트용 확정 산출물 안내, PHASE 04 양 OS 실제 장비 검사.
+3. 실제 사용자 피드백/검증 결과 기록, 다음 단계 진입. 기존 main 유지.
 
 ## 결정·변경 기록
 - 2026-12-11: 기존 프로그램은 기능 만족도가 높지만 설정 복잡성, 송출 끊김 및 부분 서식 오류가 있어 신규 엔진/화면 재개발 방향을 합의했다. 최종 목표와 단계별 검증 계획을 GitHub에 저장하도록 요청받았다.
@@ -99,3 +99,12 @@
 
 - Local CI-only package_checks.py exact Git blob f60e70add44b6514509440f955e34b558959afc2: synthetic package manifest creation/readback PASS on both simulated package layouts; expected rejection PASS for tampered DLL, wrong PE machine architecture and absolute escaping symlink. These are checker tests, not actual packaged binaries or real OS launches.
 - R1 source-notices succeeded, artifacts 16502359046 (Qt source) and 16502304306 (notice set). Observed R1 matrix: build (windows-2022, win64_msvc2022_64, windows-x64) in_progress/pending Configure Windows; build (macos-15, clang_64, mac-arm64) in_progress/pending Upload verified test package. Follow current Actions run before claiming 03C completed.
+
+## PHASE 03C final R1 checkpoint — PASS (2026-12-11)
+- Source/packaging commit 8b2f270d78b1dd80327539032984ec38c927f2f3; verified successful run https://github.com/yespick0402/studio-prompter/actions/runs/48748812722.
+- Qt 6.12.1 source job PASS, exact official source SHA256 cedb7a6dd4aec5d1c9d03df46028a523c9a274869528a6f3041667f47d14966f and 297 notice files. Source artifact 16502359046 (444373322 bytes), notices 16502304306 (925907 bytes). 30-day source and package artifact retention; permanent source access/per-component redistribution review before formal public release.
+- Windows x64 job 149859876750: Qt 6.12.1 install and compile success; engine_tests 100% PASS, 100034 UTF-16 units, full worker 2720.55 ms, incremental 2.5085 ms, reused blocks 4304. Manifest 333 entries before/after unzip, PE x64 and version checks, package-local software-backed process launch PASS. Artifact 16503110607 (21443211 bytes outer artifact). Inner ZIP SHA-256 2e2f2f47557c752e18084f55e84cb43531dfb7cc9a22e58662ca2ff45052b71c. Test log artifact 16502603908.
+- macOS ARM64 job 149859877013: compile and engine_tests 100% PASS; 100034 UTF-16 units, full worker 2486.93 ms, incremental 9.11117 ms, reused blocks 4304. ARM64, vtool minos 14.4, dependencies/RPATH scan, ad-hoc codesign, manifest 393 entries before/after unzip, ZIP checksum, package-local software-backed process launch PASS. Artifact 16501788640 (34120953 bytes outer artifact). Inner ZIP SHA-256 d4c71afb6ee758172d8dffab560164040211a1078077af9b23324f481293bfb1. Test log artifact 16502776338.
+- App version 0.3.0, separate engine-lab identifier. Windows unsigned and Microsoft VC runtime may require official installer; Mac ad-hoc signed, no notarization. Qt 6.12.1 update and macOS min 14.4 chosen for this lab; no actual macOS 14.4 device test. No final release.
+- Both packages uploaded after checks, not user acceptance. Smoke only verifies short process launch/exit on hosted runners with software backend, does not prove initialized scene graph, correct displayed text, GPU performance or clean user machines. PHASE 03C completed. Next 03D integrated state/scene graph verification per PHASE03D_INTEGRATION_PLAN.md, then package/readback and PHASE 04 actual user test after gate. No manual user action now.
+- Main unchanged: 65b6b95e92f4c5094dcdb32f22959ffa83f81365.
