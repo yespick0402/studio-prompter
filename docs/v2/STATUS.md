@@ -1,6 +1,6 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-11 KST
-현재 단계: PHASE 03 — 핵심 엔진 제작 (A 완료 / B: 비동기·압축 캐시·계측 구현 및 CI 검증)
+현재 단계: PHASE 03 — 핵심 엔진 제작 (A·B 자동검사 완료 / C: 테스트 앱 패키징 준비)
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
@@ -18,7 +18,7 @@
 |---|---|---|
 | 01 기능 기획 | 완료 | 사용자 R1 기능 범위 승인 및 R2 A안 확정; PHASE01_FEATURE_PLAN.md |
 | 02 UI·UX | 기획 완료 | R2 이후 사용자 다음 진행 지시, R2 구현 기준 채택; 개별 사용자 실검증 미보고 |
-| 03 핵심 엔진 | 진행 중 | PHASE03_ENGINE_PLAN.md, native/ 및 전용 CI; 03A 양 OS 빌드·코어 테스트 PASS; 03B 비동기/캐시/가감속/계측 소스 작성, 새 CI 결과 대기 |
+| 03 핵심 엔진 | 진행 중 | PHASE03_ENGINE_PLAN.md, native/ 및 전용 CI; 03A 양 OS 빌드·코어 테스트 PASS; 03A·03B 양 OS 빌드/코어 테스트 PASS; 03C 패키징 및 03D 통합 검증 대기 |
 | 04 엔진 실검증 | 미착수 | 실제 결함 원인/성능 미측정 |
 | 05 편집 | 미착수 | |
 | 06 송출 | 미착수 | |
@@ -28,8 +28,8 @@
 | 10 정식 배포 | 미착수 | |
 
 ## 다음 작업 (순서)
-1. PHASE 03B 신규 CI 결과와 10만 자 시험 지표 확인 및 실패 수정. 실제 프레임/GUI 검증은 패키징 후.
-2. 엔진 테스트 앱 패키징 및 Qt/제3자 라이선스 조건 확인 후 사용자 검사 가능한 산출물 제공. PHASE 03 통과 조건 확인 후 PHASE 04 실사용 검증.
+1. PHASE 03C: 테스트 앱 패키징, Qt 라이선스/보안/배포 검토, 버전 및 진단 표기 수정. 03B 실제 프레임/GUI 검증은 패키징 후.
+2. PHASE 03D 통합 실행 및 자동 검증, 사용자 검사 가능한 산출물 확인. PHASE 03 통과 조건 확인 후 PHASE 04 실사용 검증.
 3. 실제 사용자 UI/엔진 검증 결과를 기록하고 다음 단계 진행. 기존 main 유지.
 
 ## 결정·변경 기록
@@ -68,3 +68,15 @@
 
 ## PHASE 03B 구현 기록
 - 03A 기준 commit 12b5380afff4e003ca8c8177090dd4286d280af1. 최신 레이아웃 작업 한 개, 취소 및 버전 일치 검사, 변경되지 않은 문단 압축 이미지 재사용, 실제 발행 시점 읽기 위치 매핑, 0/정지 안전 우선 가감속, frameSwapped 계측, 10만 자 시험 대본 버튼 및 자동 검사 추가. CI 결과 확인 전 통과 선언 금지. 배포 없음.
+
+## PHASE 03B — CI results / checkpoint (2026-12-11)
+- Source commit: 187195f4f28ba303de8c90c6181e5969a9c05b60.
+- CI: https://github.com/yespick0402/studio-prompter/actions/runs/48745146484. Both Windows x64 and macOS ARM64 jobs completed successfully; compile and engine_tests 1/1 PASS on each. Verbose logs show 34 check labels on each OS, including the 03A regression set, easing/zero/reverse safety, row decode and reuse, offset remap, visible-range search, async cancellation/completion, 100k text layout and incremental update.
+- Windows job 149846797625: CTest 2.33 s; 100,034 UTF-16 units, 8,599 visual rows, raw-equivalent bytes 1,089,116,160, compressed raster bytes 20,008,862; full worker 2,184.68 ms; incremental after one character insertion 2.3311 ms, 4,304 reused blocks.
+- macOS job 149846796868: CTest 3.88 s; 100,034 UTF-16 units, 6,457 visual rows, raw-equivalent bytes 793,313,280, compressed raster bytes 35,264,379; full worker 2,867.05 ms; incremental after one character insertion 4.96979 ms, 4,304 reused blocks.
+- Test-log artifacts: [{"name":"v2-engine-test-logs-mac-arm64","id":16501261943,"size":1438,"expired":false},{"name":"v2-engine-test-logs-windows-x64","id":16499973734,"size":1180,"expired":false}].
+- Independent local C++17 g++ test: Git blob 9b2c958b5dde5d9745564319f0ffb75e89298e7b matches fetched playback.hpp; 12/12 PASS with -O2 -Wall -Wextra -Wpedantic -Werror (time partition invariance, gradual startup, deceleration, zero, negative, explicit restart, reverse, release, stall, end/start bounds, NaN). No local Qt SDK; Qt platform tests are from CI.
+- Raw-equivalent is a calculated sum of uncompressed row pixels, not measured prior process RAM. Compressed bytes exclude document, metadata, dual snapshots, decoded visible row textures and Qt overhead. Worker timings exclude GUI capture, editor work, scene graph upload and actual presentation; single-run CI observations, not guaranteed live response. Full relayout still takes seconds, so full-font/spacing changes on 100k text and continuous editing need actual performance validation and possible additional optimization. Different platform font fallback/metrics explain possible differing rows; cross-platform exact layout is not asserted.
+- frameSwapped instrumentation implemented but not exercised by offscreen core tests; physical display/60FPS not established. Latest-revision publication and live GUI behavior need integration/physical tests. Current frame meter ignores idle gaps >1s and reports rolling intervals; stalls separately counted. 
+- Minor known packaging/UI corrections: CMake project and bundle build version 0.2.0 but macOS short version string remains 0.1.0; diagnostics and METRICS output contain literal backslash-n in a few labels/logs. Correct with 03C before delivering a package, and retest. No standalone binaries distributed; Qt license/security/deployment review and app smoke test still pending.
+- PHASE 03B implementation and automated engine gate PASS. Next 03C package preparation, version/diagnostic cleanup, Qt license review, deployment validation; then 03D integrated smoke/automated gate before PHASE 04 real user test. Do not claim PHASE 03 or final product complete. Main unchanged at 65b6b95e92f4c5094dcdb32f22959ffa83f81365.
