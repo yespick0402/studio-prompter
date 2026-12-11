@@ -80,6 +80,13 @@ static constexpr Qt::KeyboardModifier reverseModifier(){
     return Qt::ControlModifier;
 #endif
 }
+static QKeySequence normalizedShortcut(const QKeySequence &seq){
+    if(seq.count()!=1)return seq;
+    const auto k=seq[0];
+    if(k.key()==Qt::Key_Left||k.key()==Qt::Key_Right||k.key()==Qt::Key_Up||k.key()==Qt::Key_Down)
+        return QKeySequence(QKeyCombination(k.keyboardModifiers() & ~Qt::KeypadModifier,k.key()));
+    return seq;
+}
 struct LineKeys {
     std::array<QKeySequence,4> keys{QKeySequence(Qt::SHIFT|Qt::Key_Up),QKeySequence(Qt::SHIFT|Qt::Key_Down),QKeySequence(Qt::SHIFT|Qt::ALT|Qt::Key_Up),QKeySequence(Qt::SHIFT|Qt::ALT|Qt::Key_Down)};
     std::array<int,2> counts{1,10};
@@ -87,12 +94,12 @@ struct LineKeys {
         const std::array<QKeySequence,5> fixed{QKeySequence(Qt::Key_Space),QKeySequence(Qt::Key_Left),QKeySequence(Qt::Key_Right),QKeySequence(QKeyCombination(reverseModifier(),Qt::Key_Left)),QKeySequence(Qt::Key_Backspace)};
         for(int i=0;i<4;++i){
             if(keys[i].count()!=1||keys[i].isEmpty()||keys[i][0].key()==Qt::Key_unknown)return false;
-            for(int j=0;j<i;++j)if(keys[i]==keys[j])return false;
-            for(const auto &k:fixed)if(keys[i]==k)return false;
+            for(int j=0;j<i;++j)if(normalizedShortcut(keys[i])==normalizedShortcut(keys[j]))return false;
+            for(const auto &k:fixed)if(normalizedShortcut(keys[i])==k)return false;
         }
         return counts[0]>=1&&counts[0]<=100&&counts[1]>=1&&counts[1]<=100;
     }
-    int delta(const QKeySequence &k)const{for(int i=0;i<4;++i)if(keys[i]==k)return (i%2?1:-1)*counts[i/2];return 0;}
+    int delta(const QKeySequence &k)const{for(int i=0;i<4;++i)if(normalizedShortcut(keys[i])==normalizedShortcut(k))return (i%2?1:-1)*counts[i/2];return 0;}
 };
 class Lab final : public QWidget {
 public:
@@ -190,10 +197,12 @@ protected:
         QWidget *f=QApplication::focusWidget();
         if(f&&(qobject_cast<QTextEdit*>(f)||qobject_cast<QLineEdit*>(f)||qobject_cast<QAbstractSpinBox*>(f)||qobject_cast<QComboBox*>(f)||editor_->isAncestorOf(f)))return false;
         if(QApplication::activeModalWidget())return false;
-        if(e->modifiers()==reverseModifier() && e->key()==Qt::Key_Left){pendingFollow_=-1;playback_.protectedDecrease(2);refreshControls();return true;}
-        const int lines=lineKeys_.delta(QKeySequence(e->keyCombination()));
+        const auto shortcut=normalizedShortcut(QKeySequence(e->keyCombination()));
+        const auto mods=shortcut[0].keyboardModifiers();
+        if(mods==reverseModifier() && e->key()==Qt::Key_Left){pendingFollow_=-1;playback_.protectedDecrease(2);refreshControls();return true;}
+        const int lines=lineKeys_.delta(shortcut);
         if(lines){moveLines(lines);return true;}
-        if(e->modifiers()!=Qt::NoModifier)return false;
+        if(mods!=Qt::NoModifier)return false;
         if(e->key()==Qt::Key_Backspace){if(!e->isAutoRepeat())goStart();return true;}
         if(e->key()==Qt::Key_Space&&!e->isAutoRepeat()){pendingFollow_=-1;playback_.toggle();refreshControls();return true;}
         if(e->key()==Qt::Key_Left||e->key()==Qt::Key_Right){playback_.adjust(e->key()==Qt::Key_Left?-2:2);refreshControls();return true;}
@@ -225,7 +234,7 @@ private:
         connect(reset,&QPushButton::clicked,&dialog,[&]{LineKeys d;for(int i=0;i<4;++i)keys[i]->setKeySequence(d.keys[i]);for(int i=0;i<2;++i)counts[i]->setValue(d.counts[i]);});
         connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
         connect(buttons,&QDialogButtonBox::accepted,&dialog,[&]{
-            LineKeys c;for(int i=0;i<4;++i)c.keys[i]=keys[i]->keySequence();for(int i=0;i<2;++i)c.counts[i]=counts[i]->value();
+            LineKeys c;for(int i=0;i<4;++i)c.keys[i]=normalizedShortcut(keys[i]->keySequence());for(int i=0;i<2;++i)c.counts[i]=counts[i]->value();
             if(!c.valid()){QMessageBox::warning(&dialog,QStringLiteral("단축키 확인"),QStringLiteral("빈 키, 중복 키, 재생/속도/역재생/처음 단축키와 충돌하는 키는 사용할 수 없습니다."));return;}
             bool single=false;for(const auto &k:c.keys)if(k[0].keyboardModifiers()==Qt::NoModifier)single=true;
             if(single&&QMessageBox::question(&dialog,QStringLiteral("오조작 주의"),QStringLiteral("조합키가 아닌 단일 키로 줄 이동을 지정할까요? 방송 중 의도하지 않은 이동이 발생할 수 있습니다."))!=QMessageBox::Yes)return;
@@ -439,16 +448,17 @@ int Lab::integration(QTextStream &log){
         setFocus();QApplication::processEvents();
         // The window may not be active on hosted runners; exercise the same event filter with no editor focus.
         if(auto *f=QApplication::focusWidget())f->clearFocus();
-        key(QEvent::KeyPress,Qt::Key_Left,reverseModifier());
+        key(QEvent::KeyPress,Qt::Key_Left,reverseModifier()|Qt::KeypadModifier);
         check(playback_.mode()==Playback::Mode::Reverse&&playback_.speed()==-2&&speed_->value()==-2,"protected signed reverse key");
-        key(QEvent::KeyPress,Qt::Key_Left,reverseModifier());key(QEvent::KeyPress,Qt::Key_Left,reverseModifier());
+        key(QEvent::KeyPress,Qt::Key_Left,reverseModifier());
+        QKeyEvent repeatReverse(QEvent::KeyPress,Qt::Key_Left,reverseModifier()|Qt::KeypadModifier,QString(),true,1);QCoreApplication::sendEvent(this,&repeatReverse);
         check(playback_.speed()==-6,"protected reverse magnitude increases");
         key(QEvent::KeyRelease,Qt::Key_Left);
         key(QEvent::KeyRelease,Qt::Key_Control);
         check(playback_.mode()==Playback::Mode::Reverse&&playback_.speed()==-6,"reverse persists after modifier release");
         check(until([&]{return playback_.position()<before;},3000),"signed reverse motion");
         key(QEvent::KeyPress,Qt::Key_Left);check(playback_.speed()==-6,"ordinary left cannot deepen reverse");
-        key(QEvent::KeyPress,Qt::Key_Right);check(playback_.speed()==-4,"ordinary right slows reverse");
+        key(QEvent::KeyPress,Qt::Key_Right,Qt::KeypadModifier);check(playback_.speed()==-4,"ordinary right slows reverse");
         key(QEvent::KeyPress,Qt::Key_Right);key(QEvent::KeyPress,Qt::Key_Right);
         check(playback_.mode()==Playback::Mode::Paused&&playback_.speed()==0,"right reaches exact zero");
         key(QEvent::KeyPress,Qt::Key_Right);check(playback_.mode()==Playback::Mode::Forward&&playback_.speed()==2,"right crosses zero to forward");
@@ -517,7 +527,7 @@ int Lab::integration(QTextStream &log){
         const int mid=12;playback_.seek(snapshot_->positionFor(snapshot_->input.blocks[mid].offset));syncEditorFromPreview();
         auto centered=[&]{QTextCursor c(editor_->document());c.setPosition(readOffset());return std::abs(editor_->cursorRect(c).center().y()-editor_->viewport()->height()/2)<=3;};
         check(centered(),"paused preview reading line centered in editor");
-        select(0,2);const auto selection=editor_->textCursor();playback_.setSpeed(10);playback_.toggle();
+        select(0,2);const auto selection=editor_->textCursor();editor_->verticalScrollBar()->setValue(editor_->verticalScrollBar()->minimum());playback_.setSpeed(10);playback_.toggle();
         const int beforeFollow=editor_->verticalScrollBar()->value();
         check(until([&]{return centered()&&editor_->verticalScrollBar()->value()!=beforeFollow;},3000),"playing editor follows centered reading line");
         check(editor_->textCursor().anchor()==selection.anchor()&&editor_->textCursor().position()==selection.position(),"playing follow preserves editing selection");

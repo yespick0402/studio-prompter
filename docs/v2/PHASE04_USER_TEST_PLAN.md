@@ -166,3 +166,5 @@ Report actual results; failure reproduction and copied diagnostics without perso
 9. 정지 중 프리뷰 드래그/휠 시 편집창 중앙
 10. 정지 중 편집창 스크롤과 리드선 연동
 11. 기존 R1 미검사 및 실제 성능
+
+- R2 preflight follow-up: Qt official docs confirm macOS physical Control uses MetaModifier and arrow events can also include KeypadModifier (https://doc.qt.io/qt-6/qt.html#KeyboardModifier-enum). Normalize incidental keypad flag on arrow shortcuts including configured keys/collision checks; preserve all actual modifier distinctions. Test protected auto-repeat and unmodified right carrying keypad flag. Force integration follow fixture scrollbar to top before playback, while preserving the selected text, to verify real automatic scroll. macOS system shortcuts may intercept Ctrl+Left before app receives it; physical test required. Prior R2 candidate 7341437ff66b37789103dab88476e4a6cf88e7d9 superseded; only latest dual-OS CI may be accepted.
