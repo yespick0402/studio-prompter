@@ -154,7 +154,12 @@ public:
         connect(enter,&QCheckBox::toggled,this,[this](bool v){enter_=v;options();});
         connect(mirror,&QCheckBox::toggled,this,[this](bool v){mirror_=v;options();});
         connect(output,&QPushButton::clicked,this,[this]{
-            if(!output_){output_=std::make_unique<QQuickWindow>();output_->setTitle(QStringLiteral("송출 엔진 테스트 — 정식 송출 아님"));output_->setColor(Qt::black);outSurface_=makeSurface(output_.get());attachMeter(output_.get(),outputMeter_);output_->resize(960,540);if(snapshot_)outSurface_->setSnapshot(snapshot_);}
+            if(output_&&!output_->isVisible()){
+                // A closed native surface may have lost its graphics resources.
+                // Recreate the test window on reopen instead of reusing a stale scene graph.
+                outSurface_=nullptr;output_.reset();outputMeter_=std::make_shared<FrameMeter>();
+            }
+            if(!output_){++outputSession_;output_=std::make_unique<QQuickWindow>();output_->setTitle(QStringLiteral("송출 엔진 테스트 — 정식 송출 아님"));output_->setColor(Qt::black);outSurface_=makeSurface(output_.get());attachMeter(output_.get(),outputMeter_);output_->resize(960,540);if(snapshot_)outSurface_->setSnapshot(snapshot_);}
             options();outSurface_->setPosition(playback_.position());output_->show();
         });
         connect(timeline_,&QSlider::sliderMoved,this,[this](int v){pendingFollow_=-1;playback_.seek(playback_.end()*v/10000.0);syncEditorFromPreview();});
@@ -295,7 +300,7 @@ private:
     }
     LineKeys lineKeys_;QLabel *keyHint_=nullptr;bool syncing_=false;int pendingFollow_=-1;
     ScriptEdit *editor_=nullptr;Surface *preview_=nullptr,*outSurface_=nullptr;QPushButton *play_=nullptr;QSpinBox *speed_=nullptr;QSlider *timeline_=nullptr;QLabel *status_=nullptr,*metrics_=nullptr;QQuickWindow *previewWindow_=nullptr;
-    std::unique_ptr<QQuickWindow> output_;SnapshotPtr snapshot_;Playback playback_;QElapsedTimer clock_;QTimer timer_;
+    quint64 outputSession_=0;std::unique_ptr<QQuickWindow> output_;SnapshotPtr snapshot_;Playback playback_;QElapsedTimer clock_;QTimer timer_;
     AsyncLayout worker_;QVector<TextEdit> edits_;QElapsedTimer changeClock_;quint64 revision_=1;bool layoutDirty_=true,lead_=true,enter_=false,mirror_=false;int explicitBlank_=-1,metricTick_=0;QString layoutError_;double captureMs_=0,layoutMs_=0,changeMs_=0;
     std::shared_ptr<FrameMeter> previewMeter_=std::make_shared<FrameMeter>(),outputMeter_=std::make_shared<FrameMeter>();
 };
@@ -330,7 +335,7 @@ int Lab::integration(QTextStream &log){
         check(renderReady(),"both surfaces render current generation and textured rows");
         log<<"GRAPHICS_API preview="<<int(previewWindow_->rendererInterface()->graphicsApi())<<" output="<<int(output_->rendererInterface()->graphicsApi())<<"\n";
         check(previewWindow_->rendererInterface()->graphicsApi()==QSGRendererInterface::Software&&output_->rendererInterface()->graphicsApi()==QSGRendererInterface::Software,"software scene graph backend");
-        check(visibleInk(previewWindow_->grabWindow())&&visibleInk(output_->grabWindow()),"both actual rendered images contain text pixels");
+        check(until([&]{return previewWindow_->isExposed()&&output_->isExposed()&&visibleInk(previewWindow_->grabWindow())&&visibleInk(output_->grabWindow());}),"both actual rendered images contain text pixels");
         auto rect=preview_->canvasRect();
         check(rect.width()>0&&std::abs(rect.width()/rect.height()-960.0/540)<.001,"preview canvas exact 16:9");
         auto previewImage=previewWindow_->grabWindow();
@@ -405,10 +410,20 @@ int Lab::integration(QTextStream &log){
         QWheelEvent wheel(centerPoint,previewWindow_->mapToGlobal(centerPoint.toPoint()),QPoint(),QPoint(0,-120),Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);
         QCoreApplication::sendEvent(previewWindow_,&wheel);
         check(playback_.position()>beforeWheel,"paused preview wheel event");
+        auto drag=[&]{
+            auto send=[&](QEvent::Type type,QPointF local,Qt::MouseButton b,Qt::MouseButtons held){
+                QMouseEvent e(type,local,local,previewWindow_->mapToGlobal(local.toPoint()),b,held,Qt::NoModifier);QCoreApplication::sendEvent(previewWindow_,&e);
+            };
+            send(QEvent::MouseButtonPress,centerPoint,Qt::LeftButton,Qt::LeftButton);
+            send(QEvent::MouseMove,centerPoint-QPointF(0,30),Qt::NoButton,Qt::LeftButton);
+            send(QEvent::MouseButtonRelease,centerPoint-QPointF(0,30),Qt::LeftButton,Qt::NoButton);
+        };
+        playback_.seek(0);drag();check(playback_.position()>0,"paused preview mouse drag");
         playback_.seek(0);playback_.setSpeed(10);playback_.toggle();beforeWheel=playback_.position();
         QWheelEvent wheelPlaying(centerPoint,previewWindow_->mapToGlobal(centerPoint.toPoint()),QPoint(),QPoint(0,-120),Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);
         QCoreApplication::sendEvent(previewWindow_,&wheelPlaying);
         check(playback_.position()==beforeWheel,"playing preview wheel locked");
+        drag();check(playback_.position()==beforeWheel,"playing preview drag locked");
         playback_.pause();editor_->clearFocus();setFocus();if(auto *f=QApplication::focusWidget())f->clearFocus();
         QString rowTest;for(int i=0;i<24;++i)rowTest+=QStringLiteral("시험 줄 %1\n").arg(i+1);
         editor_->setPlainText(rowTest);check(waitLayout()&&renderReady()&&snapshot_->rows.size()>15,"multirow shortcut fixture");
@@ -436,7 +451,13 @@ int Lab::integration(QTextStream &log){
         check(waitLayout()&&renderReady()&&fmtAt(0).fontLetterSpacing()==3&&fmtAt(editor_->document()->characterCount()-4).fontLetterSpacing()==3,"100k whole style change published");
         log<<"METRIC whole_style_worker_ms="<<layoutMs_<<" publish_ms="<<changeMs_<<"\n";
         playback_.reset();
-        for(int i=0;i<5;++i){const auto serial=outSurface_->renderSerial();output_->close();QCoreApplication::processEvents();button("output")->click();outSurface_->update();check(renderReady()&&until([&]{return output_->isVisible()&&outSurface_->renderSerial()>serial;})&&visibleInk(output_->grabWindow()),"output close and reopen with new rendered pixels");}
+        for(int i=0;i<5;++i){
+            const auto session=outputSession_;
+            output_->close();QCoreApplication::processEvents();
+            button("output")->click();outSurface_->update();
+            check(outputSession_==session+1,"output reopen creates fresh native window");
+            check(renderReady()&&until([&]{return output_->isVisible()&&output_->isExposed()&&outSurface_->renderSerial()>0&&visibleInk(output_->grabWindow());}),"output close and reopen with new rendered pixels");
+        }
         speed_->setValue(10);play_->click();until([]{return false;},400);
         auto pm=previewMeter_->read(),om=outputMeter_->read();
         log<<"METRIC preview_callbacks="<<pm.samples<<" output_callbacks="<<om.samples<<" preview_fps="<<pm.fps<<" output_fps="<<om.fps<<"\n";

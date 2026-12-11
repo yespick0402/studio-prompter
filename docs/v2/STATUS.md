@@ -1,6 +1,6 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-11 KST
-현재 단계: PHASE 04 — R1 사용자 피드백 수정 및 CI 검증
+현재 단계: PHASE 04 — R1 재시도 2 (송출창 재개방 검증)
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
@@ -28,7 +28,7 @@
 | 10 정식 배포 | 미착수 | |
 
 ## 다음 작업 (순서)
-1. PHASE04_USER_TEST_PLAN.md에 따라 v0.4.0 확정 패키지를 Windows x64와 Apple Silicon Mac에서 사용자 직접 검사. OS, 장비, 모니터 해상도/주사율, 진단 복사, 실제 서식/재생 결과 기록.
+1. R1 v0.4.1 최신 CI 통과 및 패키지 확정 후 PHASE04_USER_TEST_PLAN.md에 따라 Windows x64와 Apple Silicon Mac에서 사용자 직접 검사. OS, 장비, 모니터 해상도/주사율, 진단 복사, 실제 서식/재생 결과 기록.
 2. 10만 자 전체 서식 반영 지연 및 실제 GPU 프레임 성능을 측정하고 오류/미달 항목은 수정·자동 빌드·재검증. 목표 완화 또는 미검증 예외는 사용자 승인 필요.
 3. PHASE 04 통과 조건 충족 확인 후 PHASE 05 편집/대본 관리 진입. 기존 main 유지.
 
@@ -132,3 +132,8 @@
 - UI는 핵심 엔진 검증용, 최종 디자인 아님. R2 합의 레이아웃 및 실제 제품 UI/UX 개선은 PHASE 05~07에서 적용하고 PHASE 08 사용자 디자인 검토. 임시 줄 이동 설정 버튼은 최종 우측 상단 설정으로 통합. 현재 Lab v0.4.1 후보. Qt 6.12.1 유지. 기존 main 변경 금지. 양 OS 통합 회귀 CI 결과 대기; 10만 자 전체 스타일 지연 및 실제 GPU FPS는 여전히 미해결/미검증.
 
 - R1 initial run 48759857086: macOS compile/core/manifests passed; integration failed at actual rendered text pixels after new clipping node. Suspected missing rectangular clip geometry, added QSGGeometry + explicit dirty flag and retained real pixel test; failure not waived. Strengthened paused wheel and ten-row test fixtures (no end clamp), and paused content edit follow even when cursor offset unchanged. New candidate awaits dual-platform CI. Initial package not accepted.
+
+## PHASE 04 R1 retry 2
+- Initial Windows run 48759857086 failed at output reopen pixel check; Mac failed initial text pixels. Clip-geometry retry run 48760339916 Windows compiled, core/manifest PASS and new 16:9/outside, Enter inheritance, paused caret and preview sync, wheel lock, two shortcut groups, custom keys/count, Backspace, 100k tests passed, then failed output reopen pixel check. No package accepted. Mac retry status separately tracked. Exact reopen root cause not yet proven.
+- Reopen correction: destroy closed QQuickWindow and create a new window/surface/frame meter with a new session ID on next open. Initial/reopen pixel tests require exposed windows and wait for actual pixels within existing bounded timeout; retain generation/texture checks and five-cycle test, add new-session assertions and app-local mouse drag/playing lock tests. No bypass, no change to main. Window recreation is a lab implementation decision; production monitor/window restoration later.
+- Windows previous retry metrics initial publish 6640.49 ms, incremental 20.46 ms, whole style 6898.05 ms. Failed run, not accepted performance. Whole-document delay still open. New CI results pending.
