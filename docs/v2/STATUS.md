@@ -1,11 +1,11 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-14 KST
-현재 단계: PHASE 04 — R3 전체 서식 성능 최적화 및 CI 검증
+현재 단계: PHASE 04 — R3 자동검사 완료 / 실제 장비 성능·기능 검증 대기
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
 정식 2.0 배포: 없음
-신규 C++/Qt: Qt 6.12.1 Engine Lab v0.4.2; 양 OS 코어/패키지/통합 76/76 PASS; 실장비 재검증 대기
+신규 C++/Qt: Qt 6.12.1 Engine Lab v0.4.3; 양 OS 코어/패키지/통합 76/76 PASS; 실장비 검증 대기
 
 ## 확정된 사항
 - 기존 기능은 참고하고 UI/내부 엔진은 새로 설계한다. C++ + Qt 6 + CMake 방향, 웹 브라우저 엔진 미사용.
@@ -19,7 +19,7 @@
 | 01 기능 기획 | 완료 | 사용자 R1 기능 범위 승인 및 R2 A안 확정; PHASE01_FEATURE_PLAN.md |
 | 02 UI·UX | 기획 완료 | R2 이후 사용자 다음 진행 지시, R2 구현 기준 채택; 개별 사용자 실검증 미보고 |
 | 03 핵심 엔진 | 완료 | 03A–D 양 OS CI, 패키지 및 통합 검사 36/36 PASS; run 48750682947 |
-| 04 핵심 엔진 실사용 검증 | R3 최적화 중 | v0.4.2 76/76 PASS; Mac OS 단축키 충돌 PHASE 07 이관; v0.4.3 성능 후보 검증 |
+| 04 핵심 엔진 실사용 검증 | R3 사용자 테스트 대기 | v0.4.3 양 OS 76/76 PASS, run 49176424716; 전체 스타일 지연 개선, 실장비 성능 미검증 |
 | 05 편집 | 미착수 | |
 | 06 송출 | 미착수 | |
 | 07 부가 기능 | 미착수 | |
@@ -28,9 +28,9 @@
 | 10 정식 배포 | 미착수 | |
 
 ## 다음 작업 (순서)
-1. R3 v0.4.3 양 OS CI 결과 및 동일 입력 reference/compact raster benchmark 확인. 실패/성능 악화 시 수정 및 재검증.
-2. 확정 패키지로 Windows·Mac 실제 GPU/읽기 위치/서식 변경 및 성능 검증. Mac Ctrl+← OS 충돌 검사는 PHASE 07로 이관(사용자 승인). 다른 미검사 항목은 유지.
-3. PHASE 04 조건 충족 후 PHASE 05 진입. 기존 main 유지.
+1. 확정 v0.4.3 패키지(run 49176424716)로 Windows·Mac 실제 GPU, R1/R2 미검사 동작, 10만 자 부분/전체 변경 및 5분 진단 검사. Mac OS 단축키 충돌 검사만 PHASE 07 이관.
+2. 실측 결과 및 지연 원인 분석, 필요 최적화와 재검증. 전체 서식 여전히 수 초, Mac 부분 반영 지연 관찰. 60FPS 미검증.
+3. PHASE 04 통과 조건 충족 또는 명시적 예외 승인 후 PHASE 05 진입. 기존 main 유지.
 
 ## 결정·변경 기록
 - 2026-12-11: 기존 프로그램은 기능 만족도가 높지만 설정 복잡성, 송출 끊김 및 부분 서식 오류가 있어 신규 엔진/화면 재개발 방향을 합의했다. 최종 목표와 단계별 검증 계획을 GitHub에 저장하도록 요청받았다.
@@ -185,3 +185,11 @@
 ## R3 CI checkpoint (2026-12-14)
 - Source 96876bf55fc454b8dbe85226d59ce1d0ef519cdf; run https://github.com/yespick0402/studio-prompter/actions/runs/49176424716. Observed source-notices completed/success; build (macos-15, clang_64, mac-arm64) in_progress/pending; build (windows-2022, win64_msvc2022_64, windows-x64) in_progress/pending. Source/notice artifacts qt-6.12.1-corresponding-source 16702835082; qt-license-notices 16701978861. Main verified unchanged. No Qt SDK in analysis container; no independent Qt execution claimed.
 - Next inspect CODEC_METRICS in both CTest logs, all regression/geometry/pixel assertions, full package integration metrics including indexed/raw row counts, package hash and 76 checks. Compare same-input reference against compact (reference timer includes capture; compact worker does not, disclose). Benchmark is one hosted run per OS, not real GPU performance. If no meaningful benefit or errors, revise codec or investigate remaining layout/raster costs; do not accept an unverified package. v0.4.2 remains last accepted sample-only package, R3 candidate not yet accepted. Mac OS shortcut conflict only is deferred by user to PHASE 07.
+
+## PHASE 04 R3 — accepted automated gate (2026-12-14 KST)
+- Source 96876bf55fc454b8dbe85226d59ce1d0ef519cdf; run https://github.com/yespick0402/studio-prompter/actions/runs/49176424716 completed success. Qt 6.12.1, Engine Lab 0.4.3. Both OS CTest PASS (including all 256 alpha values, exact mixed-color raw fallback, malformed mode/size rejection, 100k all row geometry and sampled raster equality against raw reference), package manifests before/after extraction PASS, extracted application 76/76 integration PASS. Accept for sample-only physical tests. No production release.
+- Windows job 151279117232; artifact 16701942531 (21485306 bytes outer ZIP), 333 manifest entries, inner ZIP SHA256 3c3b5b2311fdce1e12f3e56279fdd309ad8425c246152444d0faedc2a8fb9bbd; integration report 16701718300, core logs 16702580658.
+- Mac job 151279117202; artifact 16701714351 (34165933 bytes outer ZIP), 393 manifest entries, inner ZIP SHA256 167720c373e0802f405e5c48e0795d92f6231ed2a23878e4d1d1b6bad02f9662; integration report 16702880202, core logs 16701489020. Qt source artifact 16702835082, notices 16701978861. 30-day package/source retention.
+- Same-input CTest CODEC_METRICS 100034 UTF-16 units: Windows reference_ms 2164.15 vs compact_worker_ms 849.901, reference_bytes 20015308 vs compact_bytes 3319540 (83.4% reduction), indexed_rows 6446/raw_rows 0; Mac 2240.93 vs 1504.29, 35292350 vs 23602939 bytes (33.1% reduction), indexed_rows 4304/raw_rows 0. Reference timer includes capture, compact worker excludes capture; fixed order, single hosted run per OS. Not a controlled multi-run speedup or process memory measurement. No reduction in color precision. All row geometry and sampled pixels matched, exact synthetic codec fixtures passed.
+- Extracted GUI integration 100k publish: Windows initial 2747.37 ms, one-character incremental 20.7189 ms, whole style 2731.08 ms (prior R2 5300.75 ms, observed 48.5% shorter), initial compressed 31510021 bytes, 6456 indexed/0 raw rows; Mac initial 2879.09 ms, incremental 118.411 ms, whole style 3252.92 ms (prior 5683.83 ms, observed 42.8% shorter), initial compressed 41559041 bytes, 6456 indexed/0 raw rows. 4304 reused blocks. R3 incremental publication slower than R2 in both runs, especially Mac (53.2805 -> 118.411 ms), investigate on physical device; no broad improvement claim. Whole style remains multi-second, not instant; user latency/FPS target not met/verified. Hosted short software callback samples Windows preview/output 74.4941/94.5209 fps; Mac 13.3714/24.3239 fps. Not physical monitor FPS. Cross-run comparisons subject to runner variation. Further optimization required if physical test confirms delay; profile layout shaping/drawing/compression/decoding and UI capture/publication separately.
+- User decision: defer only Mac Ctrl+Left desktop switching conflict to PHASE 07 shortcut customization. No broader physical validation exemption. User has not reported R2 actual tests. R3 supersedes v0.4.2 for sample testing. Ask actual Windows and Mac results for remaining R1/R2 behavior, forward/reverse, centered editor, 100k edit and whole formatting during playback, 5-minute diagnostics. Phase 04 remains open; do not claim 60FPS or instantaneous changes and do not advance to Phase 05 without gate or explicit exception. Main unchanged 65b6b95e92f4c5094dcdb32f22959ffa83f81365.

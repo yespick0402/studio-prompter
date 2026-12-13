@@ -1,5 +1,5 @@
 # PHASE 04 — physical device test plan (user test pending)
-Use only v0.4.2 R2 artifacts from accepted run 48774252463 recorded in STATUS. Both OS integration 76/76 PASS; authorized for sample-only user tests. v0.4.0 and v0.4.1 superseded. R2 signed reverse replaces older hold-to-reverse checklist items.
+Use only v0.4.3 R3 artifacts from accepted run 49176424716 recorded in STATUS. Both OS integration 76/76 PASS; authorized for sample-only user tests. v0.4.0–0.4.2 superseded. R2 signed reverse replaces older hold-to-reverse checklist items. Mac OS Ctrl+Left conflict deferred to PHASE 07 only.
 This is the engine lab, not the final R2 UI, no file save/recovery, no real broadcast. Test only sample scripts. Keep existing v1.2.7 unchanged.
 Windows x64: download Actions artifact, extract outer ZIP then inner ZIP, keep DLLs and plugins beside EXE. Use official Microsoft VC runtime if needed. macOS Apple Silicon 14.4+: extract outer ZIP then inner ZIP, run .app. Ad-hoc signed, not notarized, do not globally disable OS protection. Verify checksum against recorded inner ZIP SHA256 and source commit. No local development tools/Python.
 Test approach: report OS version, machine model, displays and resolution/refresh rate, scale, test duration and actual observed symptoms. Test 60 Hz if available first, other modes separately. Use the built-in sample and 100k sample (replaces current text after confirmation). Use diagnostics copy during forward playback, not while stopped. Start with normal playback 30-60 s on each window, then at least 5 min with output visible. Initial proposed criteria: no visible persistent jitter, text disappearing, unintended jumps/stops, wrong formatting, missed latest edit; callback avg FPS near monitor refresh on 60 Hz (target 60, investigate <57), p95 interval ideally <=20 ms, report max and late counts rather than hide; software-hosted metrics do not prove physical cadence. Record edit publish latency, investigate small text/partial edit >100ms and global 100k edit >1s; thresholds are proposed investigation triggers, not user-approved relaxation of 60FPS/instant-update goal. 8h and 100 cycles are PHASE 09.
@@ -35,11 +35,11 @@ Test approach: report OS version, machine model, displays and resolution/refresh
 Report actual results; failure reproduction and copied diagnostics without personal content. No claim of final UI or file functions. If user reports blocker, remain in PHASE 04 and fix/retest before PHASE 05.
 
 ## 확정 테스트 파일 및 실행 안내 (한국어)
-- Actions: https://github.com/yespick0402/studio-prompter/actions/runs/48774252463
-- Windows x64: https://github.com/yespick0402/studio-prompter/actions/runs/48774252463/artifacts/16518645470
-- Apple Silicon Mac: https://github.com/yespick0402/studio-prompter/actions/runs/48774252463/artifacts/16517613586
+- Actions: https://github.com/yespick0402/studio-prompter/actions/runs/49176424716
+- Windows x64: https://github.com/yespick0402/studio-prompter/actions/runs/49176424716/artifacts/16701942531
+- Apple Silicon Mac: https://github.com/yespick0402/studio-prompter/actions/runs/49176424716/artifacts/16701714351
 - GitHub 로그인 후 Artifacts에서 해당 OS만 다운로드. 바깥 ZIP을 풀면 안쪽 ZIP과 SHA-256 파일, 통합 보고서가 있음. 안쪽 ZIP도 풀고 Windows는 PrompterEngineLab.exe, Mac은 PrompterEngineLab.app 실행. Windows DLL 및 Mac 앱 번들은 분리하지 않는다. macOS Gatekeeper/Windows SmartScreen 경고 시 실제 표시 내용을 먼저 보고하고 전체 보안 해제 금지. 테스트용 앱, 실제 방송/업무 대본 금지. 저장 미구현.
-- 진단 정보 복사 버튼: 재생 중 (일시정지하지 말고) 클릭하여 이 대화에 붙여넣는다. 60Hz 테스트부터 권장. R2 CI 초기/전체 서식 반영 약 5.1~5.7초, 개별 문자 변경 발행 17~53ms; 실기기 반영·GPU FPS 확인 필요.
+- 진단 정보 복사 버튼: 재생 중 (일시정지하지 말고) 클릭하여 이 대화에 붙여넣는다. 60Hz 테스트부터 권장. R3 CI 초기/전체 서식 반영 약 2.7~3.3초, 개별 문자 변경 발행 21~118ms; 실기기 반영·GPU FPS 확인 필요.
 - Windows / Mac 결과를 각각 기록: OS 버전, 모니터 수·해상도·주사율, 증상 및 진단.
 ```text
 1. 앱 실행 및 기본 대본 표시
@@ -210,3 +210,25 @@ Report actual results; failure reproduction and copied diagnostics without perso
 ## R3 CI checkpoint (2026-12-14)
 - Source 96876bf55fc454b8dbe85226d59ce1d0ef519cdf; run https://github.com/yespick0402/studio-prompter/actions/runs/49176424716. Observed source-notices completed/success; build (macos-15, clang_64, mac-arm64) in_progress/pending; build (windows-2022, win64_msvc2022_64, windows-x64) in_progress/pending. Source/notice artifacts qt-6.12.1-corresponding-source 16702835082; qt-license-notices 16701978861. Main verified unchanged. No Qt SDK in analysis container; no independent Qt execution claimed.
 - Next inspect CODEC_METRICS in both CTest logs, all regression/geometry/pixel assertions, full package integration metrics including indexed/raw row counts, package hash and 76 checks. Compare same-input reference against compact (reference timer includes capture; compact worker does not, disclose). Benchmark is one hosted run per OS, not real GPU performance. If no meaningful benefit or errors, revise codec or investigate remaining layout/raster costs; do not accept an unverified package. v0.4.2 remains last accepted sample-only package, R3 candidate not yet accepted. Mac OS shortcut conflict only is deferred by user to PHASE 07.
+
+## PHASE 04 R3 — accepted automated gate (2026-12-14 KST)
+- Source 96876bf55fc454b8dbe85226d59ce1d0ef519cdf; run https://github.com/yespick0402/studio-prompter/actions/runs/49176424716 completed success. Qt 6.12.1, Engine Lab 0.4.3. Both OS CTest PASS (including all 256 alpha values, exact mixed-color raw fallback, malformed mode/size rejection, 100k all row geometry and sampled raster equality against raw reference), package manifests before/after extraction PASS, extracted application 76/76 integration PASS. Accept for sample-only physical tests. No production release.
+- Windows job 151279117232; artifact 16701942531 (21485306 bytes outer ZIP), 333 manifest entries, inner ZIP SHA256 3c3b5b2311fdce1e12f3e56279fdd309ad8425c246152444d0faedc2a8fb9bbd; integration report 16701718300, core logs 16702580658.
+- Mac job 151279117202; artifact 16701714351 (34165933 bytes outer ZIP), 393 manifest entries, inner ZIP SHA256 167720c373e0802f405e5c48e0795d92f6231ed2a23878e4d1d1b6bad02f9662; integration report 16702880202, core logs 16701489020. Qt source artifact 16702835082, notices 16701978861. 30-day package/source retention.
+- Same-input CTest CODEC_METRICS 100034 UTF-16 units: Windows reference_ms 2164.15 vs compact_worker_ms 849.901, reference_bytes 20015308 vs compact_bytes 3319540 (83.4% reduction), indexed_rows 6446/raw_rows 0; Mac 2240.93 vs 1504.29, 35292350 vs 23602939 bytes (33.1% reduction), indexed_rows 4304/raw_rows 0. Reference timer includes capture, compact worker excludes capture; fixed order, single hosted run per OS. Not a controlled multi-run speedup or process memory measurement. No reduction in color precision. All row geometry and sampled pixels matched, exact synthetic codec fixtures passed.
+- Extracted GUI integration 100k publish: Windows initial 2747.37 ms, one-character incremental 20.7189 ms, whole style 2731.08 ms (prior R2 5300.75 ms, observed 48.5% shorter), initial compressed 31510021 bytes, 6456 indexed/0 raw rows; Mac initial 2879.09 ms, incremental 118.411 ms, whole style 3252.92 ms (prior 5683.83 ms, observed 42.8% shorter), initial compressed 41559041 bytes, 6456 indexed/0 raw rows. 4304 reused blocks. R3 incremental publication slower than R2 in both runs, especially Mac (53.2805 -> 118.411 ms), investigate on physical device; no broad improvement claim. Whole style remains multi-second, not instant; user latency/FPS target not met/verified. Hosted short software callback samples Windows preview/output 74.4941/94.5209 fps; Mac 13.3714/24.3239 fps. Not physical monitor FPS. Cross-run comparisons subject to runner variation. Further optimization required if physical test confirms delay; profile layout shaping/drawing/compression/decoding and UI capture/publication separately.
+- User decision: defer only Mac Ctrl+Left desktop switching conflict to PHASE 07 shortcut customization. No broader physical validation exemption. User has not reported R2 actual tests. R3 supersedes v0.4.2 for sample testing. Ask actual Windows and Mac results for remaining R1/R2 behavior, forward/reverse, centered editor, 100k edit and whole formatting during playback, 5-minute diagnostics. Phase 04 remains open; do not claim 60FPS or instantaneous changes and do not advance to Phase 05 without gate or explicit exception. Main unchanged 65b6b95e92f4c5094dcdb32f22959ffa83f81365.
+
+## R3 current physical test checklist
+1. 기존 R1 프리뷰 비율/정렬/정지 중 드래그 및 휠
+2. Ctrl+← 역재생 및 음수 속도 조절(Windows)
+3. → 0 경유 정방향 재생
+4. 정방향·역방향 재생 중 편집창 중앙 추적 및 선택 영역 유지
+5. 정지 중 프리뷰 이동과 편집창 중앙 연동
+6. 재생 중 부분 서식 변경 및 색상 정확성
+7. 10만 자 시험 대본 로드 및 재생
+8. 10만 자 재생 중 한 글자 수정
+9. 10만 자 재생 중 전체 자간 변경
+10. 송출창 5회 재개방
+11. 5분 연속 송출 및 진단 정보 복사
+12. 이전 PHASE 04 미검사 항목(Mac OS Ctrl+← 충돌 제외)
