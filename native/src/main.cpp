@@ -104,7 +104,7 @@ struct LineKeys {
 class Lab final : public QWidget {
 public:
     Lab(){
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — ENGINE LAB (PHASE 04 R2 · v0.4.2)"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — ENGINE LAB (PHASE 04 R3 · v0.4.3)"));resize(1280,760);
         auto *main=new QVBoxLayout(this);auto *top=new QHBoxLayout;
         main->addWidget(new QLabel(QStringLiteral("핵심 엔진 검증용 · 실제 방송 사용 금지 · 저장 기능 미구현")));
         main->addLayout(top);
@@ -535,7 +535,7 @@ int Lab::integration(QTextStream &log){
         QString text;for(int i=0;text.size()<100000;++i)text+=QStringLiteral("%1 한글과 English 123 다양한 문장입니다. 송출 화면을 확인합니다.\n\n").arg(i);
         editor_->setPlainText(text);playback_.reset();
         check(waitLayout()&&renderReady()&&snapshot_->input.blocks.size()==editor_->document()->blockCount(),"100k document published to both surfaces");
-        log<<"METRIC full_worker_ms="<<layoutMs_<<" publish_ms="<<changeMs_<<" compressed="<<snapshot_->compressedBytes<<"\n";log.flush();
+        log<<"METRIC full_worker_ms="<<layoutMs_<<" publish_ms="<<changeMs_<<" compressed="<<snapshot_->compressedBytes<<" indexed_rows="<<snapshot_->compactRows<<" raw_rows="<<snapshot_->rawRows<<"\n";log.flush();
         auto large=snapshot_;const int block=100;const int anchor=large->input.blocks[block].offset;
         select(0,0);playback_.seek(large->positionFor(anchor));QTextCursor insert(editor_->document());insert.setPosition(0);insert.insertText("X");
         check(waitLayout()&&renderReady()&&snapshot_->reusedBlocks>=editor_->document()->blockCount()-2,"100k incremental reuse live");
@@ -543,7 +543,7 @@ int Lab::integration(QTextStream &log){
         log<<"METRIC incremental_worker_ms="<<layoutMs_<<" publish_ms="<<changeMs_<<" reused="<<snapshot_->reusedBlocks<<"\n";log.flush();
         select(0,0);spin("spacing")->setValue(3);
         check(waitLayout()&&renderReady()&&fmtAt(0).fontLetterSpacing()==3&&fmtAt(editor_->document()->characterCount()-4).fontLetterSpacing()==3,"100k whole style change published");
-        log<<"METRIC whole_style_worker_ms="<<layoutMs_<<" publish_ms="<<changeMs_<<"\n";
+        log<<"METRIC whole_style_worker_ms="<<layoutMs_<<" publish_ms="<<changeMs_<<" indexed_rows="<<snapshot_->compactRows<<" raw_rows="<<snapshot_->rawRows<<"\n";
         playback_.reset();
         check(renderReady()&&requireOutputPixels("100k before close"),"100k actual colored glyphs before output close");
         for(int i=0;i<5;++i){

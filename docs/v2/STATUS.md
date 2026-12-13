@@ -1,6 +1,6 @@
 # 개발 진행 현황 / 이어서 작업하기
-기준일: 2026-12-11 KST
-현재 단계: PHASE 04 — R2 자동검사 완료 / Windows·Mac 사용자 재검증 대기
+기준일: 2026-12-14 KST
+현재 단계: PHASE 04 — R3 전체 서식 성능 최적화 및 CI 검증
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
@@ -19,7 +19,7 @@
 | 01 기능 기획 | 완료 | 사용자 R1 기능 범위 승인 및 R2 A안 확정; PHASE01_FEATURE_PLAN.md |
 | 02 UI·UX | 기획 완료 | R2 이후 사용자 다음 진행 지시, R2 구현 기준 채택; 개별 사용자 실검증 미보고 |
 | 03 핵심 엔진 | 완료 | 03A–D 양 OS CI, 패키지 및 통합 검사 36/36 PASS; run 48750682947 |
-| 04 핵심 엔진 실사용 검증 | R2 사용자 재검사 대기 | v0.4.2 양 OS 통합 76/76 PASS, run 48774252463; 실제 GPU 및 긴 대본 지연 미해결 |
+| 04 핵심 엔진 실사용 검증 | R3 최적화 중 | v0.4.2 76/76 PASS; Mac OS 단축키 충돌 PHASE 07 이관; v0.4.3 성능 후보 검증 |
 | 05 편집 | 미착수 | |
 | 06 송출 | 미착수 | |
 | 07 부가 기능 | 미착수 | |
@@ -28,9 +28,9 @@
 | 10 정식 배포 | 미착수 | |
 
 ## 다음 작업 (순서)
-1. PHASE04_USER_TEST_PLAN.md에 따라 확정 v0.4.2 패키지(run 48774252463)로 Windows x64와 Apple Silicon Mac에서 사용자 직접 재검사. OS, 장비, 모니터 해상도/주사율, 진단 복사, 실제 서식/재생 결과 기록.
-2. 10만 자 전체 서식 반영 지연 및 실제 GPU 프레임 성능을 측정하고 오류/미달 항목은 수정·자동 빌드·재검증. 목표 완화 또는 미검증 예외는 사용자 승인 필요.
-3. PHASE 04 통과 조건 충족 확인 후 PHASE 05 편집/대본 관리 진입. 기존 main 유지.
+1. R3 v0.4.3 양 OS CI 결과 및 동일 입력 reference/compact raster benchmark 확인. 실패/성능 악화 시 수정 및 재검증.
+2. 확정 패키지로 Windows·Mac 실제 GPU/읽기 위치/서식 변경 및 성능 검증. Mac Ctrl+← OS 충돌 검사는 PHASE 07로 이관(사용자 승인). 다른 미검사 항목은 유지.
+3. PHASE 04 조건 충족 후 PHASE 05 진입. 기존 main 유지.
 
 ## 결정·변경 기록
 - 2026-12-11: 기존 프로그램은 기능 만족도가 높지만 설정 복잡성, 송출 끊김 및 부분 서식 오류가 있어 신규 엔진/화면 재개발 방향을 합의했다. 최종 목표와 단계별 검증 계획을 GitHub에 저장하도록 요청받았다.
@@ -176,3 +176,8 @@
 - Confirmed protected signed reverse, magnitude increase including synthetic auto-repeat/keypad modifier, modifier release retains negative speed, ordinary left cannot deepen, right slows/zero/forward, deactivation stops; centered paused preview and actual playing editor scrollbar movement preserving selection; earlier R1 regression and colored glyph reopen checks retained. Real keyboard/OS shortcut conflicts (Mac Ctrl+Left may switch Spaces), IME, subjective scroll behavior and reverse-direction physical following remain user tests. Centering limited by scrollbar range at document ends. 
 - Hosted software-rendered 100k publish timings Windows full 5141.24 ms, incremental 17.2121 ms, whole style 5300.75 ms; Mac full 5166.21 ms, incremental 53.2805 ms, whole style 5683.83 ms. Reused 4304 blocks each. Short callback samples Windows preview/output 67.2174/92.301 fps, Mac 13.045/27.5059 fps; not physical screen FPS. Global style latency still >5s and target 60FPS/real-time not established. Do not relax goals or advance PHASE 05 without physical verification and resolution or explicitly approved exception.
 - User test next: download only accepted 0.4.2 packages, supersede 0.4.1/earlier candidate. Use sample scripts, current R2 checklist and earlier untested R1 items, copy diagnostics during playback. No changes to main (65b6b95e92f4c5094dcdb32f22959ffa83f81365), no code change in this checkpoint.
+
+## PHASE 04 R3 — 2026-12-14
+- 사용자: Mac Ctrl+← OS 데스크톱 전환 단축키 충돌은 어차피 커스터마이징 가능하므로 넘어가자. 이 특정 검사만 PHASE 07 사용자 지정 키 및 충돌 검증으로 이관한다. 다른 물리 장비 테스트/성능 목표 완화 승인으로 해석하지 않는다. v0.4.2의 실제 사용자 검사 결과는 아직 미보고. PHASE 04 유지.
+- R3 v0.4.3 성능 후보: 현재 전체 서식 변경은 모든 줄을 32비트 이미지로 재생성/압축하므로 비용이 큼. 일반 단일색 줄에서 각 alpha 값이 정확히 한 ARGB 값에 대응하는 경우 256-entry palette + 8-bit alpha index lossless compression 사용. 충돌하는 혼합색/동일 alpha 다른 ARGB는 기존 32-bit qCompress level 1 fallback. Pixel exactness preserved (not reduced color precision), no persisted format change. Existing 32MiB per-row and 128MiB snapshot limits, cancellation, old snapshot preservation and generation gates retained. Validate compressed size header and encoding before decode.
+- Add all 256 alpha roundtrip, mixed-color fallback, reference raw roundtrip, malformed header/mode rejection, full 100k geometry equivalence and sampled pixel equality against same-input 32-bit reference, benchmark same CI run, retained 76 integration gates and pixel/anchor/selection safety. Report actual timings and cache bytes; no assumed speedup. Need physical FPS/latency; if optimization insufficient, investigate next hot path before phase advance. Qt 6.12.1 unchanged, no main change. CI pending.

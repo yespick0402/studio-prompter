@@ -64,6 +64,18 @@ int main(int argc,char **argv){
         check(signedSpeed.speed()==1,"protected decrease from positive");signedSpeed.protectedDecrease(2);check(signedSpeed.speed()==0,"odd positive crosses exact zero");
         signedSpeed.protectedDecrease(2);for(int i=0;i<100;++i)signedSpeed.protectedDecrease(2);
         check(signedSpeed.speed()==-100,"reverse lower bound");signedSpeed.seek(1);signedSpeed.advance(.2);check(signedSpeed.position()==0&&signedSpeed.speed()==0&&signedSpeed.mode()==Playback::Mode::Paused,"reverse start clamp");
+        QImage alphaFixture(256,2,QImage::Format_ARGB32_Premultiplied);
+        for(int y=0;y<2;++y){auto *p=reinterpret_cast<QRgb*>(alphaFixture.scanLine(y));for(int x=0;x<256;++x)p[x]=qPremultiply(qRgba(231,43,119,x));}
+        Row exact;exact.rasterHeight=2;exact.raster=packRowImage(alphaFixture);
+        check(exact.raster[0]=='A'&&exact.image(256)==alphaFixture,"exact compact alpha palette all 256 values");
+        QImage mixed(4,2,QImage::Format_ARGB32_Premultiplied);mixed.fill(Qt::transparent);
+        mixed.setPixel(0,0,qRgb(255,0,0));mixed.setPixel(1,0,qRgb(0,0,255));
+        exact.raster=packRowImage(mixed);
+        check(exact.raster[0]=='R'&&exact.image(4)==mixed,"mixed colors same alpha lossless raw fallback");
+        exact.raster=packRowImage(alphaFixture,false);
+        check(exact.raster[0]=='R'&&exact.image(256)==alphaFixture,"reference full raster lossless");
+        exact.raster[1]=char(0x7f);check(exact.image(256).isNull(),"invalid raster size header rejected");
+        exact.raster=QByteArray("Xbad!");check(exact.image(256).isNull(),"invalid raster mode rejected");
         auto original=s;auto unchanged=buildLayout(captureLayout(d),3,960,540,60,original);
         check(unchanged->reusedBlocks==d.blockCount()&&unchanged->compressedBytes==original->compressedBytes,"all unchanged blocks reuse compressed rows");
         auto raster=unchanged->rows.front().image(unchanged->width);
@@ -89,6 +101,21 @@ int main(int argc,char **argv){
         check(full.snapshot&&full.snapshot->generation==11&&full.snapshot->input.blocks.size()==large.blockCount(),"100k mixed text async layout");
         check(full.snapshot->compressedBytes<128ll*1024*1024&&full.snapshot->rawBytes>full.snapshot->compressedBytes,"compressed cache bounds and reduction");
         std::cout<<"METRICS chars="<<script.size()<<" rows="<<full.snapshot->rows.size()<<" raw="<<full.snapshot->rawBytes<<" compressed="<<full.snapshot->compressedBytes<<" worker_ms="<<full.milliseconds<<" total_ms="<<timer.elapsed()<<"\n";
+        // Measure identical text/style and geometry against the prior full ARGB codec.
+        // No reuse; same platform/run. Record measurements, do not assume a speedup.
+        QElapsedTimer referenceTimer;referenceTimer.start();
+        auto reference=buildLayout(captureLayout(large),13,960,540,60,{},nullptr,false);
+        const double referenceMs=referenceTimer.nsecsElapsed()/1e6;
+        check(reference->rows.size()==full.snapshot->rows.size()&&reference->end==full.snapshot->end&&reference->rawBytes==full.snapshot->rawBytes&&full.snapshot->compactRows>0,"compact reference layout equivalence");
+        bool equal=true;
+        for(qsizetype i=0;i<reference->rows.size();++i){
+            const auto &x=reference->rows[i],&y=full.snapshot->rows[i];
+            if(x.offset!=y.offset||x.length!=y.length||x.y!=y.y||x.height!=y.height||x.enterX!=y.enterX||x.enter!=y.enter||x.blank!=y.blank||x.rasterHeight!=y.rasterHeight){equal=false;break;}
+            if(i%97==0||i==reference->rows.size()-1){if(x.image(reference->width)!=y.image(full.snapshot->width)){equal=false;break;}}
+        }
+        check(equal,"100k all row geometry and sampled raster equality");
+        std::cout<<"CODEC_METRICS reference_ms="<<referenceMs<<" compact_worker_ms="<<full.milliseconds<<" reference_bytes="<<reference->compressedBytes<<" compact_bytes="<<full.snapshot->compressedBytes<<" indexed_rows="<<full.snapshot->compactRows<<" raw_rows="<<full.snapshot->rawRows<<"\n";
+        reference.reset();
         QTextCursor lc(&large);lc.setPosition(1);lc.insertText(QStringLiteral("가"));
         worker.start(captureLayout(large),12,full.snapshot);auto incremental=waitResult();
         check(incremental.snapshot&&incremental.snapshot->reusedBlocks>=large.blockCount()-2,"100k incremental paragraph reuse");

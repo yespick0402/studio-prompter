@@ -7,6 +7,8 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <array>
+#include <QtEndian>
 
 namespace prompter {
 bool BlockInput::sameContent(const BlockInput &b) const {
@@ -25,13 +27,59 @@ LayoutInput captureLayout(const QTextDocument &doc){
     }
     return in;
 }
+QByteArray packRowImage(const QImage &image,bool compact){
+    if(image.isNull()||image.format()!=QImage::Format_ARGB32_Premultiplied||image.bytesPerLine()!=qsizetype(image.width())*4||image.sizeInBytes()>32ll*1024*1024)
+        throw std::runtime_error("invalid row raster");
+    // For ordinary single-color text, each alpha maps to one exact premultiplied
+    // ARGB value. Do not approximate RGB, antialiasing, or translucent text.
+    // Conflicting colors at one alpha use the full 32-bit path.
+    if(compact){
+        constexpr qsizetype paletteBytes=256*sizeof(QRgb);
+        std::array<QRgb,256> palette{};
+        std::array<bool,256> seen{};
+        const qsizetype n=qsizetype(image.width())*image.height();
+        QByteArray indexed(paletteBytes+n,Qt::Uninitialized);
+        auto *dst=reinterpret_cast<uchar*>(indexed.data()+paletteBytes);
+        const auto *src=reinterpret_cast<const QRgb*>(image.constBits());
+        bool exact=true;
+        for(qsizetype i=0;i<n;++i){
+            const QRgb pixel=src[i];const auto a=uchar(qAlpha(pixel));dst[i]=a;
+            if(seen[a]){if(palette[a]!=pixel){exact=false;break;}}
+            else {palette[a]=pixel;seen[a]=true;}
+        }
+        if(exact){
+            std::memcpy(indexed.data(),palette.data(),paletteBytes);
+            auto packed=qCompress(reinterpret_cast<const uchar*>(indexed.constData()),indexed.size(),1);
+            if(packed.isEmpty())throw std::runtime_error("indexed row compression failed");
+            packed.prepend('A');return packed;
+        }
+    }
+    auto packed=qCompress(image.constBits(),image.sizeInBytes(),1);
+    if(packed.isEmpty())throw std::runtime_error("row compression failed");
+    packed.prepend('R');return packed;
+}
 QImage Row::image(int width) const{
-    if(raster.isEmpty()||rasterHeight<=0||width<=0)return {};
-    const auto data=qUncompress(raster);
-    if(data.size()!=qsizetype(width)*rasterHeight*4)return {};
+    if(raster.size()<5||rasterHeight<=0||width<=0||width>4096)return {};
+    const qint64 pixels=qint64(width)*rasterHeight;
+    if(pixels<=0||pixels*4>32ll*1024*1024)return {};
+    constexpr qsizetype paletteBytes=256*sizeof(QRgb);
+    const bool indexed=raster[0]=='A';
+    if(!indexed&&raster[0]!='R')return {};
+    const qsizetype size=indexed?paletteBytes+pixels:pixels*4;
+    const auto *packed=reinterpret_cast<const uchar*>(raster.constData()+1);
+    // qCompress's 4-byte uncompressed-size header must agree with row geometry.
+    if(qFromBigEndian<quint32>(packed)!=quint32(size))return {};
+    const auto data=qUncompress(packed,raster.size()-1);
+    if(data.size()!=size)return {};
     QImage img(width,rasterHeight,QImage::Format_ARGB32_Premultiplied);
     if(img.isNull())return {};
-    std::memcpy(img.bits(),data.constData(),size_t(data.size()));
+    if(!indexed)std::memcpy(img.bits(),data.constData(),size_t(data.size()));
+    else{
+        std::array<QRgb,256> palette{};std::memcpy(palette.data(),data.constData(),paletteBytes);
+        const auto *src=reinterpret_cast<const uchar*>(data.constData()+paletteBytes);
+        auto *dst=reinterpret_cast<QRgb*>(img.bits());
+        for(qsizetype i=0;i<pixels;++i)dst[i]=palette[src[i]];
+    }
     return img;
 }
 static int rowForOffset(const Snapshot &s,int offset){
@@ -72,15 +120,15 @@ double remapPosition(const Snapshot &old,const Snapshot &next,double current,con
     const double fraction=oldHeight>0?std::clamp((current-old.positionFor(oldAnchor))/oldHeight,0.0,1.0):0;
     return std::clamp(next.positionFor(anchor)+fraction*next.rowHeightFor(anchor),0.0,next.end);
 }
-SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width,int height,int margin,SnapshotPtr previous,const std::atomic_bool *cancel){
+SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width,int height,int margin,SnapshotPtr previous,const std::atomic_bool *cancel,bool compactRaster){
     if(width<320||width>4096||height<180||height>2160||margin<0||margin*2>=width)throw std::runtime_error("invalid canvas");
     auto checkCancel=[&]{if(cancel&&cancel->load(std::memory_order_relaxed))throw LayoutCancelled();};
     checkCancel();
-    auto out=std::make_shared<Snapshot>();out->width=width;out->height=height;out->margin=margin;out->generation=generation;
+    auto out=std::make_shared<Snapshot>();out->width=width;out->height=height;out->margin=margin;out->generation=generation;out->compactRaster=compactRaster;
     QFont base=input.font;if(base.pixelSize()<=0&&base.pointSizeF()<=0)base.setPixelSize(45);
     out->input=std::move(input);
     double y=0;const double avail=width-2*margin;
-    const bool reusable=previous&&previous->width==width&&previous->height==height&&previous->margin==margin&&previous->input.font==out->input.font&&previous->spans.size()==previous->input.blocks.size();
+    const bool reusable=previous&&previous->compactRaster==compactRaster&&previous->width==width&&previous->height==height&&previous->margin==margin&&previous->input.font==out->input.font&&previous->spans.size()==previous->input.blocks.size();
     const int n=int(out->input.blocks.size()),m=reusable?int(previous->input.blocks.size()):0;
     int prefix=0,suffix=0;
     if(reusable){
@@ -88,6 +136,7 @@ SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width,int heigh
         while(suffix<std::min(n,m)-prefix&&out->input.blocks[n-1-suffix].sameContent(previous->input.blocks[m-1-suffix])){checkCancel();++suffix;}
     }
     auto append=[&](Row r){
+        if(!r.raster.isEmpty()){if(r.raster[0]=='A')++out->compactRows;else ++out->rawRows;}
         out->compressedBytes+=r.raster.size();out->rawBytes+=qsizetype(width)*r.rasterHeight*4;
         out->maxRasterHeight=std::max(out->maxRasterHeight,double(r.rasterHeight));
         if(out->compressedBytes>128ll*1024*1024||out->rows.size()>=250000)throw std::runtime_error("engine lab cache/row limit; previous layout retained");
@@ -125,8 +174,7 @@ SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width,int heigh
                 if(image.isNull())throw std::runtime_error("row image allocation failed");
                 image.fill(Qt::transparent);
                 QPainter p(&image);p.setRenderHint(QPainter::TextAntialiasing);p.setPen(Qt::white);line.draw(&p,QPointF(0,0));p.end();
-                auto packed=qCompress(image.constBits(),image.sizeInBytes(),1);
-                if(packed.isEmpty())throw std::runtime_error("row compression failed");
+                auto packed=packRowImage(image,compactRaster);
                 const double h=std::max(1.0,line.height()*b.rowFactor);
                 const bool last=line.textStart()+line.textLength()>=b.text.size();
                 append(Row{b.offset+line.textStart(),line.textLength(),y,h,std::clamp(x+natural+3,0.0,double(width-24)),false,last&&b.enter,imageH,std::move(packed)});
