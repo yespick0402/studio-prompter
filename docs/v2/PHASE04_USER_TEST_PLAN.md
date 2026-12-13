@@ -264,3 +264,6 @@ Engine Lab 0.4.3 · Qt 6.12.1 · windows
 16. 따라가기 ON 복귀 시 현재 읽는 줄 중앙 및 편집 선택 유지
 17. 역재생 중 따라가기 ON/OFF 및 정지 중 양방향 동기화 유지
 18. 5분 연속 재생 전후 긴 정지 횟수/진단 복사(실제 끊김 여부 포함)
+
+## R4 CI checkpoint (2026-12-14)
+- Source 64983d1082c8f9ef0e631f978e22877c5c2558b9, run https://github.com/yespick0402/studio-prompter/actions/runs/49179642267. Observed source-notices completed/success; build (windows-2022, win64_msvc2022_64, windows-x64) queued/pending; build (macos-15, clang_64, mac-arm64) queued/pending. Main verified unchanged. Do not distribute unverified v0.4.4 until both native integration reports and package integrity pass. v0.4.3 remains accepted for sample tests. Next inspect new follow toggle assertions (9 added; expected 85 checks if all run), check prior regressions, record artifacts/hashes and remaining physical tests. Windows R3 results recorded, Mac OS Ctrl+Left conflict deferred only; 1.98s latest full update and cumulative stall 1 remain open.
