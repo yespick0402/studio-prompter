@@ -104,7 +104,7 @@ struct LineKeys {
 class Lab final : public QWidget {
 public:
     Lab(){
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — ENGINE LAB (PHASE 04 R3 · v0.4.3)"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — ENGINE LAB (PHASE 04 R4 · v0.4.4)"));resize(1280,760);
         auto *main=new QVBoxLayout(this);auto *top=new QHBoxLayout;
         main->addWidget(new QLabel(QStringLiteral("핵심 엔진 검증용 · 실제 방송 사용 금지 · 저장 기능 미구현")));
         main->addLayout(top);
@@ -117,6 +117,11 @@ public:
         auto *blank=new QDoubleSpinBox;blank->setObjectName("blank");blank->setRange(0,10);blank->setValue(.3);blank->setSingleStep(.1);top->addWidget(new QLabel(QStringLiteral("빈 줄")));top->addWidget(blank);
         auto *blankSelect=new QPushButton(QStringLiteral("현재 빈 줄 선택"));blankSelect->setObjectName("blankSelect");top->addWidget(blankSelect);
         auto *center=new QPushButton(QStringLiteral("중앙 정렬"));top->addWidget(center);
+        auto *editorOptions=new QHBoxLayout;
+        followEditorToggle_=new QCheckBox(QStringLiteral("재생 중 편집창 따라가기"));
+        followEditorToggle_->setObjectName("followEditor");followEditorToggle_->setChecked(true);
+        followEditorToggle_->setToolTip(QStringLiteral("끄면 재생 중 편집창을 자유롭게 스크롤할 수 있습니다. 켜면 현재 읽는 줄을 중앙으로 추적합니다. 정지 중 동기화와 송출에는 영향을 주지 않습니다."));
+        editorOptions->addWidget(followEditorToggle_);editorOptions->addStretch();main->addLayout(editorOptions);
         auto *split=new QSplitter;main->addWidget(split,1);
         editor_=new ScriptEdit;editor_->setAcceptRichText(false);
         QFont start=QApplication::font();start.setPixelSize(45);editor_->document()->setDefaultFont(start);
@@ -144,7 +149,7 @@ public:
         timeline_=new QSlider(Qt::Horizontal);timeline_->setRange(0,10000);main->addWidget(timeline_);
         status_=new QLabel;main->addWidget(status_);metrics_=new QLabel;metrics_->setWordWrap(true);main->addWidget(metrics_);
         auto *copyMetrics=new QPushButton(QStringLiteral("진단 정보 복사"));main->addWidget(copyMetrics);
-        connect(copyMetrics,&QPushButton::clicked,this,[this]{QApplication::clipboard()->setText(QStringLiteral("Engine Lab %1 · Qt %2 · %3\n").arg(QCoreApplication::applicationVersion(),QString::fromLatin1(qVersion()),QGuiApplication::platformName())+status_->text()+"\n"+metrics_->text());});
+        connect(copyMetrics,&QPushButton::clicked,this,[this]{QApplication::clipboard()->setText(QStringLiteral("Engine Lab %1 · Qt %2 · %3\n").arg(QCoreApplication::applicationVersion(),QString::fromLatin1(qVersion()),QGuiApplication::platformName())+status_->text()+"\n"+QStringLiteral("재생 중 편집창 따라가기: %1\n").arg(followEditorToggle_->isChecked()?QStringLiteral("ON"):QStringLiteral("OFF"))+metrics_->text());});
         connect(longText,&QPushButton::clicked,this,[this]{if(!editor_->document()->isEmpty()&&QMessageBox::question(this,QStringLiteral("시험 대본"),QStringLiteral("현재 대본을 시험 대본으로 교체할까요? 저장 기능은 없습니다."))!=QMessageBox::Yes)return;playback_.reset();QString t;for(int i=0;t.size()<100000;++i)t+=QStringLiteral("%1 번째 문단입니다. 한글과 English 123을 함께 확인합니다. 안정적인 송출을 검증합니다.\n\n").arg(i+1);editor_->setPlainText(t);applyAlignment(*editor_->document(),QTextCursor(editor_->document()),Qt::AlignHCenter);});
         // Editor cursor selection remains available when toolbar takes focus.
         auto fmt=[this](const QTextCharFormat &f){applyCharacter(*editor_->document(),editor_->textCursor(),f);};
@@ -158,6 +163,10 @@ public:
         connect(blankSelect,&QPushButton::clicked,this,[this]{auto b=editor_->textCursor().block();explicitBlank_=b.text().trimmed().isEmpty()?b.position():-1;status_->setText(explicitBlank_>=0?QStringLiteral("현재 빈 줄 선택"):QStringLiteral("빈 줄에 커서를 놓으세요."));});
         connect(blank,qOverload<double>(&QDoubleSpinBox::valueChanged),this,[this](double v){if(!applyBlankFactor(*editor_->document(),editor_->textCursor(),v,explicitBlank_))status_->setText(QStringLiteral("선택한 영역에 빈 줄 없음"));});
         connect(editor_,&QTextEdit::cursorPositionChanged,this,[this]{explicitBlank_=-1;if(!syncing_&&editor_->hasFocus())followEditor(editor_->textCursor().position());});
+        connect(followEditorToggle_,&QCheckBox::toggled,this,[this](bool enabled){
+            followElapsed_=0;
+            if(enabled&&playback_.mode()!=Playback::Mode::Paused)syncEditorFromPreview(false);
+        });
         editor_->userScroll=[this]{followEditorScroll();};
         connect(editor_->verticalScrollBar(),&QScrollBar::sliderMoved,this,[this](int){followEditorScroll();});
         connect(editor_->document(),&QTextDocument::contentsChange,this,[this](int at,int removed,int added){if(snapshot_&&removed!=added)edits_.append(TextEdit{at,removed,added});});
@@ -265,6 +274,7 @@ private:
     }
     void syncEditorFromPreview(bool moveCaret=true){
         if(syncing_||!snapshot_)return;
+        if(playback_.mode()!=Playback::Mode::Paused&&!followEditorToggle_->isChecked())return;
         if(moveCaret&&snapshot_->generation!=revision_)return;
         syncing_=true;QTextCursor c(editor_->document());c.setPosition(readOffset());
         // During playback scroll only: do not replace a selection, caret, or IME target.
@@ -317,7 +327,9 @@ private:
     void tick(){
         const double dt=clock_.nsecsElapsed()/1e9;clock_.restart();const bool wasPlaying=playback_.mode()!=Playback::Mode::Paused;playback_.advance(dt);
         pollLayout();
-        followElapsed_+=dt;if((wasPlaying||playback_.mode()!=Playback::Mode::Paused)&&followElapsed_>=.032){followElapsed_=0;syncEditorFromPreview(false);}
+        if(followEditorToggle_->isChecked()&&(wasPlaying||playback_.mode()!=Playback::Mode::Paused)){
+            followElapsed_+=dt;if(followElapsed_>=.032){followElapsed_=0;syncEditorFromPreview(false);}
+        }else followElapsed_=0;
         preview_->setPosition(playback_.position());if(outSurface_)outSurface_->setPosition(playback_.position());
         refreshControls();{QSignalBlocker b(timeline_);if(!timeline_->isSliderDown())timeline_->setValue(playback_.end()>0?int(10000*playback_.position()/playback_.end()):0);}
         if(!layoutError_.isEmpty())status_->setText(QStringLiteral("레이아웃 오류(기존 화면 유지): ")+layoutError_);
@@ -327,6 +339,7 @@ private:
                 .arg(captureMs_,0,'f',1).arg(layoutMs_,0,'f',1).arg(changeMs_,0,'f',1).arg(snapshot_?double(snapshot_->compressedBytes)/1048576:0,0,'f',1).arg(snapshot_?snapshot_->reusedBlocks:0).arg(meterText(previewWindow_,previewMeter_),meterText(output_.get(),outputMeter_)));
         }
     }
+    QCheckBox *followEditorToggle_=nullptr;
     LineKeys lineKeys_;QLabel *keyHint_=nullptr;bool syncing_=false;int pendingFollow_=-1;double followElapsed_=0;
     ScriptEdit *editor_=nullptr;Surface *preview_=nullptr,*outSurface_=nullptr;QPushButton *play_=nullptr;QSpinBox *speed_=nullptr;QSlider *timeline_=nullptr;QLabel *status_=nullptr,*metrics_=nullptr;QQuickWindow *previewWindow_=nullptr;
     quint64 outputSession_=0;std::unique_ptr<QQuickWindow> output_;SnapshotPtr snapshot_;Playback playback_;QElapsedTimer clock_;QTimer timer_;
@@ -531,7 +544,29 @@ int Lab::integration(QTextStream &log){
         const int beforeFollow=editor_->verticalScrollBar()->value();
         check(until([&]{return centered()&&editor_->verticalScrollBar()->value()!=beforeFollow;},3000),"playing editor follows centered reading line");
         check(editor_->textCursor().anchor()==selection.anchor()&&editor_->textCursor().position()==selection.position(),"playing follow preserves editing selection");
-        playback_.pause();
+        auto *follow=toggle("followEditor");
+        check(follow&&follow->isChecked(),"editor follow enabled by default");
+        const double togglePosition=playback_.position();
+        follow->click();
+        check(!follow->isChecked()&&playback_.mode()==Playback::Mode::Forward&&playback_.position()==togglePosition,"disable follow leaves playback unchanged");
+        auto *editorBar=editor_->verticalScrollBar();
+        editorBar->setValue(editorBar->minimum());
+        const int manualScroll=editorBar->value();
+        const double runningPosition=playback_.position();
+        until([]{return false;},180);
+        check(playback_.position()>runningPosition&&editorBar->value()==manualScroll,"follow off preserves manual editor scroll during playback");
+        moveLines(1);
+        check(editorBar->value()==manualScroll&&playback_.mode()==Playback::Mode::Forward,"follow off also guards explicit playing line navigation");
+        check(editor_->textCursor().anchor()==selection.anchor()&&editor_->textCursor().position()==selection.position(),"follow off preserves editing selection");
+        const double resumePosition=playback_.position();
+        follow->click();
+        check(follow->isChecked()&&playback_.position()==resumePosition&&playback_.mode()==Playback::Mode::Forward,"enable follow leaves playback unchanged");
+        check(until([&]{return centered()&&editorBar->value()!=manualScroll;},3000),"follow on immediately resumes editor centering");
+        check(editor_->textCursor().anchor()==selection.anchor()&&editor_->textCursor().position()==selection.position(),"follow reenable preserves editing selection");
+        playback_.pause();follow->click();
+        playback_.seek(snapshot_->positionFor(snapshot_->input.blocks[mid].offset));syncEditorFromPreview();
+        check(!follow->isChecked()&&centered(),"paused synchronization remains active with playing follow off");
+        follow->click();
         QString text;for(int i=0;text.size()<100000;++i)text+=QStringLiteral("%1 한글과 English 123 다양한 문장입니다. 송출 화면을 확인합니다.\n\n").arg(i);
         editor_->setPlainText(text);playback_.reset();
         check(waitLayout()&&renderReady()&&snapshot_->input.blocks.size()==editor_->document()->blockCount(),"100k document published to both surfaces");

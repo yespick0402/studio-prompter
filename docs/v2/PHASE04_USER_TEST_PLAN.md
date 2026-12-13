@@ -232,3 +232,35 @@ Report actual results; failure reproduction and copied diagnostics without perso
 10. 송출창 5회 재개방
 11. 5분 연속 송출 및 진단 정보 복사
 12. 이전 PHASE 04 미검사 항목(Mac OS Ctrl+← 충돌 제외)
+
+## PHASE 04 R3 Windows physical feedback / R4 request (2026-12-14)
+- User reports R3 v0.4.3 checklist 1–9 SUCCESS: preview ratio/center alignment, signed Ctrl+Left reverse, Right through zero forward, playing centered editor sync, paused preview/editor center sync, live partial formatting, 100k load/play, live single-character change and whole spacing change. Item 10 output close/reopen unclear; explain close only separate output window with X and click 송출 테스트창 again, repeat five times, keep editor/app open. Item 12 asks list of unreported checks. Item 11 supplied diagnostics after 5-minute playback; no claim other manual items passed. Prior known Windows 11 Pro, 1920x1080 60Hz; exact machine/display count unreported.
+- User supplied exact diagnostic:
+```text
+Engine Lab 0.4.3 · Qt 6.12.1 · windows
+레이아웃 249/249 반영됨 · 위치 29736.8/509085.0 · 긴 정지 1
+문서 복사 5.4 ms · 계산 1966.3 ms · 변경→반영 1976.9 ms · 압축 캐시 21.4 MiB · 재사용 문단 0
+프리뷰: 60.1 FPS · p95 17.9 ms · 최대 20.3 ms · 지연 0/240 (주사율 60 Hz) | 송출: 60.1 FPS · p95 18.1 ms · 최대 20.6 ms · 지연 0/240 (주사율 60 Hz)
+```
+- Real Windows callback FPS target achieved in reported rolling sample (240 intervals ~4 seconds at 60Hz), not proof of every frame throughout five minutes. p95 within proposed 20ms, late 0/240. Cumulative 긴 정지 1 means at least one timer interval >250ms triggered safety pause during app session; cannot determine if it occurred during the five-minute run. Recheck start/end stall count and visible interruption, do not treat as zero. Latest layout published; last whole update ~1.98s (still >1s investigation trigger, not instant), no claim one-character timing from this report. Mac actual device result not reported; Mac OS Ctrl+Left conflict alone deferred to PHASE 07.
+- R4 v0.4.4 new user request: switch editor scroll following on/off during playback, so operator can edit freely. Native checkable control above editor, default ON each launch (session only, final persistence/preset policy later); OFF stops automatic editor scroll during forward/reverse and explicit playback line/timeline navigation but leaves preview/output playback, speed, live document updates unchanged. ON immediately centers current read line without altering editor caret/selection or playback position; stopped preview/editor sync unchanged even when OFF. State included in copy diagnostics. No automatic mode switching. Add GUI checks for default, OFF playback continuity and manual scroll retention, explicit line movement protection, selection retention, ON recenter/continuity, paused sync with OFF. Keep all prior R3 core and 76 integration checks; CI pending. Qt 6.12.1 and main unchanged. No PHASE 04 completion yet.
+
+## R4 remaining physical checks (previously unreported + new toggle)
+1. 송출 테스트창만 X로 닫고 송출 테스트창 버튼으로 다시 열기 5회
+2. 프리뷰 Enter 표시 켜기/끄기 및 실제 송출창 미표시
+3. 선택 단어 글꼴·크기·굵기·색상·자간 적용 및 비선택 영역 유지
+4. 전체 자간 재적용 시 부분 자간 덮어쓰기 및 다른 서식 유지
+5. 선택 문단 행간과 전체/개별 빈 줄 간격(0 포함)
+6. 중앙 정렬 후 Enter 연속 2회 이상 새 문단 정렬 유지
+7. Backspace 처음 이동 및 편집 중 글자 삭제
+8. Shift+↑/↓ 1줄 및 Shift+Alt+↑/↓ 10줄 이동
+9. 줄 이동 키/이동량 변경, 중복 거부, 재실행 유지, 기본값 복원
+10. 재생 중 프리뷰 드래그/휠 차단
+11. 역재생 중 Space/Backspace 및 포커스 상실 안전 정지
+12. 읽는 위치 앞 대본 수정 시 읽기 위치 유지 및 연속 수정 최신 반영
+13. 송출창 좌우반전 및 리드선
+14. 레이아웃 계산 중 앱 종료
+15. 재생 중 따라가기 OFF 후 편집창 자유 스크롤 및 대본 수정, 송출 지속
+16. 따라가기 ON 복귀 시 현재 읽는 줄 중앙 및 편집 선택 유지
+17. 역재생 중 따라가기 ON/OFF 및 정지 중 양방향 동기화 유지
+18. 5분 연속 재생 전후 긴 정지 횟수/진단 복사(실제 끊김 여부 포함)

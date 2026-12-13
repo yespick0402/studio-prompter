@@ -1,6 +1,6 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-14 KST
-현재 단계: PHASE 04 — R3 자동검사 완료 / 실제 장비 성능·기능 검증 대기
+현재 단계: PHASE 04 — R4 편집창 따라가기 스위치 구현·CI 검증
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
@@ -19,7 +19,7 @@
 | 01 기능 기획 | 완료 | 사용자 R1 기능 범위 승인 및 R2 A안 확정; PHASE01_FEATURE_PLAN.md |
 | 02 UI·UX | 기획 완료 | R2 이후 사용자 다음 진행 지시, R2 구현 기준 채택; 개별 사용자 실검증 미보고 |
 | 03 핵심 엔진 | 완료 | 03A–D 양 OS CI, 패키지 및 통합 검사 36/36 PASS; run 48750682947 |
-| 04 핵심 엔진 실사용 검증 | R3 사용자 테스트 대기 | v0.4.3 양 OS 76/76 PASS, run 49176424716; 전체 스타일 지연 개선, 실장비 성능 미검증 |
+| 04 핵심 엔진 실사용 검증 | R4 수정 중 | Windows R3 1–9 성공, 60.1 FPS 양 화면; v0.4.4 스위치 CI 대기, 미검사/긴 정지/전체 지연/Mac 확인 |
 | 05 편집 | 미착수 | |
 | 06 송출 | 미착수 | |
 | 07 부가 기능 | 미착수 | |
@@ -28,9 +28,9 @@
 | 10 정식 배포 | 미착수 | |
 
 ## 다음 작업 (순서)
-1. 확정 v0.4.3 패키지(run 49176424716)로 Windows·Mac 실제 GPU, R1/R2 미검사 동작, 10만 자 부분/전체 변경 및 5분 진단 검사. Mac OS 단축키 충돌 검사만 PHASE 07 이관.
-2. 실측 결과 및 지연 원인 분석, 필요 최적화와 재검증. 전체 서식 여전히 수 초, Mac 부분 반영 지연 관찰. 60FPS 미검증.
-3. PHASE 04 통과 조건 충족 또는 명시적 예외 승인 후 PHASE 05 진입. 기존 main 유지.
+1. R4 v0.4.4 양 OS CI/추출 앱 통합 및 패키지 무결성 확인. 실패 수정 후 검증된 파일만 제공.
+2. PHASE04_USER_TEST_PLAN.md R4 미검사 체크리스트와 스위치 실사용 테스트, Windows 긴 정지 전후 확인, Mac 실장비 성능. Mac OS Ctrl+← 충돌만 PHASE 07 이관.
+3. 전체 변경 지연 및 필요 최적화, PHASE 04 통과 또는 명시 예외 승인 후 PHASE 05. 기존 main 유지.
 
 ## 결정·변경 기록
 - 2026-12-11: 기존 프로그램은 기능 만족도가 높지만 설정 복잡성, 송출 끊김 및 부분 서식 오류가 있어 신규 엔진/화면 재개발 방향을 합의했다. 최종 목표와 단계별 검증 계획을 GitHub에 저장하도록 요청받았다.
@@ -193,3 +193,15 @@
 - Same-input CTest CODEC_METRICS 100034 UTF-16 units: Windows reference_ms 2164.15 vs compact_worker_ms 849.901, reference_bytes 20015308 vs compact_bytes 3319540 (83.4% reduction), indexed_rows 6446/raw_rows 0; Mac 2240.93 vs 1504.29, 35292350 vs 23602939 bytes (33.1% reduction), indexed_rows 4304/raw_rows 0. Reference timer includes capture, compact worker excludes capture; fixed order, single hosted run per OS. Not a controlled multi-run speedup or process memory measurement. No reduction in color precision. All row geometry and sampled pixels matched, exact synthetic codec fixtures passed.
 - Extracted GUI integration 100k publish: Windows initial 2747.37 ms, one-character incremental 20.7189 ms, whole style 2731.08 ms (prior R2 5300.75 ms, observed 48.5% shorter), initial compressed 31510021 bytes, 6456 indexed/0 raw rows; Mac initial 2879.09 ms, incremental 118.411 ms, whole style 3252.92 ms (prior 5683.83 ms, observed 42.8% shorter), initial compressed 41559041 bytes, 6456 indexed/0 raw rows. 4304 reused blocks. R3 incremental publication slower than R2 in both runs, especially Mac (53.2805 -> 118.411 ms), investigate on physical device; no broad improvement claim. Whole style remains multi-second, not instant; user latency/FPS target not met/verified. Hosted short software callback samples Windows preview/output 74.4941/94.5209 fps; Mac 13.3714/24.3239 fps. Not physical monitor FPS. Cross-run comparisons subject to runner variation. Further optimization required if physical test confirms delay; profile layout shaping/drawing/compression/decoding and UI capture/publication separately.
 - User decision: defer only Mac Ctrl+Left desktop switching conflict to PHASE 07 shortcut customization. No broader physical validation exemption. User has not reported R2 actual tests. R3 supersedes v0.4.2 for sample testing. Ask actual Windows and Mac results for remaining R1/R2 behavior, forward/reverse, centered editor, 100k edit and whole formatting during playback, 5-minute diagnostics. Phase 04 remains open; do not claim 60FPS or instantaneous changes and do not advance to Phase 05 without gate or explicit exception. Main unchanged 65b6b95e92f4c5094dcdb32f22959ffa83f81365.
+
+## PHASE 04 R3 Windows physical feedback / R4 request (2026-12-14)
+- User reports R3 v0.4.3 checklist 1–9 SUCCESS: preview ratio/center alignment, signed Ctrl+Left reverse, Right through zero forward, playing centered editor sync, paused preview/editor center sync, live partial formatting, 100k load/play, live single-character change and whole spacing change. Item 10 output close/reopen unclear; explain close only separate output window with X and click 송출 테스트창 again, repeat five times, keep editor/app open. Item 12 asks list of unreported checks. Item 11 supplied diagnostics after 5-minute playback; no claim other manual items passed. Prior known Windows 11 Pro, 1920x1080 60Hz; exact machine/display count unreported.
+- User supplied exact diagnostic:
+```text
+Engine Lab 0.4.3 · Qt 6.12.1 · windows
+레이아웃 249/249 반영됨 · 위치 29736.8/509085.0 · 긴 정지 1
+문서 복사 5.4 ms · 계산 1966.3 ms · 변경→반영 1976.9 ms · 압축 캐시 21.4 MiB · 재사용 문단 0
+프리뷰: 60.1 FPS · p95 17.9 ms · 최대 20.3 ms · 지연 0/240 (주사율 60 Hz) | 송출: 60.1 FPS · p95 18.1 ms · 최대 20.6 ms · 지연 0/240 (주사율 60 Hz)
+```
+- Real Windows callback FPS target achieved in reported rolling sample (240 intervals ~4 seconds at 60Hz), not proof of every frame throughout five minutes. p95 within proposed 20ms, late 0/240. Cumulative 긴 정지 1 means at least one timer interval >250ms triggered safety pause during app session; cannot determine if it occurred during the five-minute run. Recheck start/end stall count and visible interruption, do not treat as zero. Latest layout published; last whole update ~1.98s (still >1s investigation trigger, not instant), no claim one-character timing from this report. Mac actual device result not reported; Mac OS Ctrl+Left conflict alone deferred to PHASE 07.
+- R4 v0.4.4 new user request: switch editor scroll following on/off during playback, so operator can edit freely. Native checkable control above editor, default ON each launch (session only, final persistence/preset policy later); OFF stops automatic editor scroll during forward/reverse and explicit playback line/timeline navigation but leaves preview/output playback, speed, live document updates unchanged. ON immediately centers current read line without altering editor caret/selection or playback position; stopped preview/editor sync unchanged even when OFF. State included in copy diagnostics. No automatic mode switching. Add GUI checks for default, OFF playback continuity and manual scroll retention, explicit line movement protection, selection retention, ON recenter/continuity, paused sync with OFF. Keep all prior R3 core and 76 integration checks; CI pending. Qt 6.12.1 and main unchanged. No PHASE 04 completion yet.
