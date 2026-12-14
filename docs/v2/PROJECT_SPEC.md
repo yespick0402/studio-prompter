@@ -221,3 +221,6 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 
 ## R10C2 accepted / R10C3 candidate (2026-12-14)
 - R10C2 both OS 137/137, actual software-rendered priority pixels before full completion. R10C3 adopts latest complete geometry at first ready viewport, one remap per revision; subsequent image batches preserve logical position, timeline/editor use same geometry. Unready target holds last coherent pair (logical playback continues, hold/jump remains possible), latest error retains valid state. Additional staged seek/reverse/reopen/rapid edit checks and full hold timing. CI pending, actual GPU/physical speed and final performance still open; STATUS evidence.
+
+## R10C3 accepted / R10C4 candidate (2026-12-14)
+- C3 both OS 149/149, staged latest geometry/reopen/reverse/rapid revision verified. C4 first actual renderer range before broader prefetch; share exact worker-decoded immutable viewport images, max 16MiB per view, compressed fallback and per-window texture ownership retained. No new GPU path, no claim of physical latency. Core exact and GUI prepared-upload tests, CI pending. STATUS details.

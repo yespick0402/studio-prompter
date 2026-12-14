@@ -282,6 +282,20 @@ int main(int argc,char **argv){
         auto immutableViewport=assembly.view();
         check(!immutableViewport->rasterComplete&&immutableViewport->viewportReady(current)&&!immutableViewport->viewportReady(0),"partial view covers only ready viewport");
         const double visibleMs=planTimer.nsecsElapsed()/1e6;
+        auto prepared=prepareViewportTextures(immutableViewport,current);
+        bool preparedExact=!prepared->preparedRows.isEmpty()&&prepared->preparedBytes<=16ll*1024*1024&&prepared->compressedBytes==immutableViewport->compressedBytes&&immutableViewport->preparedRows.isEmpty();
+        qsizetype decodedBytes=0;
+        for(const auto &p:prepared->preparedRows){
+            QPoint origin;const auto reference=immutableViewport->rows[p.row].textureImage(immutableViewport->width,origin);
+            preparedExact=preparedExact&&p.origin==origin&&p.image==reference&&prepared->preparedTexture(p.row)==&p;
+            decodedBytes+=p.image.sizeInBytes();
+        }
+        check(preparedExact&&decodedBytes==prepared->preparedBytes,"worker decoded viewport exact cropped images and bounded immutable cache");
+        auto limited=prepareViewportTextures(immutableViewport,current,nullptr,0);
+        check(limited->preparedRows.isEmpty()&&limited->preparedBytes==0&&limited->viewportReady(current),"zero decoded budget retains compressed fallback");
+        std::atomic_bool stopDecode{true};bool decodeCancelled=false;
+        try{prepareViewportTextures(immutableViewport,current,&stopDecode);}catch(const LayoutCancelled&){decodeCancelled=true;}
+        check(decodeCancelled,"viewport decode honors cancellation");
         bool duplicateRejected=false;
         try{assembly.add(firstBatch);}catch(const std::runtime_error&){duplicateRejected=true;}
         check(duplicateRejected&&assembly.readyBlocks()==priority.second-priority.first,"duplicate batch rejected without changing readiness");

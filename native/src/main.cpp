@@ -158,7 +158,7 @@ static QStringList mixedFieldNames(const MixedFields &mixed){
 class Lab final : public QWidget {
 public:
     Lab(){
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — ENGINE LAB (PHASE 04 R10C3 · v0.4.15)"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — ENGINE LAB (PHASE 04 R10C4 · v0.4.16)"));resize(1280,760);
         auto *main=new QVBoxLayout(this);auto *top=new QHBoxLayout;
         main->addWidget(new QLabel(QStringLiteral("핵심 엔진 검증용 · 실제 방송 사용 금지 · 저장 기능 미구현")));
         main->addLayout(top);
@@ -568,6 +568,9 @@ private:
             .arg(timing_.lastLongGap,0,'f',1).arg(timing_.lastLongPlaying?QStringLiteral("재생"):QStringLiteral("정지"),stageText(timing_.lastLongPrevious));
         message+=QStringLiteral("\n우선 화면 요청 %1 ms · 두 화면 장면 반영 %2 ms · 영역 대기 %3회 / 최대 %4 ms")
             .arg(firstViewportMs_,0,'f',1).arg(firstSceneMs_,0,'f',1).arg(viewportHolds_).arg(viewportHoldMs_,0,'f',1);
+        message+=QStringLiteral("\n공유 디코딩 캐시 %1 MiB · 준비 %2 ms · 준비 이미지 업로드 프리뷰/송출 %3/%4 · 직접 해제 %5/%6")
+            .arg(displaySnapshot_?double(displaySnapshot_->preparedBytes)/1048576:0,0,'f',2).arg(displaySnapshot_?displaySnapshot_->preparationMs:0,0,'f',2)
+            .arg(preview_->preparedUploads()).arg(outSurface_?outSurface_->preparedUploads():0).arg(preview_->fallbackUploads()).arg(outSurface_?outSurface_->fallbackUploads():0);
         if(metrics_->text()!=message)metrics_->setText(message);
     }
     void tick(){
@@ -886,12 +889,15 @@ int Lab::integration(QTextStream &log){
         check(waitLayout()&&renderReady()&&snapshot_->reusedBlocks>=editor_->document()->blockCount()-2,"100k incremental reuse live");
         check(std::abs(playback_.position()-snapshot_->positionFor(anchor+1))<.01,"logical reading position after insertion");
         log<<"METRIC incremental_worker_ms="<<layoutMs_<<" publish_ms="<<changeMs_<<" reused="<<snapshot_->reusedBlocks<<"\n";log.flush();
+        const auto previewPreparedBefore=preview_->preparedUploads(),outputPreparedBefore=outSurface_->preparedUploads();
         select(0,0);spin("spacing")->setValue(3);
         auto earlyVisible=[&]{return displaySnapshot_&&displaySnapshot_->generation==revision_&&!displaySnapshot_->rasterComplete&&displaySnapshot_->viewportReady(displayPosition_);};
         check(until(earlyVisible,15000),"100k tracking viewport published before full raster completion");
         check(snapshot_==displaySnapshot_&&snapshot_->generation==revision_&&!snapshot_->rasterComplete&&playback_.end()==snapshot_->end&&edits_.isEmpty(),"early geometry is authoritative for timeline and edit journal");
         auto earlyPixels=[&]{return displaySnapshot_&&displaySnapshot_->generation==revision_&&preview_->renderedGeneration()==revision_&&outSurface_&&outSurface_->renderedGeneration()==revision_&&probe(previewWindow_,preview_,displayPosition_).ok()&&probe(output_.get(),outSurface_,displayPosition_).ok();};
         check(until(earlyPixels,15000),"100k tracking current viewport actual pixels on both surfaces");
+        check(preview_->preparedUploads()>previewPreparedBefore&&outSurface_->preparedUploads()>outputPreparedBefore,"both scene graphs upload worker-prepared decoded images");
+        log<<"METRIC priority_geometry_ms="<<displaySnapshot_->priorityGeometryMs<<" urgent_raster_ms="<<displaySnapshot_->priorityRasterMs<<" decode_ms="<<displaySnapshot_->preparationMs<<" decoded_bytes="<<displaySnapshot_->preparedBytes<<" preview_prepared="<<preview_->preparedUploads()-previewPreparedBefore<<" output_prepared="<<outSurface_->preparedUploads()-outputPreparedBefore<<" capture_ms="<<captureMs_<<"\n";log.flush();
         log<<"METRIC tracking_first_request_ms="<<firstViewportMs_<<" first_pixels_ms="<<changeClock_.nsecsElapsed()/1e6<<" complete_at_probe="<<displaySnapshot_->rasterComplete<<"\n";log.flush();
         check(waitLayout()&&renderReady()&&fmtAt(0).fontLetterSpacing()==3&&fmtAt(editor_->document()->characterCount()-4).fontLetterSpacing()==3,"100k whole style change published");
         log<<"METRIC whole_style_worker_ms="<<layoutMs_<<" publish_ms="<<changeMs_<<" indexed_rows="<<snapshot_->compactRows<<" raw_rows="<<snapshot_->rawRows<<" cropped_rows="<<snapshot_->croppedRows<<" parallel_batches="<<snapshot_->parallelBatches<<"\n";

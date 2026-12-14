@@ -20,6 +20,8 @@ public:
     int renderedRows() const {return renderedRows_.load(std::memory_order_acquire);}
     int renderedMarks() const {return renderedMarks_.load(std::memory_order_acquire);}
     int reusedTextures() const {return reusedTextures_.load(std::memory_order_acquire);}
+    quint64 preparedUploads() const {return preparedUploads_.load(std::memory_order_acquire);}
+    quint64 fallbackUploads() const {return fallbackUploads_.load(std::memory_order_acquire);}
 protected:
     QSGNode *updatePaintNode(QSGNode *old,UpdatePaintNodeData *) override;
     void mousePressEvent(QMouseEvent *e) override;
@@ -29,7 +31,7 @@ protected:
     void wheelEvent(QWheelEvent *e) override;
     void geometryChange(const QRectF &now,const QRectF &before) override;
 private:
-    std::atomic<quint64> renderedGeneration_{0},renderSerial_{0};
+    std::atomic<quint64> renderedGeneration_{0},renderSerial_{0},preparedUploads_{0},fallbackUploads_{0};
     std::atomic<int> renderedRows_{0},renderedMarks_{0},reusedTextures_{0};
     std::function<void(double)> navigate_;std::function<bool()> allowed_;bool dragging_=false;double lastY_=0;
     SnapshotPtr snapshot_;

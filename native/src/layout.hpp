@@ -38,6 +38,9 @@ struct Row {
     QImage textureImage(int width,QPoint &origin) const;
 };
 struct BlockSpan { int first=0,count=0;double y=0,height=0; };
+// Immutable decoded CPU images may be shared by both windows. GPU textures
+// remain owned by their respective scene graphs.
+struct PreparedRow {int row=0;QPoint origin;QImage image;};
 struct Snapshot {
     int width=960,height=540,margin=60;
     double end=0,maxRasterHeight=0;
@@ -49,6 +52,10 @@ struct Snapshot {
     QVector<BlockSpan> spans;
     QVector<Row> rows;
     QImage enterImage;
+    QVector<PreparedRow> preparedRows;
+    qsizetype preparedBytes=0;
+    double preparationMs=0,priorityGeometryMs=0,priorityRasterMs=0;
+    const PreparedRow *preparedTexture(int row) const;
     int anchorAt(double y) const;
     double positionFor(int offset) const;
     double rowHeightFor(int offset) const;
@@ -57,6 +64,7 @@ struct Snapshot {
     bool viewportReady(double position,double margin=150) const;
 };
 using SnapshotPtr=std::shared_ptr<const Snapshot>;
+SnapshotPtr prepareViewportTextures(SnapshotPtr snapshot,double position,const std::atomic_bool *cancel=nullptr,qsizetype byteLimit=16ll*1024*1024);
 struct LayoutCancelled:std::runtime_error { LayoutCancelled():std::runtime_error("layout cancelled"){} };
 SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width=960,int height=540,int margin=60,SnapshotPtr previous={},const std::atomic_bool *cancel=nullptr,bool compactRaster=true,bool parallelRaster=true,bool croppedRaster=true,bool rasterizeRows=true);
 SnapshotPtr buildLayout(const QTextDocument &doc,quint64 generation,int width=960,int height=540,int margin=60);

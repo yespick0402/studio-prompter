@@ -102,7 +102,15 @@ QSGNode *Surface::updatePaintNode(QSGNode *old,UpdatePaintNodeData*){
     discardOutside(root->images,root->track,lo,hi);
     discardOutside(root->marks,root->track,enter_?lo:0,enter_?hi:0);
     for(int i=lo;i<hi;++i){const auto &r=s.rows[i];
-        if(!r.raster.isEmpty()&&!root->images.count(i)){QPoint origin;auto image=r.textureImage(s.width,origin);if(!image.isNull()){auto *n=makeTexture(window(),root->track,image,QRectF(origin.x(),r.y+origin.y(),image.width(),image.height()));if(n)root->images.emplace(i,n);}}
+        if(!r.raster.isEmpty()&&!root->images.count(i)){
+            QPoint origin;QImage image;const auto *prepared=s.preparedTexture(i);
+            if(prepared){origin=prepared->origin;image=prepared->image;}
+            else image=r.textureImage(s.width,origin);
+            if(!image.isNull()){
+                auto *n=makeTexture(window(),root->track,image,QRectF(origin.x(),r.y+origin.y(),image.width(),image.height()));
+                if(n){root->images.emplace(i,n);(prepared?preparedUploads_:fallbackUploads_).fetch_add(1,std::memory_order_release);}
+            }
+        }
         if(enter_&&r.enter&&!root->marks.count(i)){auto *n=makeTexture(window(),root->track,s.enterImage,QRectF(r.enterX,r.y,24,24));if(n)root->marks.emplace(i,n);}
     }
     reusedTextures_.store(root->reused,std::memory_order_release);

@@ -37,6 +37,8 @@ void AsyncLayout::start(LayoutInput input,quint64 generation,SnapshotPtr previou
                 result.snapshot=buildLayout(std::move(input),generation,960,540,60,std::move(previous),token.get());
             }else{
                 auto plan=buildLayoutGeometry(std::move(input),generation,960,540,60,token.get());
+                const double geometryMs=std::chrono::duration<double,std::milli>(Clock::now()-start).count();
+                double urgentRasterMs=0;
                 RasterAssembly assembly(plan);
                 const int n=int(plan->spans.size());
                 SnapshotPtr lastView;
@@ -55,16 +57,28 @@ void AsyncLayout::start(LayoutInput input,quint64 generation,SnapshotPtr previou
                 auto build=[&](std::pair<int,int> range){return rasterizeBlocks(plan,range.first,range.second-range.first,token.get());};
                 while(!assembly.complete()){
                     checkCancel();
-                    const double pos=position();const auto priority=priorityBlockRange(*plan,pos);
-                    const auto urgent=missing(priority.first,priority.second);
-                    if(urgent.first<urgent.second){assembly.add(build(urgent));continue;}
-                    // Only publish when the full requested region is ready.
-                    // The mailbox retains at most one view. No GUI rasterization.
-                    if(!lastView||!lastView->viewportReady(pos,540)){
-                        lastView=assembly.view();
-                        if(!lastView->viewportReady(pos,540))throw std::runtime_error("priority raster incomplete");
-                        checkCancel();std::lock_guard<std::mutex> lock(state->mutex);state->viewport=lastView;
+                    const double pos=position();
+                    // First fill only the actual scene graph range. The wider
+                    // prefetch band is filled next, not on the first-frame path.
+                    const auto visible=priorityBlockRange(*plan,pos,150);
+                    const auto urgent=missing(visible.first,visible.second);
+                    if(urgent.first<urgent.second){
+                        const auto begin=Clock::now();assembly.add(build(urgent));
+                        urgentRasterMs+=std::chrono::duration<double,std::milli>(Clock::now()-begin).count();continue;
                     }
+                    auto publish=[&]{
+                        auto view=std::make_shared<Snapshot>(*prepareViewportTextures(assembly.view(),pos,token.get()));
+                        view->priorityGeometryMs=geometryMs;view->priorityRasterMs=urgentRasterMs;
+                        lastView=view;
+                        if(!lastView->viewportReady(pos))throw std::runtime_error("priority raster incomplete");
+                        checkCancel();std::lock_guard<std::mutex> lock(state->mutex);state->viewport=lastView;
+                    };
+                    if(!lastView||!lastView->viewportReady(pos))publish();
+                    if(assembly.complete())break;
+                    const auto priority=priorityBlockRange(*plan,pos);
+                    const auto ahead=missing(priority.first,priority.second);
+                    if(ahead.first<ahead.second){assembly.add(build(ahead));continue;}
+                    if(!lastView->viewportReady(pos,540))publish();
                     if(assembly.complete())break;
                     // Prefer nearest unready blocks on either side; the two
                     // lanes are bounded and join before any next priority check.
@@ -93,7 +107,7 @@ void AsyncLayout::start(LayoutInput input,quint64 generation,SnapshotPtr previou
                         else assembly.add(build(second));
                     }else assembly.add(build(first));
                 }
-                checkCancel();result.snapshot=assembly.finish();
+                checkCancel();result.snapshot=prepareViewportTextures(assembly.finish(),position(),token.get());
             }
         }
         catch(const LayoutCancelled &){result.cancelled=true;}

@@ -452,3 +452,6 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 
 ## R10C2 accepted / R10C3 verification
 - Run 49243158172 both OS 137/137; actual priority pixel probes before full completion, distant seek and package integrity PASS. Evidence/checksums in STATUS. C3 require earlier logical geometry/timeline and journal, staged reopen, seek/reverse, rapid color/spacing supersession and final latest pixels/style, retain all prior regressions. Report first request/pixel/full and complete hold timing; actual display/GPU remains unverified. No intermediate physical request, Mac PHASE 09.
+
+## R10C3 accepted / R10C4 verification
+- Run 49245148641 both OS 149/149, staged reverse/reopen/rapid changes PASS. Checksums and metrics in STATUS. C4 require exact decoded QImage and origin, immutable/bounded/zero-budget fallback and cancel, both scene graphs actually upload prepared images plus prior regression checks. Record priority geometry/raster/decode, first request/pixels, full calculation and holds. Physical GPU not verified; no intermediate user test.

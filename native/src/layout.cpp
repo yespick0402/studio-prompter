@@ -1,3 +1,4 @@
+#include <chrono>
 #include "layout.hpp"
 #include "document.hpp"
 #include <QTextBlock>
@@ -167,6 +168,34 @@ bool Snapshot::viewportReady(double position,double margin) const{
     const auto range=visibleRange(position-height/2.0-margin,position+height/2.0+margin);
     for(int i=range.first;i<range.second;++i)if(!rows[i].blank&&rows[i].raster.isEmpty())return false;
     return true;
+}
+const PreparedRow *Snapshot::preparedTexture(int row) const{
+    auto it=std::lower_bound(preparedRows.cbegin(),preparedRows.cend(),row,[](const PreparedRow &r,int i){return r.row<i;});
+    return it!=preparedRows.cend()&&it->row==row?&*it:nullptr;
+}
+SnapshotPtr prepareViewportTextures(SnapshotPtr snapshot,double position,const std::atomic_bool *cancel,qsizetype byteLimit){
+    if(!snapshot||!std::isfinite(position)||byteLimit<0)throw std::runtime_error("invalid viewport texture preparation");
+    using Clock=std::chrono::steady_clock;
+    const auto start=Clock::now();
+    auto next=std::make_shared<Snapshot>(*snapshot);
+    next->preparedRows.clear();next->preparedBytes=0;
+    const auto range=next->visibleRange(position-next->height/2.0-150,position+next->height/2.0+150);
+    const qsizetype limit=std::min<qsizetype>(byteLimit,16ll*1024*1024);
+    for(int i=range.first;i<range.second;++i){
+        if(cancel&&cancel->load(std::memory_order_relaxed))throw LayoutCancelled();
+        const auto &r=next->rows[i];if(r.raster.isEmpty())continue;
+        // Bound temporary decode allocation as well as retained image bytes.
+        // Conservative full-row bound; oversized rows retain normal fallback.
+        if(qint64(next->width)*r.rasterHeight*4>limit-next->preparedBytes)continue;
+        QPoint origin;auto image=r.textureImage(next->width,origin);
+        if(image.isNull())throw std::runtime_error("viewport raster decode failed");
+        const qsizetype bytes=image.sizeInBytes();
+        if(bytes>limit-next->preparedBytes)continue;
+        next->preparedBytes+=bytes;next->preparedRows.append(PreparedRow{i,origin,std::move(image)});
+    }
+    if(cancel&&cancel->load(std::memory_order_relaxed))throw LayoutCancelled();
+    next->preparationMs=std::chrono::duration<double,std::milli>(Clock::now()-start).count();
+    return next;
 }
 int mapOffset(int offset,const QVector<TextEdit> &edits){
     qint64 pos=std::max(0,offset);

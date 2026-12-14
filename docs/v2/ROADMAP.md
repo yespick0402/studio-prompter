@@ -74,3 +74,6 @@
 
 ## R10C2 accepted / R10C3 candidate
 - C2 137/137 both OS, priority actual software-rendered pixel probes recorded, latency targets not yet achieved. C3 latest logical geometry and timeline at first viewport, staged seek/reverse/reopen/rapid changes and hold duration; CI gate before further GPU/latency work and R10D. Mac physical PHASE 09; Windows final consolidated.
+
+## R10C3 accepted / R10C4 candidate
+- C3 149/149 both OS. C4 actual viewport first and shared worker-decoded image cache with per-view cap, phase timings and upload counters; verify both OS then review R10D adaptive lanes and further measured GPU/latency work. Windows consolidated, Mac physical PHASE 09. Targets still open.
