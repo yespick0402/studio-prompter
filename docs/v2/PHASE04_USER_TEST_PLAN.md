@@ -328,3 +328,6 @@ Engine Lab 0.4.5 · Qt 6.12.1 · windows
 8. 재생 중 재생바 트랙 클릭 후 재생 지속
 9. 재생 중 문자 서식/음영/배경색 변경
 10. 5분 송출 진단 및 체감 끊김
+
+## R6 CI checkpoint (2026-12-14)
+- Source 2c4936c6f331187d723b1af9ffdeedd6bb1117ac; run https://github.com/yespick0402/studio-prompter/actions/runs/49196731222. Observed source-notices in_progress/pending. Main verified unchanged. R5 last accepted sample package. R6 not yet accepted: check both OS compilation/core/integration, exact cursor format and signal blocker behavior, actual highlight pixels (QTextLine::draw implementation must be verified by CI), background pixels and track click tests. Existing automated select helper refreshes toolbar synchronously for deterministic test setup; separately test queued user updates if necessary. Mixed selection shows first value and warning, not per-property mixed sentinel; user actual dialogs and focus behavior remain physical tests. No claim new version passed. User already passed R5 1–12; preserve results; only changed functionality and performance/actual Mac checks remain. R5 rolling 57.4 FPS and stall 1 require further profiling; no approved exception.
