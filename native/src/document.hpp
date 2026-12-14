@@ -17,6 +17,12 @@ void applyAlignment(QTextDocument &doc,QTextCursor cursor,Qt::Alignment value);
 bool setBlankFactor(QTextDocument &doc,double value);
 double blankFactor(const QTextDocument &doc);
 double rowFactor(const QTextBlock &block);
+// Global choices are distinct from caret/selection and survive undo/redo.
+QTextCharFormat globalBrushFormat(const QTextDocument &doc);
+double globalRowFactor(const QTextDocument &doc);
+Qt::Alignment globalAlignment(const QTextDocument &doc);
+// For detached staging only (no history command).
+void initializeGlobalChoices(QTextDocument &doc,const QTextCharFormat &brushes,double row,Qt::Alignment align);
 // Clipboard insertion is atomic, bounded, and never inserts rich objects.
 // PlainFallback means rich content was unsupported and its plain text used.
 enum class PasteResult { Rejected, Plain, Rich, PlainFallback };

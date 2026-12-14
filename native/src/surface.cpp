@@ -80,7 +80,16 @@ void Surface::setBackground(const QColor &color){if(background_!=color){backgrou
 void Surface::geometryChange(const QRectF &now,const QRectF &before){QQuickItem::geometryChange(now,before);update();}
 QSGNode *Surface::updatePaintNode(QSGNode *old,UpdatePaintNodeData*){
     auto *root=static_cast<Root*>(old);if(!root)root=new Root;
-    if(!snapshot_||!window())return root;
+    if(!snapshot_){
+        // Explicit document replacement is different from a temporarily
+        // incomplete viewport: discard the old document's scene graph.
+        delete root;
+        renderedRows_.store(0,std::memory_order_release);
+        renderedMarks_.store(0,std::memory_order_release);
+        renderedGeneration_.store(0,std::memory_order_release);
+        return nullptr;
+    }
+    if(!window())return root;
     const auto &s=*snapshot_;
     // Defense in depth: do not replace a coherent scene graph with an
     // incomplete viewport even if the controller submits a bad position.

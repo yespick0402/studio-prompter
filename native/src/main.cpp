@@ -1,4 +1,5 @@
 #include "document.hpp"
+#include "script_document.hpp"
 #include "layout.hpp"
 #include "playback.hpp"
 #include "surface.hpp"
@@ -254,7 +255,7 @@ private:
 class Lab final : public QWidget {
 public:
     Lab(){
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.11"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.12"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *header=new QHBoxLayout;header->setSpacing(7);main->addLayout(header);
@@ -316,8 +317,8 @@ public:
         editor_->setObjectName("scriptEditor");
         // Startup sample is a baseline, not a user editing operation.
         editor_->document()->clearUndoRedoStacks();editor_->document()->setModified(false);
-        connect(editor_->document(),&QTextDocument::undoAvailable,undoButton,&QPushButton::setEnabled);
-        connect(editor_->document(),&QTextDocument::redoAvailable,redoButton,&QPushButton::setEnabled);
+        connect(editor_,&QTextEdit::undoAvailable,undoButton,&QPushButton::setEnabled);
+        connect(editor_,&QTextEdit::redoAvailable,redoButton,&QPushButton::setEnabled);
         connect(undoButton,&QPushButton::clicked,this,[this]{editor_->undo();queueToolbarRefresh();});
         connect(redoButton,&QPushButton::clicked,this,[this]{editor_->redo();queueToolbarRefresh();});
         findPanel_=new QWidget;findPanel_->setObjectName("findPanel");
@@ -353,7 +354,6 @@ public:
         connect(findQuery_,&QLineEdit::textChanged,this,queueFind);
         connect(findCase_,&QCheckBox::toggled,this,queueFind);
         connect(findIgnoreBreaks_,&QCheckBox::toggled,this,queueFind);
-        connect(editor_->document(),&QTextDocument::contentsChanged,this,queueFind);
         connect(editor_,&QTextEdit::selectionChanged,this,queueFind);
         connect(findButton,&QPushButton::clicked,this,[this]{openFind();});
         connect(closeFind,&QPushButton::clicked,this,[this]{findPanel_->hide();findRefresh_.stop();editorView_->focusEditor();});
@@ -440,14 +440,7 @@ public:
         });
         editor_->userScroll=[this]{followEditorScroll();};
         connect(editor_->verticalScrollBar(),&QScrollBar::sliderMoved,this,[this](int){followEditorScroll();});
-        connect(editor_->document(),&QTextDocument::contentsChange,this,[this](int at,int removed,int added){if(snapshot_&&removed!=added)edits_.append(TextEdit{at,removed,added});});
-        connect(editor_->document(),&QTextDocument::contentsChanged,this,[this]{
-            // A standalone native custom background command changes only
-            // canvas options. All real text/format edits keep the usual path.
-            if(backgroundHistorySignal_)backgroundHistorySignal_=false;
-            else invalidateLayout();
-            queueToolbarRefresh();
-        });
+        bindDocumentSignals();
         connect(play_,&QPushButton::clicked,this,[this]{pendingFollow_=-1;playback_.toggle();refreshControls();setFocus();});
         connect(zero,&QPushButton::clicked,this,[this]{goStart();setFocus();});
         connect(speed_,qOverload<int>(&QSpinBox::valueChanged),this,[this](int v){playback_.setSpeed(v);refreshControls();});
@@ -502,6 +495,46 @@ protected:
         return false;
     }
 private:
+    void bindDocumentSignals(){
+        auto *doc=editor_->document();
+        connect(doc,&QTextDocument::contentsChange,this,[this](int at,int removed,int added){if(snapshot_&&removed!=added)edits_.append(TextEdit{at,removed,added});});
+        connect(doc,&QTextDocument::contentsChanged,this,[this]{
+            if(backgroundHistorySignal_)backgroundHistorySignal_=false;
+            else invalidateLayout();
+            queueToolbarRefresh();
+            if(findPanel_->isVisible())findRefresh_.start();
+        });
+    }
+    txt::CaptureResult captureCurrentScript()const{
+        return txt::captureDocument(*editor_->document(),txt::liveBaseline(*editor_->document(),background_),background_);
+    }
+    // Internal memory-only path. Caller must handle file lifecycle/dirty
+    // confirmation in phase 05-04 before invoking this on real user files.
+    bool installScript(const txt::Script &script,QString &diagnostic){
+        auto staged=txt::stageDocument(script,txt::liveBaseline(*editor_->document(),background_));
+        if(!staged.ok()){diagnostic=staged.diagnostic;return false;}
+        // No visible mutation before validation succeeds. Discard unrelated
+        // layout generations and clear both old scene graphs on replacement.
+        QScopedValueRollback<bool> guard(syncing_,true);
+        auto *old=editor_->document();
+        QObject::disconnect(old,nullptr,this,nullptr);
+        playback_.reset();playback_.setEnd(0);followElapsed_=0;pendingFollow_=-1;
+        invalidateLayout();snapshot_.reset();displaySnapshot_.reset();priorityView_.reset();
+        edits_.clear();displayPosition_=0;layoutError_.clear();backgroundHistorySignal_=false;
+        preview_->setSnapshot({});preview_->setPosition(0);
+        if(outSurface_){outSurface_->setSnapshot({});outSurface_->setPosition(0);}
+        auto *doc=staged.document.release();doc->setParent(editor_);
+        editor_->setDocument(doc);
+        bindDocumentSignals();
+        QTextCursor start(doc);editor_->setTextCursor(start);
+        editor_->verticalScrollBar()->setValue(editor_->verticalScrollBar()->minimum());
+        doc->clearUndoRedoStacks();doc->setModified(false);
+        findChild<QPushButton*>("undoEdit")->setEnabled(false);
+        findChild<QPushButton*>("redoEdit")->setEnabled(false);
+        applyPromptBackground(staged.background);
+        findRefresh_.stop();refreshFindResult();refreshToolbar();refreshControls();
+        diagnostic.clear();startLayout();return true;
+    }
     Qt::CaseSensitivity findSensitivity()const{return findCase_->isChecked()?Qt::CaseSensitive:Qt::CaseInsensitive;}
     QString findNeedle()const{return decodeSearchField(findQuery_->text());}
     QVector<LiteralMatch> currentMatches()const{return findLiteralMatches(*editor_->document(),findNeedle(),findSensitivity(),findIgnoreBreaks_->isChecked());}
@@ -1541,6 +1574,50 @@ int Lab::integration(QTextStream &log){
         QCoreApplication::sendEvent(editorView_,&backspacePress);
         check(editor_->toPlainText()==QStringLiteral("앞한글뒤")&&playback_.mode()==imeMode&&waitLayout(),"zoomed editor Backspace edits text not prompter reset");
         zoomControl->setCurrentIndex(zoomControl->findData(100));editorView_->clearFocus();setFocus();
+
+        // Real editor import/export controller, before any file lifecycle UI.
+        // Preserve the existing 225 checks and finish with a fresh live worker.
+        editor_->setPlainText(QStringLiteral("전체 기본\n부분 서식\n\n끝"));
+        select(0,0);applyRowFactor(*editor_->document(),editor_->textCursor(),2.1);
+        applyAlignment(*editor_->document(),editor_->textCursor(),Qt::AlignRight);
+        QTextCharFormat globalInk;globalInk.setForeground(QColor("#20D040"));applyCharacter(*editor_->document(),editor_->textCursor(),globalInk);
+        check(globalRowFactor(*editor_->document())==2.1&&globalAlignment(*editor_->document())==Qt::AlignRight&&globalBrushFormat(*editor_->document()).foreground().color()==QColor("#20D040"),"whole style establishes independent global baseline");
+        editor_->undo();check(globalBrushFormat(*editor_->document()).foreground().color()!=QColor("#20D040"),"whole brush baseline undo");
+        editor_->redo();check(globalBrushFormat(*editor_->document()).foreground().color()==QColor("#20D040"),"whole brush baseline redo");
+        select(0,0);applyRowFactor(*editor_->document(),editor_->textCursor(),2.7);
+        editor_->undo();check(globalRowFactor(*editor_->document())==2.1,"global row undo");
+        editor_->redo();check(globalRowFactor(*editor_->document())==2.7,"global row redo");
+        select(0,0);applyAlignment(*editor_->document(),editor_->textCursor(),Qt::AlignLeft);
+        editor_->undo();check(globalAlignment(*editor_->document())==Qt::AlignRight,"global alignment undo");
+        editor_->redo();check(globalAlignment(*editor_->document())==Qt::AlignLeft,"global alignment redo");
+        select(0,2);QTextCharFormat localInk;localInk.setForeground(QColor("#FF3333"));applyCharacter(*editor_->document(),editor_->textCursor(),localInk);
+        applyRowFactor(*editor_->document(),editor_->textCursor(),1.2);applyAlignment(*editor_->document(),editor_->textCursor(),Qt::AlignHCenter);
+        check(globalRowFactor(*editor_->document())==2.7&&globalAlignment(*editor_->document())==Qt::AlignLeft&&globalBrushFormat(*editor_->document()).foreground().color()==QColor("#20D040"),"partial edits never replace global baseline");
+        check(waitLayout()&&renderReady(),"controller source document rendered");
+        const auto oldDoc=editor_->document();const auto oldRevision=revision_;const auto oldUndo=oldDoc->availableUndoSteps();const auto oldDirty=oldDoc->isModified();
+        const auto capture=captureCurrentScript();log<<"CONTROLLER_CAPTURE "<<capture.diagnostic<<"\n";
+        check(capture.ok()&&capture.script.text==QStringLiteral("전체 기본\n부분 서식\n\n끝")&&oldDoc->availableUndoSteps()==oldUndo&&oldDoc->isModified()==oldDirty&&revision_==oldRevision,"real editor capture read only");
+        auto nativeBytes=txt::encode(capture.script,true);auto decoded=txt::decode(nativeBytes.bytes);
+        check(nativeBytes.ok()&&decoded.kind==txt::Kind::Native,"real editor native TXT serialization");
+        auto invalid=decoded.script;invalid.characterRuns.append({999999,1,QJsonObject{{"weight",700}}});
+        QString why;check(!installScript(invalid,why)&&!why.isEmpty()&&editor_->document()==oldDoc&&revision_==oldRevision&&oldDoc->availableUndoSteps()==oldUndo&&oldDoc->isModified()==oldDirty,"invalid install leaves live editor and engine intact");
+        zoomControl->setCurrentIndex(zoomControl->findData(150));
+        playback_.setSpeed(10);playback_.toggle();
+        check(installScript(decoded.script,why),"validated document installed in actual editor");
+        check(editor_->document()!=oldDoc&&editor_->toPlainText()==capture.script.text&&editor_->textCursor().position()==0&&!editor_->document()->isModified()&&!editor_->document()->isUndoAvailable()&&playback_.mode()==Playback::Mode::Paused&&playback_.position()==0&&zoomControl->currentData().toInt()==150,"swap resets cursor history playback but preserves view zoom");
+        check(waitLayout()&&renderReady()&&snapshot_->generation==revision_&&snapshot_->input.blocks.size()==editor_->document()->blockCount(),"new document publishes to both surfaces");
+        check(fmtAt(0).foreground().color()==QColor("#FF3333")&&fmtAt(3).foreground().color()==QColor("#20D040")&&rowFactor(editor_->document()->begin())==1.2&&globalRowFactor(*editor_->document())==2.7,"restored selection and independent defaults");
+        const auto plainInput=txt::decode(QStringLiteral("새 대본\n\n끝").toUtf8());
+        check(installScript(plainInput.script,why)&&editor_->toPlainText()==QStringLiteral("새 대본\n\n끝")&&fmtAt(0).foreground().color()==QColor("#20D040")&&rowFactor(editor_->document()->begin())==2.7&&editor_->document()->begin().blockFormat().alignment()==Qt::AlignLeft,"plain import retains global settings only");
+        check(waitLayout()&&renderReady(),"plain replacement published");
+        const auto newRevision=revision_;select(0,0);editor_->insertPlainText(QStringLiteral("수정 "));
+        check(revision_>newRevision&&editor_->document()->isModified()&&button("undoEdit")->isEnabled()&&waitLayout(),"new document change signals and undo button connected");
+        button("undoEdit")->click();check(editor_->toPlainText()==QStringLiteral("새 대본\n\n끝")&&button("redoEdit")->isEnabled()&&waitLayout(),"new document undo remains functional");
+        button("redoEdit")->click();check(editor_->toPlainText()==QStringLiteral("수정 새 대본\n\n끝")&&waitLayout(),"new document redo remains functional");
+        openFind();findQuery_->setText(QStringLiteral("새 대본"));refreshFindResult();
+        check(currentMatches().size()==1,"search reads replacement document");
+        findPanel_->hide();findRefresh_.stop();zoomControl->setCurrentIndex(zoomControl->findData(100));
+
         // Destructor cancels and joins in-flight worker; CI process exit is the final check.
         editor_->setPlainText(text+" FINAL");startLayout();
         log<<"INTEGRATION_PASS checks="<<checks<<"\n";log.flush();return 0;

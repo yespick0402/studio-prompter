@@ -14,15 +14,36 @@ namespace {
 // Use Qt's own native undo stack, so document-wide defaults and fragment
 // changes travel together through keyboard, toolbar and context-menu undo.
 // The document owns each undo item; these items never edit its text.
+constexpr char GlobalBrushKey[]="prompterGlobalBrushes";
+constexpr char GlobalRowKey[]="prompterGlobalRow";
+constexpr char GlobalAlignKey[]="prompterGlobalAlignment";
+bool wholeSelection(const QTextDocument &doc,const QTextCursor &cursor){
+    return !cursor.hasSelection()||(cursor.selectionStart()==0&&cursor.selectionEnd()==doc.characterCount()-1);
+}
+class GlobalChoiceUndo final : public QAbstractUndoItem {
+public:
+    GlobalChoiceUndo(QTextDocument &doc,const char *key,QVariant before,QVariant after):doc_(doc),key_(key),before_(std::move(before)),after_(std::move(after)){}
+    void undo() override{doc_.setProperty(key_,before_);}
+    void redo() override{doc_.setProperty(key_,after_);}
+private:
+    QTextDocument &doc_;const char *key_;QVariant before_,after_;
+};
+void changeChoice(QTextDocument &doc,const char *key,const QVariant &after){
+    const auto before=doc.property(key);
+    if(before==after)return;
+    doc.setProperty(key,after);
+    if(doc.isUndoRedoEnabled())doc.appendUndoItem(new GlobalChoiceUndo(doc,key,before,after));
+}
 struct WholeFormatDefaults {
     QFont font;
     QTextCharFormat firstBlock;
+    QVariant brushes;
 };
 WholeFormatDefaults wholeDefaults(const QTextDocument &doc){
-    return {doc.defaultFont(),doc.begin().charFormat()};
+    return {doc.defaultFont(),doc.begin().charFormat(),doc.property(GlobalBrushKey)};
 }
 bool sameDefaults(const WholeFormatDefaults &a,const WholeFormatDefaults &b){
-    return a.font==b.font&&a.font.resolveMask()==b.font.resolveMask()&&a.firstBlock==b.firstBlock;
+    return a.font==b.font&&a.font.resolveMask()==b.font.resolveMask()&&a.firstBlock==b.firstBlock&&a.brushes==b.brushes;
 }
 class WholeFormatUndo final : public QAbstractUndoItem {
 public:
@@ -38,6 +59,7 @@ private:
         // custom items with native recording disabled inside an edit block.
         if(doc_.defaultFont()!=state.font||doc_.defaultFont().resolveMask()!=state.font.resolveMask())
             doc_.setDefaultFont(state.font);
+        doc_.setProperty(GlobalBrushKey,state.brushes);
         if(doc_.begin().charFormat()!=state.firstBlock)
             QTextCursor(doc_.begin()).setBlockCharFormat(state.firstBlock);
     }
@@ -53,6 +75,20 @@ public:
 private:
     QTextDocument &doc_; QVariant before_,after_;
 };
+}
+QTextCharFormat globalBrushFormat(const QTextDocument &doc){
+    return doc.property(GlobalBrushKey).value<QTextFormat>().toCharFormat();
+}
+double globalRowFactor(const QTextDocument &doc){
+    bool ok=false;const double v=doc.property(GlobalRowKey).toDouble(&ok);
+    return ok&&std::isfinite(v)?v:DefaultRowFactor;
+}
+Qt::Alignment globalAlignment(const QTextDocument &doc){
+    const auto v=doc.property(GlobalAlignKey);return v.isValid()?Qt::Alignment(v.toInt()):Qt::AlignLeft;
+}
+void initializeGlobalChoices(QTextDocument &doc,const QTextCharFormat &brushes,double row,Qt::Alignment align){
+    doc.setProperty(GlobalBrushKey,QVariant::fromValue(QTextFormat(brushes)));
+    doc.setProperty(GlobalRowKey,row);doc.setProperty(GlobalAlignKey,int(align));
 }
 static void eachBlock(QTextDocument &doc,const QTextCursor &cursor,const std::function<void(QTextBlock)> &fn) {
     const int lo=cursor.hasSelection()?cursor.selectionStart():0;
@@ -81,6 +117,12 @@ void applyCharacter(QTextDocument &doc,QTextCursor cursor,const QTextCharFormat 
         for(auto b=doc.begin();b.isValid();b=b.next()){
             QTextCursor bc(b); bc.mergeBlockCharFormat(patch);
         }
+        if(patch.hasProperty(QTextFormat::ForegroundBrush)||patch.hasProperty(QTextFormat::BackgroundBrush)){
+            auto brushes=globalBrushFormat(doc);
+            if(patch.hasProperty(QTextFormat::ForegroundBrush))brushes.setForeground(patch.foreground());
+            if(patch.hasProperty(QTextFormat::BackgroundBrush))brushes.setBackground(patch.background());
+            doc.setProperty(GlobalBrushKey,QVariant::fromValue(QTextFormat(brushes)));
+        }
         const auto after=wholeDefaults(doc);
         // Append last: undo restores these special values before native
         // fragments, redo restores them after native fragments.
@@ -94,11 +136,13 @@ void applyRowFactor(QTextDocument &doc,QTextCursor cursor,double value){
     value=std::clamp(value,0.5,5.0);
     cursor.beginEditBlock();
     eachBlock(doc,cursor,[&](QTextBlock b){ QTextBlockFormat f; f.setProperty(RowFactor,value);f.setLineHeight(value*100,QTextBlockFormat::ProportionalHeight);QTextCursor(b).mergeBlockFormat(f); });
+    if(wholeSelection(doc,cursor)&&globalRowFactor(doc)!=value)changeChoice(doc,GlobalRowKey,value);
     cursor.endEditBlock();
 }
 void applyAlignment(QTextDocument &doc,QTextCursor cursor,Qt::Alignment value){
     cursor.beginEditBlock();
     eachBlock(doc,cursor,[&](QTextBlock b){QTextBlockFormat f;f.setAlignment(value);QTextCursor(b).mergeBlockFormat(f);});
+    if(wholeSelection(doc,cursor)&&globalAlignment(doc)!=value)changeChoice(doc,GlobalAlignKey,int(value));
     cursor.endEditBlock();
 }
 double blankFactor(const QTextDocument &doc){

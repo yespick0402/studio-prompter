@@ -118,6 +118,16 @@ bool blockSupported(const QTextBlock &b){
     return true;
 }
 }
+DocumentBaseline liveBaseline(const QTextDocument &doc,const QColor &background){
+    auto s=defaultSettings();auto f=fontValue(doc.defaultFont());
+    const auto brushes=globalBrushFormat(doc);
+    const auto fg=brushValue(brushes.foreground()),bg=brushValue(brushes.background());
+    if(!fg.isUndefined())f.insert("foreground",fg);
+    if(!bg.isUndefined())f.insert("highlight",bg);
+    s.insert("defaultStyle",f);s.insert("rowFactor",globalRowFactor(doc));s.insert("alignment",alignValue(globalAlignment(doc)));
+    s.insert("blankFactor",blankFactor(doc));s.insert("background",background.name(QColor::HexArgb).toUpper());
+    return {s};
+}
 CaptureResult captureDocument(const QTextDocument &doc,const DocumentBaseline &baseline,const QColor &background){
     if(doc.characterCount()>MaxTextUnits+1||!doc.rootFrame()->childFrames().isEmpty()||!background.isValid()||background.alpha()!=255)
         return capError(QStringLiteral("unsupported document structure, background or size"));
@@ -176,6 +186,7 @@ StagedDocument stageDocument(const Script &input,const DocumentBaseline &plainBa
     const auto base=settings.value("defaultStyle").toObject();
     auto doc=std::make_unique<QTextDocument>();doc->setUndoRedoEnabled(false);
     doc->setDefaultFont(makeFont(base));setBlankFactor(*doc,settings.value("blankFactor").toDouble());
+    initializeGlobalChoices(*doc,makeChar({},base),settings.value("rowFactor").toDouble(),alignment(settings.value("alignment")));
     QTextCursor c(doc.get());
     int index=0;qsizetype para=0,run=0,start=0;
     for(;;){

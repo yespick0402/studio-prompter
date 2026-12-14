@@ -22,6 +22,7 @@ struct StagedDocument {
     QString diagnostic;
     bool ok() const {return bool(document)&&diagnostic.isEmpty();}
 };
+DocumentBaseline liveBaseline(const QTextDocument &document,const QColor &background);
 // Read-only, document owner's thread. Explicit baseline for brushes/row/align.
 CaptureResult captureDocument(const QTextDocument &document,const DocumentBaseline &baseline,const QColor &background);
 // Builds a detached document. Plain input uses only supplied global baseline.
