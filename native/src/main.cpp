@@ -61,6 +61,7 @@
 #include <QCloseEvent>
 #include <QCryptographicHash>
 #include <QTemporaryDir>
+#include <QProcess>
 #include <QStandardPaths>
 #include <QDir>
 #include <QDateTime>
@@ -269,7 +270,7 @@ private:
 class Lab final : public QWidget {
 public:
     Lab(){
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.17"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.18"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *header=new QHBoxLayout;header->setSpacing(7);main->addLayout(header);
@@ -533,6 +534,55 @@ public:
         }
         return true;
     }
+    // Explicit packaged crash-test mode, never normal startup. The parent
+    // creates a unique private temp directory with a test sentinel. No
+    // QStandardPaths recovery data or user documents are accessed.
+    int recoveryProbe(const QString &root,const QString &mode){
+        const auto canonical=QFileInfo(root).canonicalFilePath();
+        if(canonical.isEmpty()||!QFileInfo(root).isDir()||QFileInfo(root).isSymLink()||
+           txt::readFile(QDir(canonical).filePath("probe.token")).bytes!="studio-prompter-crash-test-v1")return 2;
+        const auto dir=QDir(canonical).filePath("recovery");
+        const auto sentinel=txt::readFile(QDir(canonical).filePath("original.txt"));
+        if(!sentinel.ok()||sentinel.bytes!="original bytes")return 3;
+        const auto report=QDir(canonical).filePath(mode+".result");
+        auto finish=[&](const QByteArray &result){
+            return txt::writeFileAtomic(txt::readFile(report).stamp,result).ok();
+        };
+        QString why;
+        txt::Script fixture;fixture.settings=txt::defaultSettings();
+        fixture.text=QStringLiteral("강제 종료 복구 ABC\n\n마지막 😀");
+        fixture.characterRuns={{0,2,QJsonObject{{"foreground","#FFFF3333"}}}};
+        fixture.settings->insert("background","#FF123456");
+        if(mode=="write"){
+            if(!attachRecovery(dir,[](const txt::RecoveryRead &){return RecoveryChoice::Cancel;},why,40))return 4;
+            // Simulate a real live dirty document and preserve a source hint.
+            if(!installScript(fixture,why))return 5;
+            activeFile_=sentinel.stamp;editor_->document()->setModified(true);
+            QElapsedTimer deadline;deadline.start();
+            while(deadline.elapsed()<10000){
+                QCoreApplication::processEvents(QEventLoop::AllEvents,10);
+                if(recoveryHasDraft_&&recoveryHandled_==recoveryRevision_)break;
+                QThread::msleep(5);
+            }
+            const auto saved=recovery_->read();
+            if(saved.state!=txt::RecoveryState::Ready||txt::decode(saved.draft.nativeBytes).script.text!=fixture.text||
+               saved.draft.sourceHint!=sentinel.stamp.path||!finish("READY"))return 6;
+            // The parent must kill this process, not request a normal exit.
+            return -1;
+        }
+        if(mode=="restore"){
+            if(!attachRecovery(dir,[](const txt::RecoveryRead &){return RecoveryChoice::Restore;},why,40)){
+                finish("RESTORE_ERROR "+why.toUtf8());return 7;
+            }
+            QTextCursor c(editor_->document());c.setPosition(0);c.setPosition(1,QTextCursor::KeepAnchor);
+            if(!recoveredDraft_||!sourceProtected_||activeFile_||!dirtyCurrent()||editor_->toPlainText()!=fixture.text||
+               c.charFormat().foreground().color()!=QColor("#FF3333")||background_!=QColor("#123456")||
+               txt::readFile(sentinel.stamp.path).bytes!="original bytes"||
+               persistObserved(sentinel.stamp,false,why)||!finish("RESTORE_PASS"))return 8;
+            recoveryTimer_.stop();return 0;
+        }
+        return 2;
+    }
     ~Lab() override{recoveryTimer_.stop();qApp->removeEventFilter(this);timer_.stop();worker_.cancel();}
 protected:
     void closeEvent(QCloseEvent *e) override{
@@ -776,11 +826,13 @@ private:
         if(!recovery_)return false;
         if(recoveryCleanupPending_){if(!clearRecovery())return false;recoveryHandled_=0;}
         if(recoveryHandled_==recoveryRevision_)return true;
+        QElapsedTimer recoveryCost;recoveryCost.start();
         const auto capture=captureCurrentScript();
         if(!capture.ok()){recoveryMessage(QStringLiteral("자동 복구 실패"),capture.diagnostic);return false;}
         const auto bytes=txt::encode(capture.script,true);
         if(!bytes.ok()){recoveryMessage(QStringLiteral("자동 복구 실패"),bytes.diagnostic);return false;}
         const auto digest=QCryptographicHash::hash(bytes.bytes,QCryptographicHash::Sha256);
+        recoveryCaptureMs_=recoveryCost.nsecsElapsed()/1e6;
         if(!editor_->document()->isModified()&&!cleanDigest_.isEmpty()&&digest==cleanDigest_){
             if(recoveryHasDraft_)return clearRecovery();
             recoveryHandled_=recoveryRevision_;return true;
@@ -791,8 +843,9 @@ private:
         if(hint.size()>4096)hint.clear();
         bool unsafeHint=false;for(auto c:hint)if(c.unicode()<32||c.unicode()==127){unsafeHint=true;break;}
         if(unsafeHint)hint.clear();
-        QString why;
+        QString why;QElapsedTimer ioCost;ioCost.start();
         if(!recovery_->checkpoint({bytes.bytes,hint},why)){recoveryMessage(QStringLiteral("자동 복구 실패"),why);return false;}
+        recoveryIoMs_=ioCost.nsecsElapsed()/1e6;recoveryTotalMs_=recoveryCost.nsecsElapsed()/1e6;++recoveryWrites_;
         recoveryHasDraft_=true;recoveryHandled_=recoveryRevision_;
         recoveryMessage(QStringLiteral("자동 복구 %1").arg(QTime::currentTime().toString("HH:mm:ss")),QStringLiteral("별도 복구 파일 저장 완료 · 일반 저장 아님"));
         return true;
@@ -1199,7 +1252,8 @@ private:
     TickTiming timing_;double statusElapsed_=.10,metricsElapsed_=.25;
     QLabel *fileStatus_=nullptr,*recoveryStatus_=nullptr;std::optional<txt::FileStamp> activeFile_;QByteArray cleanDigest_;bool sourceProtected_=false;
     std::unique_ptr<txt::RecoveryStore> recovery_;QTimer recoveryTimer_;QString recoveryRoot_,recoveredHint_;
-    quint64 recoveryRevision_=1,recoveryHandled_=0;bool recoveryHasDraft_=false,recoveryCleanupPending_=false,recoveredDraft_=false;
+    quint64 recoveryRevision_=1,recoveryHandled_=0,recoveryWrites_=0;bool recoveryHasDraft_=false,recoveryCleanupPending_=false,recoveredDraft_=false;
+    double recoveryCaptureMs_=0,recoveryIoMs_=0,recoveryTotalMs_=0;
     QColor background_=Qt::black;bool toolbarRefreshQueued_=false,backgroundHistorySignal_=false;
     QCheckBox *followEditorToggle_=nullptr;
     QWidget *findPanel_=nullptr;QLineEdit *findQuery_=nullptr,*findReplacement_=nullptr;QCheckBox *findCase_=nullptr,*findIgnoreBreaks_=nullptr;QLabel *findResult_=nullptr;QTimer findRefresh_;
@@ -2059,6 +2113,90 @@ int Lab::integration(QTextStream &log){
         }
 
 
+
+        // C3: use the extracted, packaged executable itself. Kill a child
+        // after its real timer committed the draft; no graceful destructor.
+        {
+            QTemporaryDir crashSandbox;check(crashSandbox.isValid(),"crash process isolated directory");
+            const auto crashRoot=crashSandbox.path();const QDir root(crashRoot);
+            check(txt::writeFileAtomic(txt::readFile(root.filePath("probe.token")).stamp,"studio-prompter-crash-test-v1").ok()&&
+                  txt::writeFileAtomic(txt::readFile(root.filePath("original.txt")).stamp,"original bytes").ok(),"crash test sentinel files");
+            const auto crashSlot=root.filePath("recovery/draft.recovery");
+            const auto crashLock=root.filePath("recovery/writer.lock");
+            QProcess writer;
+            writer.start(QCoreApplication::applicationFilePath(),QStringList{"--recovery-probe",crashRoot,"write"});
+            check(writer.waitForStarted(10000),"packaged writer subprocess started");
+            check(until([&]{return txt::readFile(root.filePath("write.result")).bytes=="READY"||writer.state()==QProcess::NotRunning;},20000)&&
+                  writer.state()!=QProcess::NotRunning&&txt::readFile(root.filePath("write.result")).bytes=="READY","child timer committed checkpoint before kill");
+            const auto committed=txt::readFile(crashSlot);
+            check(committed.ok()&&QFileInfo::exists(crashLock),"committed checkpoint and live process lock");
+            {
+                txt::RecoveryStore contender(root.filePath("recovery"));
+                check(!contender.acquire(why),"independent live process lock blocks another writer");
+            }
+            writer.kill();
+            check(writer.waitForFinished(10000)&&writer.state()==QProcess::NotRunning,"actual subprocess forcibly terminated");
+            check(QFileInfo::exists(crashLock)&&txt::sameStamp(committed.stamp,txt::readFile(crashSlot).stamp),"kill bypassed destructor and preserved committed bytes");
+            QProcess reader;
+            reader.start(QCoreApplication::applicationFilePath(),QStringList{"--recovery-probe",crashRoot,"restore"});
+            check(reader.waitForStarted(10000),"packaged restore subprocess started");
+            check(until([&]{return reader.state()==QProcess::NotRunning;},20000),"restore subprocess completed");
+            const auto childResult=txt::readFile(root.filePath("restore.result"));
+            log<<"CRASH_RESTORE_CHILD exit="<<reader.exitCode()<<" result="<<childResult.bytes<<"\n";log.flush();
+            check(reader.exitStatus()==QProcess::NormalExit&&reader.exitCode()==0&&childResult.bytes=="RESTORE_PASS","killed-process recovery restores actual editor and reclaims stale lock");
+            check(txt::sameStamp(committed.stamp,txt::readFile(crashSlot).stamp)&&txt::readFile(root.filePath("original.txt")).bytes=="original bytes","restart leaves original and recovery checkpoint intact");
+            log<<"RECOVERY_CRASH_PROCESS_PASS killed=1 actual_app=1 isolated=1\n";log.flush();
+        }
+
+        // C3: same long mixed-format document, measured while the real
+        // playback and both software scene graphs are active. Diagnostic
+        // metrics do not substitute for the separate physical FPS gate.
+        {
+            QTemporaryDir perfSandbox;check(perfSandbox.isValid(),"recovery performance isolated directory");
+            check(attachRecovery(perfSandbox.filePath("recovery"),[](const txt::RecoveryRead &){return RecoveryChoice::Cancel;},why,10000),"recovery performance timer attached");
+            recoveryTimer_.stop();
+            txt::Script longDraft;longDraft.settings=txt::defaultSettings();longDraft.text=text;
+            int lineStart=0,lines=0;
+            while(lineStart<longDraft.text.size()){
+                const int nl=int(longDraft.text.indexOf(u'\n',lineStart));
+                const int lineEnd=nl<0?int(longDraft.text.size()):nl;
+                if(lineEnd-lineStart>=4&&lines++%20==0)longDraft.characterRuns.append({lineStart,3,QJsonObject{{"foreground","#FFFF3333"},{"weight",700}}});
+                if(nl<0)break;lineStart=nl+1;
+            }
+            check(longDraft.text.size()>=100000&&!longDraft.characterRuns.isEmpty()&&replaceDraft(longDraft,true,allow,why)&&waitLayout()&&renderReady(),"100k mixed recovery fixture rendered");
+            const auto reportRecoveryCost=[&](bool follow){
+                playback_.reset();followEditorToggle_->setChecked(follow);playback_.setSpeed(10);playback_.toggle();
+                timing_=TickTiming{};until([]{return false;},1000);
+                const auto baselineGap=timing_.maxGap;
+                const auto baseP=previewMeter_->read(),baseO=outputMeter_->read();
+                timing_=TickTiming{};const auto priorWrites=recoveryWrites_;const auto rev=revision_;const auto beforePos=playback_.position();
+                recoveryTimer_.start(500);
+                const bool written=until([&]{return recoveryWrites_>priorWrites;},10000);
+                recoveryTimer_.stop();until([]{return false;},500);
+                const auto nextP=previewMeter_->read(),nextO=outputMeter_->read();
+                log<<"RECOVERY_PERF units="<<longDraft.text.size()<<" style_runs="<<longDraft.characterRuns.size()
+                   <<" follow="<<int(follow)<<" capture_encode_ms="<<recoveryCaptureMs_
+                   <<" validate_io_ms="<<recoveryIoMs_<<" total_ms="<<recoveryTotalMs_
+                   <<" baseline_gap_ms="<<baselineGap<<" checkpoint_gap_ms="<<timing_.maxGap
+                   <<" playing_long_gaps="<<timing_.playingGaps
+                   <<" baseline_preview_fps="<<baseP.fps<<" baseline_output_fps="<<baseO.fps
+                   <<" preview_fps="<<nextP.fps<<" output_fps="<<nextO.fps
+                   <<" preview_p95_ms="<<nextP.p95<<" output_p95_ms="<<nextO.p95
+                   <<" preview_max_ms="<<nextP.max<<" output_max_ms="<<nextO.max<<"\n";log.flush();
+                check(written&&recoveryTotalMs_>0&&timing_.maxGap>0&&baseP.samples>0&&baseO.samples>0&&nextP.samples>0&&nextO.samples>0,"real recovery cost and frame callbacks measured");
+                check(playback_.mode()==Playback::Mode::Forward&&playback_.position()>beforePos&&revision_==rev,"checkpoint preserves live playback and layout generation");
+                playback_.pause();
+                const auto rr=recovery_->read();
+                check(rr.state==txt::RecoveryState::Ready&&txt::decode(rr.draft.nativeBytes).script.text==longDraft.text&&dirtyCurrent(),"large live checkpoint exact text and unsaved state");
+            };
+            reportRecoveryCost(false);
+            setPromptBackground(QColor("#112233"));
+            reportRecoveryCost(true);
+            check(replaceDraft(txt::Script{},false,allow,why)&&recovery_->read().state==txt::RecoveryState::Missing,"performance fixture clean replacement");
+            recoveryTimer_.stop();recovery_.reset();recoveryRoot_.clear();
+            log<<"RECOVERY_PERFORMANCE_EVIDENCE_PASS samples=2 physical_gate=pending\n";log.flush();
+        }
+
         // Destructor cancels and joins in-flight worker; CI process exit is the final check.
         editor_->setPlainText(text+" FINAL");startLayout();
         log<<"INTEGRATION_PASS checks="<<checks<<"\n";log.flush();return 0;
@@ -2096,6 +2234,14 @@ QTabBar::tab:selected { background:#31465c; }
 }
 int main(int argc,char **argv){QApplication app(argc,argv);applyProductTheme(app);app.setApplicationName("StudioPrompterEngineLab");app.setApplicationVersion(QStringLiteral(PROMPTER_LAB_VERSION));app.setOrganizationName("StudioPrompterV2Lab");Lab lab;
     const auto args=app.arguments();const int test=args.indexOf("--integration");
+    const int probe=args.indexOf("--recovery-probe");
+    if(probe>=0){
+        if(probe+2>=args.size())return 2;
+        const auto mode=args[probe+2];if(mode!="write"&&mode!="restore")return 2;
+        lab.show();
+        QTimer::singleShot(0,&app,[&]{const int result=lab.recoveryProbe(args[probe+1],mode);if(result>=0)app.exit(result);});
+        return app.exec();
+    }
     if(test<0&&!args.contains("--smoke")&&!lab.startUserRecovery())return 0;
     lab.show();
     if(test>=0){
