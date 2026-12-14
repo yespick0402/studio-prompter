@@ -41,3 +41,6 @@ Inspect professional dark style, toolbar order, editor/preview split, bottom pla
 
 ## PHASE05-02C candidate
 - v0.5.5 accepted 209/209 both OS. v0.5.6 view-only 50–200% existing editor scale, default 100%, no persisted zoom yet. Native QGraphicsProxyWidget, no format/history/engine mutation, focus forwarding, synthetic IME. Proxy physical candidate windows and DPI/interaction/performance pending. CI required before TXT compatibility. STATUS details.
+
+## PHASE05-02C accepted / next work
+- v0.5.6 accepted both OS 225/225 (run 49292571590, source 7ff93cb970dfb82c0b1bc667126c68f178e2f08f). Start PHASE05-03A by inspecting actual main v1.2.7 TXT reader/writer and fixtures; design compatible, versioned UTF-8 plain TXT/metadata TXT and roundtrip plan before implementation. No new runtime change in handoff. Physical IME/clipboard/DPI/long-run checks and outstanding numerical goals stay open. See STATUS for evidence.

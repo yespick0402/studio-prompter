@@ -260,3 +260,6 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 
 ## PHASE05-02B2 accepted / C candidate
 - v0.5.5 both OS 209/209. v0.5.6 independent editor 50–200% view-only scale using existing editor/document within Qt graphics proxy, no document or renderer mutations, focus guards and synthetic IME/editor regressions. Actual OS IME/DPI/long-run performance still open; CI pending. STATUS details.
+
+## PHASE05-02C accepted / 05-03 next
+- v0.5.6 both OS 225/225 accepted. Independent editor view zoom and synthetic IME verified, physical OS input/DPI/clipboard and outstanding quantitative performance tests retained. Next inspect legacy TXT reader/writer and actual native source; versioned human-readable TXT schema/compatibility proposal before implementation per PHASE05_PRODUCT_PLAN.md. No main changes or release. STATUS evidence.

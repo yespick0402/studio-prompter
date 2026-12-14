@@ -113,3 +113,6 @@
 
 ## PHASE05-02C candidate
 - B2 both OS 209/209 accepted. C v0.5.6 independent view zoom with exact document/engine invariance and synthetic IME, both OS CI before 05-03 TXT format/compatibility proposal. Physical checks at 05-05 and PHASE09; no performance waiver.
+
+## PHASE05-02C accepted / handoff
+- Both OS 225/225. PHASE05-03A legacy v1.2.7 TXT compatibility investigation and format proposal next; then codec and roundtrip tests, PHASE05-04 safe file lifecycle/recovery, 05-05 Windows physical. Mac physical PHASE09. PHASE05 not yet complete. No new runtime changes in handoff.
