@@ -218,3 +218,6 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 
 ## R10C1 accepted / R10C2 live candidate (2026-12-14)
 - Exact staged core accepted on both OS, 131/131 GUI regressions. R10C2 connects current viewport first for large invalidations with immutable shared visual pair, prioritized background batches and exact rasterization. Retains full logical snapshot until full completion, holds last coherent frame on unready distant seek after early display (measured, transitional limitation). No missing/mixed-generation pixels intentionally submitted. Further C verification of real seek/reverse/rapid edits/reopen, latest geometry/timeline, actual GPU and latency required. STATUS details; CI pending.
+
+## R10C2 accepted / R10C3 candidate (2026-12-14)
+- R10C2 both OS 137/137, actual software-rendered priority pixels before full completion. R10C3 adopts latest complete geometry at first ready viewport, one remap per revision; subsequent image batches preserve logical position, timeline/editor use same geometry. Unready target holds last coherent pair (logical playback continues, hold/jump remains possible), latest error retains valid state. Additional staged seek/reverse/reopen/rapid edit checks and full hold timing. CI pending, actual GPU/physical speed and final performance still open; STATUS evidence.

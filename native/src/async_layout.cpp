@@ -8,6 +8,8 @@ namespace {
 bool usePriority(const LayoutInput &input,const SnapshotPtr &previous,const std::atomic_bool &cancel){
     const int n=int(input.blocks.size());
     if(n<256)return false;
+    // Partial previous geometry is safe for logical anchors but cannot be
+    // used as a complete raster reuse source. Rebuild the latest revision.
     if(!previous||!previous->rasterComplete||input.font!=previous->input.font)return true;
     const int m=int(previous->input.blocks.size());
     if(n!=m)return n>m*2;

@@ -71,3 +71,6 @@
 
 ## R10C1 accepted / R10C2 candidate
 - C1 exact core both OS PASS, 131/131 GUI. C2 live viewport early publication, prioritized bounded worker and coherent fallback, measure actual rendered pixel probes and seek hold. Full logical timeline currently commits with complete raster; further C work must improve/validate navigation, latest timeline and rapid changes, GPU and memory. R10D and physical gates remain. STATUS evidence.
+
+## R10C2 accepted / R10C3 candidate
+- C2 137/137 both OS, priority actual software-rendered pixel probes recorded, latency targets not yet achieved. C3 latest logical geometry and timeline at first viewport, staged seek/reverse/reopen/rapid changes and hold duration; CI gate before further GPU/latency work and R10D. Mac physical PHASE 09; Windows final consolidated.

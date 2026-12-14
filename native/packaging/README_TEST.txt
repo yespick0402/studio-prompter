@@ -1,4 +1,4 @@
-Studio Prompter PRO 2.0 — ENGINE LAB v0.4.14 (PHASE 04 R10C2)
+Studio Prompter PRO 2.0 — ENGINE LAB v0.4.15 (PHASE 04 R10C3)
 핵심 엔진 시험 전용. 실제 방송 및 업무 대본 사용 금지. 정식 배포 아님.
 Windows x64: ZIP 전체를 풀고 PrompterEngineLab.exe 실행. DLL과 platforms 폴더를 분리하지 마십시오. Qt/개발 환경 설치 불필요. Microsoft Visual C++ v14 x64 런타임이 없는 PC는 Microsoft 공식 재배포 패키지 설치 필요: https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist
 macOS: Apple Silicon, macOS 14.4 이상. ZIP 전체를 풀고 PrompterEngineLab.app 실행. ad-hoc 서명(Developer ID/공증 없음). Gatekeeper 경고가 발생할 수 있으며 시스템 보안 기능 전체 해제 금지.
@@ -35,3 +35,5 @@ R10B2: 모든 글자 래스터가 바뀌는 대량 변경은 기존 최대 2개 
 R10C1: 전체 줄 배치와 문단 범위 래스터 생성 분리 및 현재 화면 범위 우선 계산·조립 핵심 엔진 자동 검사 추가. 아직 실제 GUI 조기 발행/백그라운드 채우기 미연결. 기존 완성 스냅샷만 표시.
 
 R10C2: 대량 서식 변경 시 현재 화면 우선 이미지 발행, 나머지 백그라운드 최대 두 작업 스레드. 미준비 위치 이동 시 두 화면 동일 마지막 정상 화면 유지 후 우선 계산; 전체 위치/타임라인 기준은 완성 스냅샷 발행 때 갱신. 우선 요청·장면 반영·대기 시간 진단. 실제 장비 및 추가 탐색/역재생/연속 변경 검증 후속.
+
+R10C3: 우선 화면이 준비되는 시점에 전체 줄 배치와 재생바/편집 위치도 최신 기준으로 갱신. 동일 세대의 이후 이미지 조립은 위치 재매핑 없이 진행. 미준비 이동은 마지막 정상 화면 유지, 대기 종료까지 측정. staged 재개방·역재생·연속 색상/자간 변경 자동 검사 추가. 실제 장비 미검증.

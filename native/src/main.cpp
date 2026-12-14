@@ -158,7 +158,7 @@ static QStringList mixedFieldNames(const MixedFields &mixed){
 class Lab final : public QWidget {
 public:
     Lab(){
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — ENGINE LAB (PHASE 04 R10C2 · v0.4.14)"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — ENGINE LAB (PHASE 04 R10C3 · v0.4.15)"));resize(1280,760);
         auto *main=new QVBoxLayout(this);auto *top=new QHBoxLayout;
         main->addWidget(new QLabel(QStringLiteral("핵심 엔진 검증용 · 실제 방송 사용 금지 · 저장 기능 미구현")));
         main->addLayout(top);
@@ -448,7 +448,8 @@ private:
         QObject::connect(w,&QQuickWindow::frameSwapped,w,[meter]{meter->mark();},Qt::DirectConnection);
     }
     void invalidateLayout(){
-        ++revision_;layoutDirty_=true;changeClock_.restart();worker_.cancel();priorityView_.reset();firstViewportMs_=0;firstSceneMs_=0;viewportHoldMs_=0;viewportHolds_=0;holdingViewport_=false;
+        finishViewportHold();
+        ++revision_;layoutDirty_=true;changeClock_.restart();worker_.cancel();priorityView_.reset();firstViewportMs_=0;firstSceneMs_=0;viewportHoldMs_=0;viewportHolds_=0;
         if(!syncing_&&editor_->hasFocus()&&playback_.mode()==Playback::Mode::Paused)pendingFollow_=editor_->textCursor().position();
     }
     void startLayout(){
@@ -465,7 +466,28 @@ private:
     }
     double targetPosition(const Snapshot &next) const{
         if(pendingFollow_>=0&&playback_.mode()==Playback::Mode::Paused)return next.positionFor(pendingFollow_);
+        // The geometry is authoritative from the first ready view. Subsequent
+        // batches of that revision only add raster bytes, never remap again.
+        if(snapshot_&&snapshot_->generation==next.generation)return playback_.position();
         return snapshot_?remapPosition(*snapshot_,next,playback_.position(),edits_):0;
+    }
+    void finishViewportHold(){
+        if(holdingViewport_)viewportHoldMs_=std::max(viewportHoldMs_,holdClock_.nsecsElapsed()/1e6);
+        holdingViewport_=false;
+    }
+    void beginViewportHold(){
+        if(!holdingViewport_){holdingViewport_=true;++viewportHolds_;holdClock_.restart();}
+        viewportHoldMs_=std::max(viewportHoldMs_,holdClock_.nsecsElapsed()/1e6);
+    }
+    void adoptGeometry(SnapshotPtr next,double pos){
+        const bool changedGeneration=!snapshot_||snapshot_->generation!=next->generation;
+        snapshot_=std::move(next);
+        // A new geometry consumes the edit journal exactly once. The logical
+        // cursor, playback extent and timeline use the same row positions as
+        // both surfaces, even while other rows remain unrendered.
+        if(changedGeneration){edits_.clear();playback_.setEnd(snapshot_->end);}
+        playback_.seek(pos);
+        pendingFollow_=-1;
     }
     void setDisplay(SnapshotPtr next,double pos){
         if(!next||!next->viewportReady(pos))return;
@@ -479,33 +501,37 @@ private:
         if(priorityView_&&priorityView_->generation==revision_){
             const double pos=targetPosition(*priorityView_);
             if(priorityView_->viewportReady(pos)){
-                setDisplay(priorityView_,pos);
+                if(snapshot_!=priorityView_)adoptGeometry(priorityView_,pos);
+                setDisplay(snapshot_,playback_.position());
                 if(firstViewportMs_==0)firstViewportMs_=changeClock_.nsecsElapsed()/1e6;
-                holdingViewport_=false;return;
+                finishViewportHold();return;
             }
         }
-        if(displaySnapshot_&&displaySnapshot_!=snapshot_){
-            // No unready pixels and no old/new row mixture. A distant seek
-            // may briefly hold the last coherent frame until its priority
-            // batch arrives. Both surfaces and reopened windows use this pair.
-            if(!holdingViewport_){holdingViewport_=true;++viewportHolds_;holdClock_.restart();}
-            viewportHoldMs_=std::max(viewportHoldMs_,holdClock_.nsecsElapsed()/1e6);
-            return;
+        // snapshot_ may now be a partially rasterized but geometrically
+        // complete revision. Never submit a missing viewport. Retain the
+        // last exact pair on both windows until the worker catches up.
+        if(snapshot_&&snapshot_->viewportReady(playback_.position())){
+            setDisplay(snapshot_,playback_.position());finishViewportHold();return;
         }
-        holdingViewport_=false;
-        if(snapshot_)setDisplay(snapshot_,playback_.position());
+        if(displaySnapshot_)beginViewportHold();
     }
     void publishLayout(std::optional<LayoutResult> result){
         if(result&&result->generation==revision_&&!result->cancelled){
             if(result->snapshot){
                 auto next=std::move(result->snapshot);
                 const double position=targetPosition(*next);
-                snapshot_=std::move(next);edits_.clear();playback_.setEnd(snapshot_->end);playback_.seek(position);
-                if(pendingFollow_>=0&&playback_.mode()==Playback::Mode::Paused)playback_.seek(snapshot_->positionFor(pendingFollow_));
-                pendingFollow_=-1;
-                priorityView_.reset();holdingViewport_=false;setDisplay(snapshot_,playback_.position());
+                if(!next->rasterComplete){layoutError_=QStringLiteral("incomplete final layout");return;}
+                adoptGeometry(std::move(next),position);
+                priorityView_.reset();finishViewportHold();setDisplay(snapshot_,playback_.position());
                 layoutError_.clear();layoutMs_=result->milliseconds;changeMs_=changeClock_.nsecsElapsed()/1e6;
-            }else {layoutError_=result->error;priorityView_.reset();holdingViewport_=false;if(snapshot_)setDisplay(snapshot_,playback_.position());}
+            }else {
+                layoutError_=result->error;priorityView_.reset();finishViewportHold();
+                // A failed superseding revision cannot roll the edit journal
+                // or logical position back to an unrelated older document.
+                // Retain the last coherent visual pair, and keep navigation
+                // within ready rows of the last valid geometry.
+                if(snapshot_&&snapshot_->viewportReady(playback_.position()))setDisplay(snapshot_,playback_.position());
+            }
         }
     }
     void pollLayout(){
@@ -591,7 +617,7 @@ int Lab::integration(QTextStream &log){
         do{QCoreApplication::processEvents(QEventLoop::AllEvents,10);if(fn())return true;QThread::msleep(5);}while(elapsed.elapsed()<ms);
         return false;
     };
-    auto settled=[&]{return snapshot_&&snapshot_->generation==revision_&&!worker_.busy()&&!layoutDirty_&&layoutError_.isEmpty();};
+    auto settled=[&]{return snapshot_&&snapshot_->rasterComplete&&snapshot_->generation==revision_&&!worker_.busy()&&!layoutDirty_&&layoutError_.isEmpty();};
     auto waitLayout=[&]{return until(settled,90000);};
     auto spin=[&](const char *name){return findChild<QDoubleSpinBox*>(QString::fromLatin1(name));};
     auto button=[&](const char *name){return findChild<QPushButton*>(QString::fromLatin1(name));};
@@ -863,6 +889,7 @@ int Lab::integration(QTextStream &log){
         select(0,0);spin("spacing")->setValue(3);
         auto earlyVisible=[&]{return displaySnapshot_&&displaySnapshot_->generation==revision_&&!displaySnapshot_->rasterComplete&&displaySnapshot_->viewportReady(displayPosition_);};
         check(until(earlyVisible,15000),"100k tracking viewport published before full raster completion");
+        check(snapshot_==displaySnapshot_&&snapshot_->generation==revision_&&!snapshot_->rasterComplete&&playback_.end()==snapshot_->end&&edits_.isEmpty(),"early geometry is authoritative for timeline and edit journal");
         auto earlyPixels=[&]{return displaySnapshot_&&displaySnapshot_->generation==revision_&&preview_->renderedGeneration()==revision_&&outSurface_&&outSurface_->renderedGeneration()==revision_&&probe(previewWindow_,preview_,displayPosition_).ok()&&probe(output_.get(),outSurface_,displayPosition_).ok();};
         check(until(earlyPixels,15000),"100k tracking current viewport actual pixels on both surfaces");
         log<<"METRIC tracking_first_request_ms="<<firstViewportMs_<<" first_pixels_ms="<<changeClock_.nsecsElapsed()/1e6<<" complete_at_probe="<<displaySnapshot_->rasterComplete<<"\n";log.flush();
@@ -890,6 +917,7 @@ int Lab::integration(QTextStream &log){
         // display a ready new pair or retain exactly the last coherent pair.
         auto beforeSeek=displaySnapshot_;const double beforeSeekPos=displayPosition_;
         timeline_->setValue(8700);
+        check(snapshot_->generation==revision_&&std::abs(playback_.position()-snapshot_->end*.87)<.01,"distant seek uses current geometry extent");
         check(displaySnapshot_&&displaySnapshot_->viewportReady(displayPosition_)&&
             (displaySnapshot_->viewportReady(targetPosition(*displaySnapshot_))|| (displaySnapshot_==beforeSeek&&displayPosition_==beforeSeekPos)),
             "distant seek never submits missing viewport pixels");
@@ -907,6 +935,38 @@ int Lab::integration(QTextStream &log){
             check(renderReady()&&until([&]{return output_->isVisible()&&output_->isExposed()&&outSurface_->renderSerial()>0;}),"output reopen new exposed render");
             check(requireOutputPixels("reopened 100k"),"output close and reopen with matching actual glyph pixels");
         }
+        // Start a new large revision and exercise controls while the actual
+        // background job is still active, not just after a completed layout.
+        select(0,0);spin("spacing")->setValue(4);
+        check(until(earlyVisible,15000)&&worker_.busy(),"navigation stress begins with live partial raster job");
+        const auto partialSession=outputSession_;const auto partialGeneration=revision_;
+        output_->close();button("output")->click();
+        check(outputSession_==partialSession+1&&displaySnapshot_&&displaySnapshot_->generation==partialGeneration&&displaySnapshot_->viewportReady(displayPosition_),"reopen during staged work receives coherent current pair");
+        check(until(earlyPixels,15000),"reopened staged output and preview show matching actual pixels");
+        timeline_->setValue(6400);
+        check(until([&]{return displaySnapshot_&&displaySnapshot_->generation==revision_&&displaySnapshot_->viewportReady(displayPosition_)&&std::abs(displayPosition_-playback_.position())<.01;},15000),"staged timeline seek reaches current geometry");
+        playback_.pause();playback_.setSpeed(0);const double reverseStart=playback_.position();
+        key(QEvent::KeyPress,Qt::Key_Left,reverseModifier());key(QEvent::KeyRelease,Qt::Key_Left,reverseModifier());
+        check(until([&]{return playback_.mode()==Playback::Mode::Reverse&&playback_.position()<reverseStart&&displaySnapshot_&&displaySnapshot_->viewportReady(displayPosition_);},3000),"reverse during staged navigation retains a ready visual pair");
+        playback_.pause();playback_.setSpeed(0);playback_.pause();
+        check(until(earlyPixels,15000),"reverse settles at correct current pixels");
+        // A fresh bulk job is superseded after early publication, followed by
+        // consecutive color/spacing edits. Require latest revision and exact
+        // current text/style, and no later obsolete publication.
+        select(0,0);spin("spacing")->setValue(5);
+        check(until(earlyVisible,15000)&&worker_.busy(),"rapid-edit stress begins with live partial raster job");
+        const auto superseded=snapshot_;const auto supersededRevision=revision_;
+        QTextCharFormat latestColor;latestColor.setForeground(QColor("#F1C249"));
+        applyCharacter(*editor_->document(),editor_->textCursor(),latestColor);
+        spin("spacing")->setValue(6);
+        spin("spacing")->setValue(7);
+        const auto latestRevision=revision_;
+        LayoutResult obsolete;obsolete.generation=supersededRevision;obsolete.snapshot=superseded;publishLayout(obsolete);
+        check(latestRevision>supersededRevision&&snapshot_==superseded&&displaySnapshot_&&displaySnapshot_->viewportReady(displayPosition_),"superseded staged result cannot overwrite newer request");
+        check(until([&]{return snapshot_&&snapshot_->generation==latestRevision&&displaySnapshot_&&displaySnapshot_->generation==latestRevision&&earlyPixels();},15000),"rapid whole changes publish latest coherent pixels");
+        check(waitLayout()&&renderReady()&&snapshot_->generation==latestRevision&&fmtAt(0).fontLetterSpacing()==7&&fmtAt(editor_->document()->characterCount()-4).fontLetterSpacing()==7&&fmtAt(0).foreground().color()==QColor("#F1C249")&&fmtAt(editor_->document()->characterCount()-4).foreground().color()==QColor("#F1C249"),"rapid staged changes complete with latest color and spacing");
+        playback_.reset();playback_.setSpeed(10);refreshDisplay();
+        log<<"METRIC staged_latest_revision="<<latestRevision<<" first_request_ms="<<firstViewportMs_<<" first_scene_ms="<<firstSceneMs_<<" full_ms="<<changeMs_<<" holds="<<viewportHolds_<<" max_hold_ms="<<viewportHoldMs_<<"\n";log.flush();
         editor_->setPlainText(QStringLiteral("색상 렌더링 검사 RED ONLY\n빨간색 글자만 표시\n세 번째 줄\n네 번째 줄"));
         QTextCharFormat onlyRed;onlyRed.setForeground(QColor(Qt::red));applyCharacter(*editor_->document(),QTextCursor(editor_->document()),onlyRed);
         playback_.reset();

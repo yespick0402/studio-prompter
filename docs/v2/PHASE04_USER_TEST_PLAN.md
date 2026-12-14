@@ -449,3 +449,6 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 
 ## R10C1 accepted / R10C2 verification
 - v0.4.13 run 49241737638 both OS 131/131 and staged exact core PASS; accepted sample fallback checksums in STATUS. C2 candidate requires existing regressions plus immutable partial view, actual early tracking/color publication and pixel probes in both surfaces, distant seek coherent hold and eventual latest pixels. Record first request, first pixel probe (including overhead), complete latency and hold duration. Reverse, rapid revision and reopen during active staged work further C coverage before physical Windows consolidated test. Mac physical PHASE 09.
+
+## R10C2 accepted / R10C3 verification
+- Run 49243158172 both OS 137/137; actual priority pixel probes before full completion, distant seek and package integrity PASS. Evidence/checksums in STATUS. C3 require earlier logical geometry/timeline and journal, staged reopen, seek/reverse, rapid color/spacing supersession and final latest pixels/style, retain all prior regressions. Report first request/pixel/full and complete hold timing; actual display/GPU remains unverified. No intermediate physical request, Mac PHASE 09.
