@@ -116,3 +116,6 @@
 
 ## PHASE05-02C accepted / handoff
 - Both OS 225/225. PHASE05-03A legacy v1.2.7 TXT compatibility investigation and format proposal next; then codec and roundtrip tests, PHASE05-04 safe file lifecycle/recovery, 05-05 Windows physical. Mac physical PHASE09. PHASE05 not yet complete. No new runtime changes in handoff.
+
+## PHASE05-03B candidate
+- Approved 05-03A; v0.5.7 pure native TXT codec, separate CTest. Gate both OS successful engine/codec tests and packaged 225 existing integration assertions, then 05-03C legacy converter, 05-03D document integration; 05-04 lifecycle. No real file UI until safe; no performance waiver.

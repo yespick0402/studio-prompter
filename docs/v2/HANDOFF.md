@@ -19,3 +19,6 @@ Direct GitHub connector analysis, source changes, tests, docs, version consisten
 
 ## PHASE05-03A design checkpoint (2026-12-14 KST)
 - Read PHASE05_TXT_FORMAT_PLAN.md before implementing. Actual source investigation and proposal recorded; not an implemented/tested codec. v0.5.6 and last accepted run/source unchanged; no new CI for docs-only. Next proposed 05-03B native codec and tests following format review, 05-03C legacy conversion, 05-03D document integration, then safe lifecycle 05-04. Do not silently infer CSS-to-Qt visual equivalence, import device settings, execute HTML, discard text or overwrite original. Prior physical/performance gates remain open.
+
+## PHASE05-03B candidate
+- User approved 05-03A. Candidate v0.5.7: independent script_txt codec and CTest, schema details in PHASE05_TXT_FORMAT_PLAN.md. Current source candidate requires dual OS CI; last accepted v0.5.6 run remains baseline until verified. Next 05-03C legacy conversion after successful logs, 05-03D actual QTextDocument integration and 05-04 safe file lifecycle. No file UI, no main change, no physical test now.

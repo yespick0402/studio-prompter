@@ -1,0 +1,88 @@
+#include "script_txt.hpp"
+#include <QCoreApplication>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QElapsedTimer>
+#include <iostream>
+#include <stdexcept>
+using namespace prompter::txt;
+static int checks=0;
+static void check(bool ok,const char *what){if(!ok)throw std::runtime_error(what);++checks;std::cout<<"PASS "<<what<<"\n";}
+static QByteArray mutate(const QByteArray &bytes,const QByteArray &from,const QByteArray &to){
+    auto x=bytes;auto p=x.indexOf(from);if(p<0)throw std::runtime_error("missing fixture token");x.replace(p,from.size(),to);return x;
+}
+static QByteArray modify(const QByteArray &bytes,const QString &key,const QJsonValue &value){
+    const auto p=bytes.lastIndexOf(header().toUtf8())+header().toUtf8().size();
+    const auto end=bytes.lastIndexOf(footer().toUtf8());
+    auto o=QJsonDocument::fromJson(bytes.mid(p,end-p)).object();o.insert(key,value);
+    return bytes.left(p)+QJsonDocument(o).toJson(QJsonDocument::Compact)+bytes.mid(end);
+}
+int main(int argc,char **argv){
+    QCoreApplication app(argc,argv);
+    try{
+        Script s;s.text=QStringLiteral("\n한글 English 😀👩‍💻 e\u0301 \u1100\u1161\t\u00a0\u200b\n\n끝\n");
+        s.settings=defaultSettings();s.settings->insert("blankFactor",0);
+        const auto emoji=int(s.text.indexOf(QStringLiteral("😀")));
+        s.characterRuns={{1,2,QJsonObject{{"foreground","#FFFF0000"},{"weight",700}}},{emoji,2,QJsonObject{{"highlight","#00000000"},{"italic",true},{"underline",false},{"strike",true},{"fontFamilies",QJsonArray{QStringLiteral("Test"),QStringLiteral("Fallback")}},{"fontSize",48},{"sizeUnit","px"},{"spacing",-2.5},{"spacingType","absolute"}}}};
+        s.paragraphs={{0,QJsonObject{{"rowFactor",2.5},{"initialStyle",QJsonObject{{"highlight",QJsonValue(QJsonValue::Null)}}}}},{2,QJsonObject{{"alignment","right"}}},{4,QJsonObject{{"rowFactor",3.0}}}};
+        auto enc=encode(s,true);check(enc.ok(),"native encode");
+        auto d=decode(enc.bytes);check(d.kind==Kind::Native&&d.script.text==s.text,"exact Unicode native body");
+        check(d.script.settings==s.settings&&d.script.characterRuns.size()==2&&d.script.characterRuns[1].style==s.characterRuns[1].style,"all supported style properties");
+        check(d.script.paragraphs.size()==3&&d.script.paragraphs[0].style==s.paragraphs[0].style&&d.script.paragraphs[2].index==4,"empty and terminal paragraph styles");
+        check(encode(d.script,true).bytes==enc.bytes,"deterministic native re-encode");
+        auto p=encode(s,false);check(p.ok()&&p.bytes==s.text.toUtf8(),"pure export exactly text");
+        auto pd=decode(p.bytes);check(pd.kind==Kind::Plain&&!pd.script.settings&&pd.script.characterRuns.isEmpty()&&pd.script.text==s.text,"plain value no positional or global overrides");
+        for(const auto &t:{QString(),QStringLiteral("\n"),QStringLiteral("\n\n"),QStringLiteral(" \t\n\n ")}){
+            Script x;x.text=t;x.settings=defaultSettings();auto e=encode(x,true);auto y=decode(e.bytes);
+            check(e.ok()&&y.kind==Kind::Native&&y.script.text==t&&decode(encode(x,false).bytes).script.text==t,"empty and whitespace exact roundtrip");
+        }
+        check(decode(QByteArray::fromHex("efbbbf")+enc.bytes).kind==Kind::Native,"UTF8 BOM native");
+        auto crlf=enc.bytes;crlf.replace("\n","\r\n");check(decode(crlf).kind==Kind::Native&&decode(crlf).script.text==s.text,"CRLF normalization before hash");
+        auto cr=enc.bytes;cr.replace("\n","\r");check(decode(cr).kind==Kind::Native,"lone CR normalization");
+        for(bool le:{true,false}){
+            QByteArray b=QByteArray::fromHex(le?"fffe":"feff");for(auto c:s.text){auto u=c.unicode();b.append(char(le?u&255:u>>8));b.append(char(le?u>>8:u&255));}
+            auto y=decode(b);check(y.kind==Kind::Plain&&y.script.text==s.text,"UTF16 BOM strict read");
+        }
+        for(auto b:{QByteArray::fromHex("c080"),QByteArray::fromHex("f09f"),QByteArray::fromHex("eda080"),QByteArray::fromHex("fffe00d8"),QByteArray::fromHex("feff00"),QByteArray::fromHex("fffe0000"),QByteArray("a\0b",3)})check(!decode(b).ok(),"malformed encoding or unsupported NUL rejected");
+        Script unsupported;unsupported.text=QStringLiteral("x\u2028y");check(!encode(unsupported,false).ok()&&!decode(unsupported.text.toUtf8()).ok(),"unsupported separator explicit reject");
+        unsupported.text=QStringLiteral("x\r\ny");check(!encode(unsupported,false).ok(),"noncanonical input rejected before write");
+        auto edited=decode(QByteArray("changed\n")+enc.bytes);
+        check(edited.kind==Kind::EditedBody&&edited.script.text==QStringLiteral("changed\n")+s.text&&edited.script.settings==s.settings&&edited.script.characterRuns.isEmpty()&&edited.script.paragraphs.isEmpty()&&!edited.diagnostic.isEmpty(),"body edit retains globals only");
+        check(decode(modify(enc.bytes,"version",2)).kind==Kind::Error,"unknown version");
+        check(decode(modify(enc.bytes,"textSha256","not a hash")).kind==Kind::Error,"malformed hash");
+        check(decode(modify(enc.bytes,"settings",QJsonObject{})).kind==Kind::Error,"incomplete settings");
+        check(decode(mutate(enc.bytes,"\"version\": 1","\"version\": 1, \"version\": 1")).kind==Kind::Error,"duplicate key");
+        check(decode(mutate(enc.bytes,"\"version\": 1","\"version\": 1, \"\\u0076ersion\": 1")).kind==Kind::Error,"escaped duplicate key");
+        check(decode(mutate(enc.bytes,"\"weight\": 700","\"weight\": 700, \"evil\": true")).kind==Kind::Error,"unknown style key");
+        check(decode(enc.bytes.left(enc.bytes.size()-15)).kind==Kind::Error,"truncated footer");
+        check(decode(enc.bytes+"extra").kind==Kind::Error,"suffix extra text rejected");
+        check(decode(enc.bytes,true).kind==Kind::Plain&&decode(enc.bytes,true).script.text.toUtf8()==enc.bytes,"explicit open as plain preserves entire footer");
+        auto bad=s;bad.characterRuns[1].start=emoji+1;bad.characterRuns[1].length=1;check(!encode(bad,true).ok(),"surrogate split rejected");
+        bad=s;bad.characterRuns[1].start=2;check(!encode(bad,true).ok(),"overlap rejected");
+        bad=s;bad.characterRuns[0].start=0;check(!encode(bad,true).ok(),"run crossing newline rejected");
+        bad=s;bad.characterRuns[0].length=MaxTextUnits;check(!encode(bad,true).ok(),"range overflow rejected");
+        bad=s;bad.paragraphs[2].index=5;check(!encode(bad,true).ok(),"paragraph outside body");
+        QJsonArray invalidRuns{QJsonObject{{"start",emoji+1},{"length",1},{"style",QJsonObject{{"italic",true}}}}};
+        check(decode(modify(enc.bytes,"characterRuns",invalidRuns)).kind==Kind::Error,"reader validates surrogate ranges");
+        invalidRuns.append(QJsonObject{{"start",0},{"length",1},{"style",QJsonObject{{"italic",true}}}});
+        check(decode(modify(enc.bytes,"characterRuns",invalidRuns)).kind==Kind::Error,"reader validates ordering");
+        Script marker;marker.text=QStringLiteral("prose")+header()+QStringLiteral("not metadata\n");marker.settings=defaultSettings();
+        check(decode(encode(marker,false).bytes).kind==Kind::Plain,"ordinary marker prose");
+        check(decode(encode(marker,true).bytes).script.text==marker.text,"marker collision with valid suffix");
+        marker.text=QStringLiteral("body\n\n--- [프롬프터 설정값] ---\n{\"c\":{}}");
+        check(decode(encode(marker,false).bytes).kind==Kind::LegacyNeedsConversion&&decode(encode(marker,false).bytes,true).script.text==marker.text,"legacy routed without dropping content");
+        marker.text=QStringLiteral("body\n\n=== [STUDIO_PROMPTER_PROJECT_SETTINGS_DO_NOT_EDIT_BELOW] ===\n{\"config\":{}}");
+        check(decode(encode(marker,false).bytes).kind==Kind::LegacyNeedsConversion,"older marker routed");
+        check(decode(encode(marker,true).bytes).script.text==marker.text,"legacy marker inside native body");
+        Script deep;deep.text="x";deep.settings=defaultSettings();auto base=encode(deep,true);
+        check(decode(mutate(base.bytes,"\"version\": 1",QByteArray("\"version\": ")+QByteArray(40,'[')+"1"+QByteArray(40,']'))).kind==Kind::Error,"depth bound");
+        for(int n:{100000,MaxTextUnits}){
+            Script x;x.text=QString(n,u'가');x.settings=defaultSettings();QElapsedTimer timer;timer.start();
+            auto e=encode(x,true);auto y=decode(e.bytes);check(e.ok()&&y.kind==Kind::Native&&y.script.text==x.text,"large exact roundtrip");
+            std::cout<<"TXT_METRICS units="<<n<<" bytes="<<e.bytes.size()<<" roundtrip_ms="<<timer.elapsed()<<"\n";
+        }
+        Script huge;huge.text=QString(MaxTextUnits+1,u'x');check(!encode(huge,false).ok()&&!decode(huge.text.toUtf8()).ok(),"document limit");
+        check(!decode(QByteArray(MaxFileBytes+1,'x')).ok(),"file byte limit");
+        std::cout<<"TXT_CODEC_TESTS_PASS checks="<<checks<<"\n";return 0;
+    }catch(const std::exception &e){std::cerr<<"TXT_CODEC_FAIL "<<e.what()<<"\n";return 1;}
+}

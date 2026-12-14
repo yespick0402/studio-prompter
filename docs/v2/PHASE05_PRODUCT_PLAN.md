@@ -47,3 +47,6 @@ Inspect professional dark style, toolbar order, editor/preview split, bottom pla
 
 ## PHASE05-03A proposal
 - Actual legacy and native source investigation recorded in PHASE05_TXT_FORMAT_PLAN.md. Proposed versioned human-readable native footer, legacy compact/old delimiter import, pure TXT and fail-safe handling, tests and substage split; compatibility not yet tested. v0.5.6 unchanged, design only; no new CI. Next 05-03B codec after proposal review; 05-04 lifecycle before real file actions.
+
+## PHASE05-03B candidate
+- User approved 05-03A. v0.5.7 independent validated value-model codec and dedicated CTest; no live file actions or engine changes. Actual compatibility converter 05-03C, native capture/restore 05-03D, lifecycle 05-04. Both OS CI pending; preserve 225 integration checks and engine regressions.

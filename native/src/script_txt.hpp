@@ -1,0 +1,38 @@
+#pragma once
+#include <QByteArray>
+#include <QString>
+#include <QJsonObject>
+#include <QVector>
+#include <optional>
+
+namespace prompter::txt {
+constexpr int MaxTextUnits=1000000;
+constexpr qsizetype MaxFileBytes=64ll*1024*1024;
+// Portable value model only. No QTextDocument, paths, I/O, or renderer.
+// Every JSON property is allowlisted and validated by the codec.
+struct CharacterRun { int start=0,length=0; QJsonObject style; };
+struct Paragraph { int index=0; QJsonObject style; };
+struct Script {
+    QString text;
+    std::optional<QJsonObject> settings;
+    QVector<CharacterRun> characterRuns;
+    QVector<Paragraph> paragraphs;
+};
+enum class Kind { Error, Plain, Native, EditedBody, LegacyNeedsConversion };
+struct DecodeResult {
+    Kind kind=Kind::Error;
+    Script script;
+    QString diagnostic;
+    bool ok() const {return kind==Kind::Plain||kind==Kind::Native||kind==Kind::EditedBody;}
+};
+struct EncodeResult {
+    QByteArray bytes;
+    QString diagnostic;
+    bool ok() const{return diagnostic.isEmpty();}
+};
+QString header();
+QString footer();
+QJsonObject defaultSettings();
+DecodeResult decode(const QByteArray &bytes,bool forcePlain=false);
+EncodeResult encode(const Script &script,bool includeSettings);
+}
