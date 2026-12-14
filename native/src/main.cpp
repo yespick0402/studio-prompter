@@ -1,5 +1,6 @@
 #include "document.hpp"
 #include "script_document.hpp"
+#include "script_file.hpp"
 #include "layout.hpp"
 #include "playback.hpp"
 #include "surface.hpp"
@@ -51,6 +52,14 @@
 #include <QScreen>
 #include <QSignalBlocker>
 #include <QMessageBox>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QMenuBar>
+#include <QMenu>
+#include <QAction>
+#include <QCloseEvent>
+#include <QCryptographicHash>
+#include <QTemporaryDir>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFormLayout>
@@ -255,14 +264,28 @@ private:
 class Lab final : public QWidget {
 public:
     Lab(){
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.14"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.15"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *header=new QHBoxLayout;header->setSpacing(7);main->addLayout(header);
         auto *brand=new QLabel(QStringLiteral("STUDIO PROMPTER  PRO 2.0"));brand->setObjectName("productBrand");header->addWidget(brand);
-        auto *fileName=new QLabel(QStringLiteral("시험 대본 · 저장 미구현"));fileName->setObjectName("fileStatus");header->addWidget(fileName);header->addStretch();
-        for(const auto &name:{QStringLiteral("새 파일"),QStringLiteral("열기"),QStringLiteral("저장")}){
-            auto *b=new QPushButton(name);b->setEnabled(false);b->setToolTip(QStringLiteral("PHASE 05-03/04에서 구현"));header->addWidget(b);
+        fileStatus_=new QLabel;fileStatus_->setObjectName("fileStatus");fileStatus_->setTextFormat(Qt::PlainText);fileStatus_->setFixedWidth(180);header->addWidget(fileStatus_);header->addStretch();
+        auto *menuBar=new QMenuBar(this);main->setMenuBar(menuBar);auto *files=menuBar->addMenu(QStringLiteral("파일"));
+        auto action=[&](const QString &label,const char *name,const QKeySequence &shortcut,std::function<void()> fn){
+            auto *a=files->addAction(label);a->setObjectName(name);if(!shortcut.isEmpty())a->setShortcut(shortcut);
+            connect(a,&QAction::triggered,this,[fn]{if(!QApplication::activeModalWidget())fn();});return a;
+        };
+        auto *newAction=action(QStringLiteral("새 파일"),"fileNew",QKeySequence(QKeySequence::New),[this]{newFile();});
+        auto *openAction=action(QStringLiteral("열기"),"fileOpen",QKeySequence(QKeySequence::Open),[this]{openFile();});
+        auto *saveAction=action(QStringLiteral("저장"),"fileSave",QKeySequence(QKeySequence::Save),[this]{saveFile();});
+        action(QStringLiteral("다른 이름으로 저장"),"fileSaveAs",QKeySequence(QKeySequence::SaveAs),[this]{saveFileAs(false);});
+        action(QStringLiteral("순수 TXT 내보내기"),"fileExport",QKeySequence(),[this]{saveFileAs(true);});
+        files->addSeparator();
+        action(QStringLiteral("순수 텍스트로 열기 (설정 해석 안 함)"),"fileOpenPlain",QKeySequence(),[this]{openFile(txt::TextEncoding::Unicode,true);});
+        action(QStringLiteral("CP949로 열기"),"fileOpenCP949",QKeySequence(),[this]{openFile(txt::TextEncoding::CP949);});
+        action(QStringLiteral("EUC-KR로 열기"),"fileOpenEUCKR",QKeySequence(),[this]{openFile(txt::TextEncoding::EUCKR);});
+        for(auto *a:{newAction,openAction,saveAction}){
+            auto *b=new QPushButton(a->text());b->setObjectName(a->objectName()+"Button");header->addWidget(b);connect(b,&QPushButton::clicked,a,&QAction::trigger);
         }
         auto *settingsButton=new QPushButton(QStringLiteral("설정"));settingsButton->setObjectName("productSettings");header->addWidget(settingsButton);
         auto *output=new QPushButton(QStringLiteral("송출 테스트창"));output->setObjectName("output");output->setProperty("primary",true);header->addWidget(output);
@@ -412,7 +435,11 @@ public:
         auto *closeDiagnostics=new QPushButton(QStringLiteral("닫기"));diagnosticLayout->addWidget(closeDiagnostics);
         connect(closeDiagnostics,&QPushButton::clicked,diagnostics_,&QDialog::hide);
         connect(copyMetrics,&QPushButton::clicked,this,[this]{refreshStatus();refreshMetrics();QApplication::clipboard()->setText(QStringLiteral("Engine Lab %1 · Qt %2 · %3\n").arg(QCoreApplication::applicationVersion(),QString::fromLatin1(qVersion()),QGuiApplication::platformName())+status_->text()+"\n"+QStringLiteral("재생 중 편집창 따라가기: %1\n").arg(followEditorToggle_->isChecked()?QStringLiteral("ON"):QStringLiteral("OFF"))+metrics_->toPlainText());});
-        connect(longText,&QPushButton::clicked,this,[this]{if(!editor_->document()->isEmpty()&&QMessageBox::question(this,QStringLiteral("시험 대본"),QStringLiteral("현재 대본을 시험 대본으로 교체할까요? 저장 기능은 없습니다."))!=QMessageBox::Yes)return;playback_.reset();QString t;for(int i=0;t.size()<100000;++i)t+=QStringLiteral("%1 번째 문단입니다. 한글과 English 123을 함께 확인합니다. 안정적인 송출을 검증합니다.\n\n").arg(i+1);editor_->setPlainText(t);applyAlignment(*editor_->document(),QTextCursor(editor_->document()),Qt::AlignHCenter);});
+        connect(longText,&QPushButton::clicked,this,[this]{
+            if(QMessageBox::question(this,QStringLiteral("시험 대본"),QStringLiteral("현재 대본을 시험 대본으로 교체할까요?"),QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
+            txt::Script draft;for(int i=0;draft.text.size()<100000;++i)draft.text+=QStringLiteral("%1 번째 문단입니다. 한글과 English 123을 함께 확인합니다. 안정적인 송출을 검증합니다.\n\n").arg(i+1);
+            QString why;if(!replaceDraft(draft,true,[this]{return confirmLeave();},why)&&!why.isEmpty())fileError(why);
+        });
         // Editor cursor selection remains available when toolbar takes focus.
         auto fmt=[this](const QTextCharFormat &f){applyCharacter(*editor_->document(),editor_->textCursor(),f);};
         connect(font,&QFontComboBox::currentFontChanged,this,[fmt](const QFont &f){QTextCharFormat c;c.setFontFamilies({f.family()});fmt(c);});
@@ -461,15 +488,19 @@ public:
             options();outSurface_->setPosition(displayPosition_);output_->show();
         });
         connect(timeline_,&QSlider::valueChanged,this,[this](int v){pendingFollow_=-1;playback_.seek(playback_.end()*v/10000.0);syncEditorFromPreview();refreshDisplay();});
-        refreshToolbar();applyPromptBackground(Qt::black);
+        refreshToolbar();applyPromptBackground(Qt::black);markFileClean();
         setFocusPolicy(Qt::StrongFocus);qApp->installEventFilter(this);
         changeClock_.start();startLayout();clock_.start();timer_.setTimerType(Qt::PreciseTimer);timer_.setInterval(8);
         connect(&timer_,&QTimer::timeout,this,[this]{tick();});timer_.start();
     }
-    // Integration uses real widget slots and event loop; no test data written except the explicit report.
+    // Integration uses real widget slots and isolated temporary files plus the explicit report.
     int integration(QTextStream &log);
     ~Lab() override{qApp->removeEventFilter(this);timer_.stop();worker_.cancel();}
 protected:
+    void closeEvent(QCloseEvent *e) override{
+        if(!confirmLeave()){e->ignore();return;}
+        playback_.pause();if(output_)output_->close();e->accept();
+    }
     bool eventFilter(QObject *obj,QEvent *event) override{
         // Switching apps/windows does not interrupt playback.
         if(event->type()!=QEvent::KeyPress&&event->type()!=QEvent::KeyRelease)return QWidget::eventFilter(obj,event);
@@ -497,6 +528,7 @@ protected:
 private:
     void bindDocumentSignals(){
         auto *doc=editor_->document();
+        connect(doc,&QTextDocument::modificationChanged,this,[this](bool){refreshFileStatus();});
         connect(doc,&QTextDocument::contentsChange,this,[this](int at,int removed,int added){if(snapshot_&&removed!=added)edits_.append(TextEdit{at,removed,added});});
         connect(doc,&QTextDocument::contentsChanged,this,[this]{
             if(backgroundHistorySignal_)backgroundHistorySignal_=false;
@@ -534,6 +566,124 @@ private:
         applyPromptBackground(staged.background);
         findRefresh_.stop();refreshFindResult();refreshToolbar();refreshControls();
         diagnostic.clear();startLayout();return true;
+    }
+    // File lifecycle state belongs to this live document. All destructive
+    // actions pass a guard; file errors cannot change path or clean history.
+    QByteArray scriptDigest()const{
+        const auto captured=captureCurrentScript();
+        if(!captured.ok())return {};
+        const auto encoded=txt::encode(captured.script,true);
+        return encoded.ok()?QCryptographicHash::hash(encoded.bytes,QCryptographicHash::Sha256):QByteArray{};
+    }
+    bool dirtyCurrent()const{
+        if(editor_->document()->isModified()||cleanDigest_.isEmpty())return true;
+        return scriptDigest()!=cleanDigest_;
+    }
+    void refreshFileStatus(){
+        if(!fileStatus_||!editor_)return;
+        const QString name=activeFile_?QFileInfo(activeFile_->path).fileName():QStringLiteral("제목 없음");
+        const bool dirty=editor_->document()->isModified()||cleanDigest_.isEmpty();
+        const QString full=name+(dirty?QStringLiteral(" *"):QString())+(sourceProtected_?QStringLiteral(" · 원본 보호"):QString());
+        fileStatus_->setText(fileStatus_->fontMetrics().elidedText(full,Qt::ElideMiddle,fileStatus_->width()));
+        fileStatus_->setToolTip((activeFile_?activeFile_->path:name)+(dirty?QStringLiteral("\n저장되지 않은 변경 사항"):QString())+(sourceProtected_?QStringLiteral("\n다른 이름으로 저장만 허용"):QString()));
+    }
+    void markFileClean(){
+        cleanDigest_=scriptDigest();editor_->document()->setModified(false);refreshFileStatus();
+    }
+    static bool sameDestination(const QString &a,const QString &b){
+        // Conservative case-insensitive alias refusal on supported desktops.
+        return !a.isEmpty()&&!b.isEmpty()&&a.compare(b,Qt::CaseInsensitive)==0;
+    }
+    void fileError(const QString &why){
+        QMessageBox::warning(this,QStringLiteral("파일 처리 실패"),QStringLiteral("현재 대본은 유지됩니다.\n\n")+why);
+    }
+    bool persistObserved(const txt::FileStamp &observed,bool plain,QString &why){
+        auto expected=observed;
+        if(activeFile_&&sameDestination(activeFile_->path,observed.path)){
+            if(plain||sourceProtected_){why=QStringLiteral("현재 원본 파일을 덮어쓸 수 없습니다. 다른 경로를 선택하세요.");return false;}
+            // Save As must not be an escape hatch around a stale source stamp.
+            expected=*activeFile_;
+        }
+        txt::EncodeResult encoded;
+        if(plain)encoded=txt::exportPlainDocument(*editor_->document());
+        else {
+            auto cap=captureCurrentScript();
+            if(!cap.ok()){why=cap.diagnostic;return false;}
+            encoded=txt::encode(cap.script,true);
+        }
+        if(!encoded.ok()){why=encoded.diagnostic;return false;}
+        const auto written=txt::writeFileAtomic(expected,encoded.bytes);
+        if(!written.ok()){
+            why=(written.status==txt::WriteStatus::Conflict?QStringLiteral("파일이 외부에서 변경 또는 삭제되었습니다. 다른 이름으로 저장하세요.\n"):QString())+written.diagnostic;return false;
+        }
+        if(!plain){activeFile_=written.stamp;sourceProtected_=false;cleanDigest_=QCryptographicHash::hash(encoded.bytes,QCryptographicHash::Sha256);editor_->document()->setModified(false);refreshFileStatus();}
+        why.clear();return true;
+    }
+    bool saveFileAs(bool plain){
+        if(plain&&QMessageBox::question(this,QStringLiteral("순수 TXT 내보내기"),QStringLiteral("텍스트만 저장합니다. 서식과 설정은 제외되며 현재 대본과 저장 상태는 유지됩니다."))!=QMessageBox::Yes)return false;
+        QString suggested=activeFile_?activeFile_->path:QStringLiteral("대본.txt");
+        if(activeFile_&&(plain||sourceProtected_)){
+            QFileInfo info(activeFile_->path);suggested=info.absolutePath()+"/"+info.completeBaseName()+(plain?"-plain.txt":"-v2.txt");
+        }
+        QString path=QFileDialog::getSaveFileName(this,plain?QStringLiteral("순수 TXT 내보내기"):QStringLiteral("다른 이름으로 저장"),suggested,QStringLiteral("텍스트 파일 (*.txt)"),nullptr,QFileDialog::DontConfirmOverwrite);
+        if(path.isEmpty())return false;
+        if(QFileInfo(path).suffix().isEmpty())path+=".txt";
+        const auto observed=txt::readFile(path);
+        if(observed.stamp.state==txt::FileState::Error){fileError(observed.diagnostic);return false;}
+        if(activeFile_&&sameDestination(activeFile_->path,observed.stamp.path)&&(plain||sourceProtected_)){fileError(QStringLiteral("원본과 다른 경로를 선택하세요."));return false;}
+        if(observed.stamp.state==txt::FileState::Present&&QMessageBox::question(this,QStringLiteral("덮어쓰기 확인"),QStringLiteral("다음 파일을 교체할까요?\n")+observed.stamp.path,QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return false;
+        QString why;if(!persistObserved(observed.stamp,plain,why)){fileError(why);return false;}
+        return true;
+    }
+    bool saveFile(){
+        if(!activeFile_||sourceProtected_)return saveFileAs(false);
+        QString why;if(!persistObserved(*activeFile_,false,why)){fileError(why);return false;}return true;
+    }
+    bool confirmLeave(){
+        if(!dirtyCurrent())return true;
+        const auto decision=QMessageBox::warning(this,QStringLiteral("저장되지 않은 대본"),QStringLiteral("현재 대본의 변경 사항을 저장할까요?"),QMessageBox::Save|QMessageBox::Discard|QMessageBox::Cancel,QMessageBox::Cancel);
+        return decision==QMessageBox::Discard||(decision==QMessageBox::Save&&saveFile());
+    }
+    bool replaceDraft(const txt::Script &draft,bool dirty,const std::function<bool()> &permit,QString &why){
+        why.clear();
+        if(!permit())return false;
+        if(!installScript(draft,why))return false;
+        activeFile_.reset();sourceProtected_=false;markFileClean();
+        if(dirty)editor_->document()->setModified(true);
+        refreshFileStatus();return true;
+    }
+    void newFile(){
+        QString why;txt::Script empty;
+        if(!replaceDraft(empty,false,[this]{return confirmLeave();},why)&&!why.isEmpty())fileError(why);
+    }
+    bool loadObserved(const txt::FileRead &observed,const txt::DecodeResult &decoded,bool protect,const std::function<bool()> &permit,QString &why){
+        why.clear();
+        if(!observed.ok()||!decoded.ok()){why=observed.ok()?decoded.diagnostic:observed.diagnostic;return false;}
+        // Preflight before prompting to abandon the current document.
+        {
+            const auto stage=txt::stageDocument(decoded.script,txt::liveBaseline(*editor_->document(),background_));
+            if(!stage.ok()){why=stage.diagnostic;return false;}
+        }
+        if(!permit())return false;
+        const auto again=txt::readFile(observed.stamp.path);
+        if(!again.ok()||!txt::sameStamp(observed.stamp,again.stamp)){why=QStringLiteral("파일이 열기 도중 변경되었습니다. 다시 열어 주세요.");return false;}
+        if(!installScript(decoded.script,why))return false;
+        activeFile_=observed.stamp;sourceProtected_=protect;markFileClean();return true;
+    }
+    void openFile(txt::TextEncoding encoding=txt::TextEncoding::Unicode,bool forcePlain=false){
+        const auto path=QFileDialog::getOpenFileName(this,QStringLiteral("TXT 파일 열기"),activeFile_?activeFile_->path:QString(),QStringLiteral("텍스트 파일 (*.txt);;모든 파일 (*)"));
+        if(path.isEmpty())return;
+        const auto observed=txt::readFile(path);
+        if(!observed.ok()){fileError(observed.diagnostic.isEmpty()?QStringLiteral("파일을 읽을 수 없습니다."):observed.diagnostic);return;}
+        auto decoded=txt::decode(observed.bytes,forcePlain,encoding);
+        if(decoded.kind==txt::Kind::LegacyNeedsConversion)decoded=txt::importLegacy(observed.bytes,encoding);
+        if(!decoded.ok()){fileError(decoded.diagnostic+QStringLiteral("\n파일 메뉴에서 인코딩 또는 순수 텍스트 열기를 명시적으로 선택할 수 있습니다."));return;}
+        const bool protect=forcePlain||encoding!=txt::TextEncoding::Unicode||decoded.kind!=txt::Kind::Native;
+        if(protect||!decoded.diagnostic.isEmpty()){
+            const QString msg=QStringLiteral("원본을 보호하기 위해 다른 이름으로 저장합니다.\n")+decoded.diagnostic;
+            if(QMessageBox::question(this,QStringLiteral("TXT 가져오기"),msg)!=QMessageBox::Yes)return;
+        }
+        QString why;if(!loadObserved(observed,decoded,protect,[this]{return confirmLeave();},why)&&!why.isEmpty())fileError(why);
     }
     Qt::CaseSensitivity findSensitivity()const{return findCase_->isChecked()?Qt::CaseSensitive:Qt::CaseInsensitive;}
     QString findNeedle()const{return decodeSearchField(findQuery_->text());}
@@ -600,7 +750,7 @@ private:
         auto *keys=page(QStringLiteral("재생·단축키"),QStringLiteral("현재 검증된 줄 이동 설정을 사용할 수 있습니다. 전체 단축키는 PHASE 07에서 구현합니다."));
         auto *line=new QPushButton(QStringLiteral("줄 이동 설정"));line->setObjectName("lineSettings");keys->insertWidget(1,line);connect(line,&QPushButton::clicked,this,[this]{editLineKeys();});
         page(QStringLiteral("프리셋"),QStringLiteral("사용자 프리셋 관리, 기본 지정 및 TXT 입출력은 PHASE 07에서 구현합니다."));
-        page(QStringLiteral("파일·복구"),QStringLiteral("TXT 파일 저장·불러오기 및 자동 복구는 PHASE 05-03/04에서 구현합니다."));
+        page(QStringLiteral("파일·복구"),QStringLiteral("TXT 파일 저장·불러오기를 지원합니다. 자동 복구는 아직 구현되지 않았으므로 중요한 대본은 수동으로 저장하세요."));
         auto *advanced=page(QStringLiteral("고급·진단"),QStringLiteral("현재 엔진의 성능 진단을 확인할 수 있습니다."));
         auto *open=new QPushButton(QStringLiteral("성능 진단 열기"));advanced->insertWidget(1,open);
         connect(open,&QPushButton::clicked,&dialog,&QDialog::accept);
@@ -935,6 +1085,7 @@ private:
         measure(4);timing_.observeStages(stages);
     }
     TickTiming timing_;double statusElapsed_=.10,metricsElapsed_=.25;
+    QLabel *fileStatus_=nullptr;std::optional<txt::FileStamp> activeFile_;QByteArray cleanDigest_;bool sourceProtected_=false;
     QColor background_=Qt::black;bool toolbarRefreshQueued_=false,backgroundHistorySignal_=false;
     QCheckBox *followEditorToggle_=nullptr;
     QWidget *findPanel_=nullptr;QLineEdit *findQuery_=nullptr,*findReplacement_=nullptr;QCheckBox *findCase_=nullptr,*findIgnoreBreaks_=nullptr;QLabel *findResult_=nullptr;QTimer findRefresh_;
@@ -1676,6 +1827,63 @@ int Lab::integration(QTextStream &log){
         check(verifyPair(0,p0,o0),"actual preview and output exact pixels at start");
         check(verifyPair(samplePos,p1,o1),"actual preview and output exact pixels at later paragraph");
         log<<"TXT_RENDER_MATCH rows="<<snapshot_->rows.size()<<" samples=2 surfaces=2 exact=1\n";log.flush();
+
+
+        // B: exercise the actual live lifecycle with private temporary files.
+        // Dialog decisions are injected only at the guard boundary; writes,
+        // decoding, install, state, native undo and real file bytes are real.
+        QTemporaryDir fileSandbox;
+        check(fileSandbox.isValid(),"file lifecycle isolated temporary directory");
+        check(findChild<QAction*>("fileNew")&&findChild<QAction*>("fileOpen")&&findChild<QAction*>("fileSave")&&findChild<QAction*>("fileSaveAs")&&findChild<QAction*>("fileExport")&&button("fileSaveButton")->isEnabled(),"file menu and primary actions enabled");
+        auto allow=[] {return true;};auto deny=[] {return false;};
+        txt::Script fileDraft;fileDraft.text=QStringLiteral("저장 대본 ABC\n\n끝");
+        check(replaceDraft(fileDraft,true,allow,why)&&!activeFile_&&dirtyCurrent(),"new unsaved draft state");
+        auto firstPath=fileSandbox.filePath(QStringLiteral("한글 원본.txt"));auto firstStamp=txt::readFile(firstPath).stamp;
+        const auto *firstDoc=editor_->document();const auto firstRevision=revision_;
+        check(persistObserved(firstStamp,false,why)&&activeFile_&&!sourceProtected_&&!dirtyCurrent()&&editor_->document()==firstDoc&&revision_==firstRevision,"Save As binds committed file without replacing editor");
+        const auto firstBytes=txt::readFile(firstPath).bytes;
+        check(txt::decode(firstBytes).kind==txt::Kind::Native&&txt::decode(firstBytes).script.text==fileDraft.text,"saved native file exact text");
+        select(0,0);editor_->insertPlainText(QStringLiteral("수정 "));
+        check(dirtyCurrent()&&editor_->document()->isUndoAvailable(),"edit marks active file dirty");
+        editor_->undo();check(!dirtyCurrent(),"undo to saved point clears dirty");
+        editor_->redo();check(dirtyCurrent(),"redo away from saved point marks dirty");
+        const auto dirtyBytes=scriptDigest();const auto dirtyUndo=editor_->document()->availableUndoSteps();const auto dirtyRedo=editor_->document()->availableRedoSteps();
+        const auto dirtyPath=activeFile_->path;
+        check(!replaceDraft(txt::Script{},false,deny,why)&&why.isEmpty()&&dirtyCurrent()&&scriptDigest()==dirtyBytes&&activeFile_->path==dirtyPath,"cancel new preserves active dirty document");
+        auto exportPath=fileSandbox.filePath("plain.txt");
+        check(persistObserved(txt::readFile(exportPath).stamp,true,why)&&txt::readFile(exportPath).bytes==editor_->toPlainText().toUtf8()&&dirtyCurrent()&&activeFile_->path==dirtyPath&&scriptDigest()==dirtyBytes&&editor_->document()->availableUndoSteps()==dirtyUndo&&editor_->document()->availableRedoSteps()==dirtyRedo,"pure export preserves path dirty and history");
+        check(!persistObserved(*activeFile_,true,why)&&txt::readFile(firstPath).bytes==firstBytes,"pure export cannot overwrite active source");
+        auto outside=txt::readFile(firstPath);
+        check(txt::writeFileAtomic(outside.stamp,QByteArray("external change")).ok(),"external modification fixture");
+        check(!persistObserved(*activeFile_,false,why)&&dirtyCurrent()&&activeFile_->path==dirtyPath&&txt::readFile(firstPath).bytes=="external change","save conflict preserves external bytes and current edits");
+        check(!persistObserved(txt::readFile(firstPath).stamp,false,why)&&txt::readFile(firstPath).bytes=="external change","Save As same path cannot bypass conflict");
+        check(!persistObserved(txt::readFile(fileSandbox.filePath("missing/child.txt")).stamp,false,why)&&dirtyCurrent()&&activeFile_->path==dirtyPath,"failed write preserves path and dirty state");
+        auto secondPath=fileSandbox.filePath("saved-copy.txt");
+        check(persistObserved(txt::readFile(secondPath).stamp,false,why)&&!dirtyCurrent()&&activeFile_->path==txt::readFile(secondPath).stamp.path&&editor_->document()->availableUndoSteps()==dirtyUndo,"Save As to another file clears dirty and preserves undo");
+        // Custom canvas setting participates in dirty tracking too.
+        const auto beforeCanvas=background_;setPromptBackground(QColor("#ABCDEF"));
+        check(dirtyCurrent(),"canvas background change marks file dirty");
+        editor_->undo();check(background_==beforeCanvas&&!dirtyCurrent(),"background undo to saved point clears dirty");
+        auto plainRead=txt::readFile(exportPath);auto plainDecoded=txt::decode(plainRead.bytes);
+        select(0,0);editor_->insertPlainText("X");
+        const auto preOpen=scriptDigest();
+        check(!loadObserved(plainRead,plainDecoded,true,deny,why)&&why.isEmpty()&&dirtyCurrent()&&scriptDigest()==preOpen,"cancel open preserves unsaved edits");
+        auto invalidDecoded=txt::decode(QByteArray("\xff",1));int prompted=0;
+        check(!loadObserved(plainRead,invalidDecoded,true,[&]{++prompted;return true;},why)&&prompted==0&&scriptDigest()==preOpen,"invalid file rejected before dirty confirmation");
+        auto staleRead=plainRead;check(txt::writeFileAtomic(plainRead.stamp,QByteArray("changed")).ok(),"open race fixture");
+        check(!loadObserved(staleRead,plainDecoded,true,allow,why)&&scriptDigest()==preOpen&&dirtyCurrent(),"open rejects changed source after guard");
+        plainRead=txt::readFile(exportPath);plainDecoded=txt::decode(plainRead.bytes);
+        check(loadObserved(plainRead,plainDecoded,true,allow,why)&&sourceProtected_&&!dirtyCurrent()&&editor_->toPlainText()=="changed","plain open installs protected source cleanly");
+        select(0,0);editor_->insertPlainText("draft ");
+        check(!persistObserved(*activeFile_,false,why)&&txt::readFile(exportPath).bytes=="changed"&&dirtyCurrent(),"imported original cannot be overwritten");
+        const auto importedPath=fileSandbox.filePath("import-v2.txt");
+        check(persistObserved(txt::readFile(importedPath).stamp,false,why)&&!sourceProtected_&&!dirtyCurrent()&&txt::readFile(exportPath).bytes=="changed","import migration writes distinct native file");
+        auto nativeRead=txt::readFile(secondPath);auto nativeDecoded=txt::decode(nativeRead.bytes);
+        check(loadObserved(nativeRead,nativeDecoded,false,allow,why)&&!sourceProtected_&&!dirtyCurrent()&&activeFile_->path==nativeRead.stamp.path,"native reopen binds original stamp");
+        select(0,0);editor_->insertPlainText("A");
+        check(saveFile()&&!dirtyCurrent()&&txt::decode(txt::readFile(secondPath).bytes).script.text.startsWith("A"),"actual Save command commits to native source");
+        check(replaceDraft(txt::Script{},false,allow,why)&&!activeFile_&&!sourceProtected_&&!dirtyCurrent()&&editor_->toPlainText().isEmpty(),"new file resets active path and clean baseline");
+        log<<"FILE_LIFECYCLE_PASS isolated=1\n";log.flush();
 
         // Destructor cancels and joins in-flight worker; CI process exit is the final check.
         editor_->setPlainText(text+" FINAL");startLayout();
