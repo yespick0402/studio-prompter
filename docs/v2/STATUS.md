@@ -1,11 +1,11 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-14 KST
-현재 단계: PHASE 04 — R7 혼합 서식 안내 개선 및 CI 검증
+현재 단계: PHASE 04 — R8 성능 진단 보강 및 상태 갱신 최적화
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
 정식 2.0 배포: 없음
-신규 C++/Qt: Qt 6.12.1; v0.4.6 양 OS 115/115 PASS, Windows 혼합 안내만 실패; v0.4.7 후보
+신규 C++/Qt: Qt 6.12.1; v0.4.7 양 OS 122/122 PASS, Windows 혼합 검출 성공; v0.4.8 후보
 
 ## 확정된 사항
 - 기존 기능은 참고하고 UI/내부 엔진은 새로 설계한다. C++ + Qt 6 + CMake 방향, 웹 브라우저 엔진 미사용.
@@ -19,7 +19,7 @@
 | 01 기능 기획 | 완료 | 사용자 R1 기능 범위 승인 및 R2 A안 확정; PHASE01_FEATURE_PLAN.md |
 | 02 UI·UX | 기획 완료 | R2 이후 사용자 다음 진행 지시, R2 구현 기준 채택; 개별 사용자 실검증 미보고 |
 | 03 핵심 엔진 | 완료 | 03A–D 양 OS CI, 패키지 및 통합 검사 36/36 PASS; run 48750682947 |
-| 04 핵심 엔진 실사용 검증 | R7 수정 중 | R6 Windows 기능 16/17 성공, 혼합 안내 실패, 59.6 FPS/긴 정지 2; R7 CI 및 Mac 실사용 대기 |
+| 04 핵심 엔진 실사용 검증 | R8 성능 검증 | Windows 기능 검사 완료(보고 범위), R7 122/122 PASS; 긴 간격 진단, Mac 실사용 및 성능 검증 남음 |
 | 05 편집 | 미착수 | |
 | 06 송출 | 미착수 | |
 | 07 부가 기능 | 미착수 | |
@@ -28,9 +28,9 @@
 | 10 정식 배포 | 미착수 | |
 
 ## 다음 작업 (순서)
-1. R7 v0.4.7 양 OS CI 및 혼합 안내 실제 표시 회귀 확인. 검증된 패키지와 체크섬 확정.
-2. R7 혼합 안내에 한정한 사용자 재검사. 기존 통과 항목 유지. 실제 Mac 및 긴 정지/전체 서식 지연 검증 유지. Mac OS 단축키 충돌만 PHASE 07 이관.
-3. PHASE 04 통과 또는 명시 예외 승인 후 PHASE 05. 기존 main 유지.
+1. R8 v0.4.8 양 OS CI/진단 회귀 및 패키지 무결성 확인. 실제 검사 결과와 체크섬 기록.
+2. Windows/Mac 동일 조건 재생 진단(따라가기 ON/OFF, 부분/전체 수정, 긴 간격 재생/정지 구분) 및 성능 확인. 이전 통과 기능 반복 검사 불필요. Mac OS 단축키 충돌만 PHASE 07 이관.
+3. PHASE 04 통과 또는 명시 예외 승인 후 PHASE 05 편집/대본 관리 및 제품 UI 기초. 시안 검토 및 디자인 품질 기준 유지. 기존 main 보존.
 
 ## 결정·변경 기록
 - 2026-12-11: 기존 프로그램은 기능 만족도가 높지만 설정 복잡성, 송출 끊김 및 부분 서식 오류가 있어 신규 엔진/화면 재개발 방향을 합의했다. 최종 목표와 단계별 검증 계획을 GitHub에 저장하도록 요청받았다.
@@ -265,3 +265,9 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 
 ## R7 CI checkpoint (2026-12-14)
 - Source 1cada751743fd8e2f22530ab2e26ff267ec04813, run https://github.com/yespick0402/studio-prompter/actions/runs/49211858659; observed source-notices completed/success; build (windows-2022, win64_msvc2022_64, windows-x64) in_progress/pending; build (macos-15, clang_64, mac-arm64) in_progress/pending. Main verified unchanged. R6 accepted sample package; user reports mixed notice failure despite CI success. R7 not accepted until both platform compilation/core/extracted app integration and package integrity pass. Inspect named attribute, queued signal, full-width geometry, reversed/uniform/cleared selection tests, and previous regression reports. Then provide verified artifacts and focused mixed notice checks; no claim physical fix yet. Windows remaining performance and Mac physical test gates stay open.
+
+## PHASE 04 R7 accepted / R8 diagnostic and UI direction (2026-12-14)
+- R7 source 1cada751743fd8e2f22530ab2e26ff267ec04813; run https://github.com/yespick0402/studio-prompter/actions/runs/49211858659 completed success. Both OS core/package/extracted integration 122/122 PASS. Windows job 151393336495 artifact 16716829675 inner SHA256 65c78a15e0437a241a744621e695747c9c260d09ac074c222bf4a2dbcc8db7c0 evidence 16716907863 core 16716139580; Mac job 151393336519 artifact 16717202502 inner SHA256 3b58c78984aa9b048311f1492605a4765cbafe624bffe93fa17a6e96cb2f69e9 evidence 16717695036 core 16716689985; Qt source 16716582843/notices 16716333553. R7 accepted sample-only. User: "혼합 검출 잘 작동해" confirms mixed detection succeeds; close R6 failure, preserve other previously passed Windows feature tests. No separate R7 physical performance report or Mac physical report.
+- User reiterated professional, premium UI, current Lab appears 1998-era; asks whether UI improvement after functionality. Confirm current Engine Lab only functional verification, not product appearance. Implementation direction: PHASE 05 introduce native professional UI foundation alongside editing/file features, PHASE 06–07 maintain cohesive styling, PHASE 08 concentrated final visual polish and user approval. Proposed aesthetic reference professional editing workstation (e.g. Resolve / Final Cut), not copying brands or implying final design approved. Consistent typography, spacing, icons, compact toolbars, panels, coherent settings dialogs, contrast, high-DPI scaling, accessible focus/keyboard states. Do not sacrifice readability, input responsiveness or performance for visual effects. Keep Qt native/no HTML. Preserve approved Phase02 workflow and later user changes. Before product UI changes show concrete design and seek visual approval; no redesign committed in R8.
+- Remaining PHASE 04 gate: actual Mac tests, long timer gap source and sustained cadence/global restyle performance. R7 CI long style publish Windows 3407.01ms Mac 2765.08ms; incremental 32.5833ms/120.605ms, hosted runner variation; not physical GPU proof. User requested next step but did not expressly waive these criteria. Do not silently mark phase complete.
+- R8 v0.4.8: reduce diagnostic/status label repaints (100ms status, 250ms metrics; fresh snapshot on copy, immediate refresh on >250ms timer gap). Avoid redundant setValue/setText/minimum calls; leave actual 8ms playback/render request timer, 32ms follow interval, safety stop, direction/speed/seek/format policy unchanged. Fixed-size GUI-thread TickTiming measures session maxima of timer gap, measured GUI stages, toolbar refresh and document capture; distinguish >250ms gap according to playing vs paused mode when next tick enters, record last gap and preceding tick stage durations. Existing cumulative long-stop counter retained. This is diagnostic context, not causality or exact time spent in GPU render; other GUI events and scheduling may contribute. No script content, no persistent telemetry. Copy current diagnostic fields. Core deterministic tests for threshold/classification/maxima; extracted integration checks live stage measurements and diagnostic copy. Retain R7 regression. CI pending.

@@ -4,6 +4,7 @@
 #include "surface.hpp"
 #include "async_layout.hpp"
 #include "frame_meter.hpp"
+#include "tick_timing.hpp"
 #include <QApplication>
 #include <QWidget>
 #include <QTextEdit>
@@ -156,7 +157,7 @@ static QStringList mixedFieldNames(const MixedFields &mixed){
 class Lab final : public QWidget {
 public:
     Lab(){
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — ENGINE LAB (PHASE 04 R7 · v0.4.7)"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — ENGINE LAB (PHASE 04 R8 · v0.4.8)"));resize(1280,760);
         auto *main=new QVBoxLayout(this);auto *top=new QHBoxLayout;
         main->addWidget(new QLabel(QStringLiteral("핵심 엔진 검증용 · 실제 방송 사용 금지 · 저장 기능 미구현")));
         main->addLayout(top);
@@ -216,8 +217,8 @@ public:
         auto *timelineStyle=new TimelineStyle;timelineStyle->setParent(timeline_);timeline_->setStyle(timelineStyle);
         main->addWidget(timeline_);
         status_=new QLabel;main->addWidget(status_);metrics_=new QLabel;metrics_->setWordWrap(true);main->addWidget(metrics_);
-        auto *copyMetrics=new QPushButton(QStringLiteral("진단 정보 복사"));main->addWidget(copyMetrics);
-        connect(copyMetrics,&QPushButton::clicked,this,[this]{QApplication::clipboard()->setText(QStringLiteral("Engine Lab %1 · Qt %2 · %3\n").arg(QCoreApplication::applicationVersion(),QString::fromLatin1(qVersion()),QGuiApplication::platformName())+status_->text()+"\n"+QStringLiteral("재생 중 편집창 따라가기: %1\n").arg(followEditorToggle_->isChecked()?QStringLiteral("ON"):QStringLiteral("OFF"))+metrics_->text());});
+        auto *copyMetrics=new QPushButton(QStringLiteral("진단 정보 복사"));copyMetrics->setObjectName("copyMetrics");main->addWidget(copyMetrics);
+        connect(copyMetrics,&QPushButton::clicked,this,[this]{refreshStatus();refreshMetrics();QApplication::clipboard()->setText(QStringLiteral("Engine Lab %1 · Qt %2 · %3\n").arg(QCoreApplication::applicationVersion(),QString::fromLatin1(qVersion()),QGuiApplication::platformName())+status_->text()+"\n"+QStringLiteral("재생 중 편집창 따라가기: %1\n").arg(followEditorToggle_->isChecked()?QStringLiteral("ON"):QStringLiteral("OFF"))+metrics_->text());});
         connect(longText,&QPushButton::clicked,this,[this]{if(!editor_->document()->isEmpty()&&QMessageBox::question(this,QStringLiteral("시험 대본"),QStringLiteral("현재 대본을 시험 대본으로 교체할까요? 저장 기능은 없습니다."))!=QMessageBox::Yes)return;playback_.reset();QString t;for(int i=0;t.size()<100000;++i)t+=QStringLiteral("%1 번째 문단입니다. 한글과 English 123을 함께 확인합니다. 안정적인 송출을 검증합니다.\n\n").arg(i+1);editor_->setPlainText(t);applyAlignment(*editor_->document(),QTextCursor(editor_->document()),Qt::AlignHCenter);});
         // Editor cursor selection remains available when toolbar takes focus.
         auto fmt=[this](const QTextCharFormat &f){applyCharacter(*editor_->document(),editor_->textCursor(),f);};
@@ -387,6 +388,7 @@ private:
     }
     void refreshToolbar(){
         if(!editor_)return;
+        QElapsedTimer measureToolbar;measureToolbar.start();
         const auto f=currentToolbarFormat();
         auto *font=findChild<QFontComboBox*>("font");auto *size=findChild<QSpinBox*>("size");
         auto *spacing=findChild<QDoubleSpinBox*>("spacing");auto *row=findChild<QDoubleSpinBox*>("row");
@@ -425,6 +427,7 @@ private:
             notice->setProperty("mixedNotice",hasMixed);
             notice->setStyleSheet(hasMixed?QStringLiteral("QLabel { color:#392700; background:#fff0c2; border:1px solid #bb8b26; border-radius:4px; }"):QString());
         }
+        timing_.observeToolbar(measureToolbar.nsecsElapsed()/1e6);
     }
     void setPromptBackground(const QColor &value){
         if(!value.isValid())return;
@@ -433,7 +436,13 @@ private:
         options();
     }
     void options(){preview_->setOptions(enter_,lead_);preview_->setBackground(background_);if(outSurface_){outSurface_->setOptions(false,lead_,mirror_,mirrorY_);outSurface_->setBackground(background_);}}
-    void refreshControls(){const QSignalBlocker b(speed_);speed_->setMinimum(std::min(0,int(playback_.speed())));speed_->setValue(int(playback_.speed()));play_->setText(playback_.mode()==Playback::Mode::Paused?QStringLiteral("재생"):QStringLiteral("정지"));}
+    void refreshControls(){
+        const QSignalBlocker b(speed_);const int value=int(playback_.speed()),minimum=std::min(0,value);
+        if(speed_->minimum()!=minimum)speed_->setMinimum(minimum);
+        if(speed_->value()!=value)speed_->setValue(value);
+        const QString label=playback_.mode()==Playback::Mode::Paused?QStringLiteral("재생"):QStringLiteral("정지");
+        if(play_->text()!=label)play_->setText(label);
+    }
     static void attachMeter(QQuickWindow *w,const std::shared_ptr<FrameMeter> &meter){
         QObject::connect(w,&QQuickWindow::frameSwapped,w,[meter]{meter->mark();},Qt::DirectConnection);
     }
@@ -444,7 +453,7 @@ private:
     void startLayout(){
         if(worker_.busy()||!layoutDirty_)return;
         layoutDirty_=false;
-        try{QElapsedTimer capture;capture.start();auto input=captureLayout(*editor_->document());captureMs_=capture.nsecsElapsed()/1e6;worker_.start(std::move(input),revision_,snapshot_);}
+        try{QElapsedTimer capture;capture.start();auto input=captureLayout(*editor_->document());captureMs_=capture.nsecsElapsed()/1e6;timing_.observeCapture(captureMs_);worker_.start(std::move(input),revision_,snapshot_);}
         catch(const std::exception &e){layoutError_=QString::fromUtf8(e.what());}
     }
     void publishLayout(std::optional<LayoutResult> result){
@@ -468,27 +477,57 @@ private:
         if(!s.samples)return QStringLiteral("측정 대기");
         return QStringLiteral("%1 FPS · p95 %2 ms · 최대 %3 ms · 지연 %4/%5 (주사율 %6 Hz)").arg(s.fps,0,'f',1).arg(s.p95,0,'f',1).arg(s.max,0,'f',1).arg(s.late).arg(s.samples).arg(hz,0,'f',0);
     }
+    void refreshStatus(){
+        const auto label=!layoutError_.isEmpty()
+            ?QStringLiteral("레이아웃 오류(기존 화면 유지): ")+layoutError_
+            :QStringLiteral("레이아웃 %1/%2 %3 · 위치 %4/%5 · 긴 정지 %6").arg(snapshot_?snapshot_->generation:0).arg(revision_).arg(worker_.busy()?QStringLiteral("계산 중"):QStringLiteral("반영됨")).arg(playback_.position(),0,'f',1).arg(playback_.end(),0,'f',1).arg(playback_.stalls());
+        if(status_->text()!=label)status_->setText(label);
+    }
+    static QString stageText(const TickTiming::Stages &s){
+        return QStringLiteral("재생 %1 / 레이아웃 %2 / 편집 추적 %3 / 화면 요청 %4 / UI %5 ms").arg(s[0],0,'f',1).arg(s[1],0,'f',1).arg(s[2],0,'f',1).arg(s[3],0,'f',1).arg(s[4],0,'f',1);
+    }
+    void refreshMetrics(){
+        QString message=QStringLiteral("문서 복사 %1 ms · 계산 %2 ms · 변경→반영 %3 ms · 압축 캐시 %4 MiB · 재사용 문단 %5\n프리뷰: %6 | 송출: %7")
+            .arg(captureMs_,0,'f',1).arg(layoutMs_,0,'f',1).arg(changeMs_,0,'f',1).arg(snapshot_?double(snapshot_->compressedBytes)/1048576:0,0,'f',1).arg(snapshot_?snapshot_->reusedBlocks:0).arg(meterText(previewWindow_,previewMeter_),meterText(output_.get(),outputMeter_));
+        message+=QStringLiteral("\n250ms 초과 타이머 간격: 재생 상태 %1회 / 정지 상태 %2회 · 최대 간격 %3 ms · 최대 GUI tick %4 ms")
+            .arg(timing_.playingGaps).arg(timing_.pausedGaps).arg(timing_.maxGap,0,'f',1).arg(timing_.maxTick,0,'f',1);
+        message+=QStringLiteral("\n구간별 최대: %1 · 서식 도구 %2 ms / 문서 복사 %3 ms")
+            .arg(stageText(timing_.maxStage)).arg(timing_.maxToolbar,0,'f',1).arg(timing_.maxCapture,0,'f',1);
+        if(timing_.lastLongGap>0)message+=QStringLiteral("\n마지막 긴 간격: %1 ms (%2) · 직전 tick: %3")
+            .arg(timing_.lastLongGap,0,'f',1).arg(timing_.lastLongPlaying?QStringLiteral("재생"):QStringLiteral("정지"),stageText(timing_.lastLongPrevious));
+        if(metrics_->text()!=message)metrics_->setText(message);
+    }
     void tick(){
-        const double dt=clock_.nsecsElapsed()/1e9;clock_.restart();const bool wasPlaying=playback_.mode()!=Playback::Mode::Paused;playback_.advance(dt);
-        pollLayout();
+        const double dt=clock_.nsecsElapsed()/1e9;clock_.restart();
+        const bool wasPlaying=playback_.mode()!=Playback::Mode::Paused;
+        timing_.observeGap(dt*1000,wasPlaying);
+        QElapsedTimer stage;stage.start();TickTiming::Stages stages{};
+        auto measure=[&](size_t index){stages[index]=stage.nsecsElapsed()/1e6;stage.restart();};
+        playback_.advance(dt);measure(0);
+        pollLayout();measure(1);
         if(followEditorToggle_->isChecked()&&(wasPlaying||playback_.mode()!=Playback::Mode::Paused)){
             followElapsed_+=dt;if(followElapsed_>=.032){followElapsed_=0;syncEditorFromPreview(false);}
         }else followElapsed_=0;
+        measure(2);
         preview_->setPosition(playback_.position());if(outSurface_)outSurface_->setPosition(playback_.position());
-        refreshControls();{QSignalBlocker b(timeline_);if(!timeline_->isSliderDown())timeline_->setValue(playback_.end()>0?int(10000*playback_.position()/playback_.end()):0);}
-        if(!layoutError_.isEmpty())status_->setText(QStringLiteral("레이아웃 오류(기존 화면 유지): ")+layoutError_);
-        else status_->setText(QStringLiteral("레이아웃 %1/%2 %3 · 위치 %4/%5 · 긴 정지 %6").arg(snapshot_?snapshot_->generation:0).arg(revision_).arg(worker_.busy()?QStringLiteral("계산 중"):QStringLiteral("반영됨")).arg(playback_.position(),0,'f',1).arg(playback_.end(),0,'f',1).arg(playback_.stalls()));
-        if(++metricTick_%30==0){
-            metrics_->setText(QStringLiteral("문서 복사 %1 ms · 계산 %2 ms · 변경→반영 %3 ms · 압축 캐시 %4 MiB · 재사용 문단 %5\n프리뷰: %6 | 송출: %7")
-                .arg(captureMs_,0,'f',1).arg(layoutMs_,0,'f',1).arg(changeMs_,0,'f',1).arg(snapshot_?double(snapshot_->compressedBytes)/1048576:0,0,'f',1).arg(snapshot_?snapshot_->reusedBlocks:0).arg(meterText(previewWindow_,previewMeter_),meterText(output_.get(),outputMeter_)));
-        }
+        measure(3);
+        refreshControls();{QSignalBlocker b(timeline_);if(!timeline_->isSliderDown()){
+            const int value=playback_.end()>0?int(10000*playback_.position()/playback_.end()):0;
+            if(timeline_->value()!=value)timeline_->setValue(value);
+        }}
+        // Debug labels are not playback clocks. Reduce needless text layout/paint.
+        statusElapsed_+=dt;metricsElapsed_+=dt;
+        if(statusElapsed_>=.10||dt>.25){statusElapsed_=0;refreshStatus();}
+        if(metricsElapsed_>=.25||dt>.25){metricsElapsed_=0;refreshMetrics();}
+        measure(4);timing_.observeStages(stages);
     }
+    TickTiming timing_;double statusElapsed_=.10,metricsElapsed_=.25;
     QColor background_=Qt::black;bool toolbarRefreshQueued_=false;
     QCheckBox *followEditorToggle_=nullptr;
     LineKeys lineKeys_;QLabel *keyHint_=nullptr;bool syncing_=false;int pendingFollow_=-1;double followElapsed_=0;
     ScriptEdit *editor_=nullptr;Surface *preview_=nullptr,*outSurface_=nullptr;QPushButton *play_=nullptr;QSpinBox *speed_=nullptr;QSlider *timeline_=nullptr;QLabel *status_=nullptr,*metrics_=nullptr;QQuickWindow *previewWindow_=nullptr;
     quint64 outputSession_=0;std::unique_ptr<QQuickWindow> output_;SnapshotPtr snapshot_;Playback playback_;QElapsedTimer clock_;QTimer timer_;
-    AsyncLayout worker_;QVector<TextEdit> edits_;QElapsedTimer changeClock_;quint64 revision_=1;bool layoutDirty_=true,lead_=true,enter_=false,mirror_=false,mirrorY_=false;int metricTick_=0;QString layoutError_;double captureMs_=0,layoutMs_=0,changeMs_=0;
+    AsyncLayout worker_;QVector<TextEdit> edits_;QElapsedTimer changeClock_;quint64 revision_=1;bool layoutDirty_=true,lead_=true,enter_=false,mirror_=false,mirrorY_=false;QString layoutError_;double captureMs_=0,layoutMs_=0,changeMs_=0;
     std::shared_ptr<FrameMeter> previewMeter_=std::make_shared<FrameMeter>(),outputMeter_=std::make_shared<FrameMeter>();
 };
 
@@ -838,6 +877,11 @@ int Lab::integration(QTextStream &log){
         auto pm=previewMeter_->read(),om=outputMeter_->read();
         log<<"METRIC preview_callbacks="<<pm.samples<<" output_callbacks="<<om.samples<<" preview_fps="<<pm.fps<<" output_fps="<<om.fps<<"\n";
         check(pm.samples>0&&om.samples>0,"frame callback samples present");
+        check(timing_.maxGap>0&&timing_.maxTick>0&&timing_.maxCapture>0&&timing_.maxToolbar>0,"real GUI timing stages measured");
+        button("copyMetrics")->click();const auto diagnostic=QApplication::clipboard()->text();
+        check(diagnostic.contains(QStringLiteral("250ms 초과 타이머 간격"))&&diagnostic.contains(QStringLiteral("구간별 최대"))&&diagnostic.contains(QStringLiteral("재생 중 편집창 따라가기")),"copy diagnostics includes timing and follow state");
+        check(!diagnostic.contains(editor_->toPlainText()),"diagnostics excludes script text");
+        log<<"METRIC gui_max_gap_ms="<<timing_.maxGap<<" gui_max_tick_ms="<<timing_.maxTick<<" playing_gaps="<<timing_.playingGaps<<" paused_gaps="<<timing_.pausedGaps<<" max_toolbar_ms="<<timing_.maxToolbar<<" max_capture_ms="<<timing_.maxCapture<<"\n";
         playback_.pause();output_->close();
         // Destructor cancels and joins in-flight worker; CI process exit is the final check.
         editor_->setPlainText(text+" FINAL");startLayout();

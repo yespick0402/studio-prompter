@@ -1,6 +1,7 @@
 #include "document.hpp"
 #include "layout.hpp"
 #include "playback.hpp"
+#include "tick_timing.hpp"
 #include "async_layout.hpp"
 #include <QThread>
 #include <QElapsedTimer>
@@ -18,6 +19,12 @@ static QTextCharFormat charAt(QTextDocument &d,int i){return select(d,i,i+1).cha
 int main(int argc,char **argv){
     QGuiApplication app(argc,argv);
     try{
+        TickTiming timing;timing.observeStages({1,2,3,4,5});timing.observeGap(8,true);timing.observeGap(250,true);
+        check(timing.playingGaps==0&&timing.pausedGaps==0&&timing.maxTick==15,"timing normal and threshold gaps");
+        timing.observeGap(251,false);timing.observeStages({2,3,4,5,6});timing.observeGap(350,true);
+        check(timing.playingGaps==1&&timing.pausedGaps==1&&timing.lastLongPlaying&&timing.lastLongGap==350&&timing.lastLongPrevious[4]==6,"timing separates active and idle gaps and previous tick");
+        timing.observeToolbar(9);timing.observeToolbar(3);timing.observeCapture(7);timing.observeStages({0,1,0,0,1});
+        check(timing.maxGap==350&&timing.maxTick==20&&timing.maxToolbar==9&&timing.maxCapture==7&&timing.maxStage[4]==6,"timing keeps bounded session maxima");
         Playback p;p.setRampSeconds(0);p.setEnd(1000);p.toggle();p.advance(.1);check(std::abs(p.position()-9)<.001,"time based playback");
         p.setSpeed(20);p.advance(.1);check(std::abs(p.position()-27)<.001,"speed change preserves position");
         p.adjust(-100);check(p.speed()==0&&p.mode()==Playback::Mode::Paused,"normal speed clamps zero and pauses");
