@@ -68,3 +68,6 @@
 
 ## R10B2 accepted / R10C1 candidate
 - R10B2 131/131 on both OS. R10C1 v0.4.13 geometry and priority range raster split core equivalence/cancellation gate; then C2 live coherent viewport readiness, seek/reverse/reopen and first actual screen latency. Do not count core stage timing as GUI or physical GPU speed; retain R10D adaptive lanes and final physical gates.
+
+## R10C1 accepted / R10C2 candidate
+- C1 exact core both OS PASS, 131/131 GUI. C2 live viewport early publication, prioritized bounded worker and coherent fallback, measure actual rendered pixel probes and seek hold. Full logical timeline currently commits with complete raster; further C work must improve/validate navigation, latest timeline and rapid changes, GPU and memory. R10D and physical gates remain. STATUS evidence.

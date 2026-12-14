@@ -161,6 +161,13 @@ std::pair<int,int> Snapshot::visibleRange(double top,double bottom) const {
     auto hi=std::upper_bound(lo,rows.cend(),bottom,[](double p,const Row &r){return p<r.y;});
     return {int(lo-rows.cbegin()),int(hi-rows.cbegin())};
 }
+bool Snapshot::viewportReady(double position,double margin) const{
+    if(!std::isfinite(position)||!std::isfinite(margin)||margin<0)return false;
+    if(rasterComplete)return true;
+    const auto range=visibleRange(position-height/2.0-margin,position+height/2.0+margin);
+    for(int i=range.first;i<range.second;++i)if(!rows[i].blank&&rows[i].raster.isEmpty())return false;
+    return true;
+}
 int mapOffset(int offset,const QVector<TextEdit> &edits){
     qint64 pos=std::max(0,offset);
     for(const auto &e:edits){
@@ -404,6 +411,12 @@ void RasterAssembly::add(RasterBatch batch){
         ready_[i]=1;++readyBlocks_;
     }
     work_->compressedBytes+=bytes;
+}
+SnapshotPtr RasterAssembly::view() const{
+    if(!work_)throw std::runtime_error("finished raster assembly");
+    // QVector/QByteArray implicit sharing: subsequent worker writes detach
+    // row storage; the GUI and render threads only see immutable values.
+    return std::make_shared<const Snapshot>(*work_);
 }
 SnapshotPtr RasterAssembly::finish(){
     if(!complete())throw std::runtime_error("incomplete raster assembly");

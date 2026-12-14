@@ -30,6 +30,7 @@
 #include <QSplitter>
 #include <QQuickWindow>
 #include <QElapsedTimer>
+#include <limits>
 #include <QTimer>
 #include <QKeyEvent>
 #include <QAbstractSpinBox>
@@ -157,7 +158,7 @@ static QStringList mixedFieldNames(const MixedFields &mixed){
 class Lab final : public QWidget {
 public:
     Lab(){
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — ENGINE LAB (PHASE 04 R10C1 · v0.4.13)"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — ENGINE LAB (PHASE 04 R10C2 · v0.4.14)"));resize(1280,760);
         auto *main=new QVBoxLayout(this);auto *top=new QHBoxLayout;
         main->addWidget(new QLabel(QStringLiteral("핵심 엔진 검증용 · 실제 방송 사용 금지 · 저장 기능 미구현")));
         main->addLayout(top);
@@ -262,10 +263,10 @@ public:
                 // Recreate the test window on reopen instead of reusing a stale scene graph.
                 outSurface_=nullptr;output_.reset();outputMeter_=std::make_shared<FrameMeter>();
             }
-            if(!output_){++outputSession_;output_=std::make_unique<QQuickWindow>();output_->setTitle(QStringLiteral("송출 엔진 테스트 — 정식 송출 아님"));output_->setColor(Qt::black);outSurface_=makeSurface(output_.get());attachMeter(output_.get(),outputMeter_);output_->resize(960,540);if(snapshot_)outSurface_->setSnapshot(snapshot_);}
-            options();outSurface_->setPosition(playback_.position());output_->show();
+            if(!output_){++outputSession_;output_=std::make_unique<QQuickWindow>();output_->setTitle(QStringLiteral("송출 엔진 테스트 — 정식 송출 아님"));output_->setColor(Qt::black);outSurface_=makeSurface(output_.get());attachMeter(output_.get(),outputMeter_);output_->resize(960,540);if(displaySnapshot_)outSurface_->setSnapshot(displaySnapshot_);}
+            options();outSurface_->setPosition(displayPosition_);output_->show();
         });
-        connect(timeline_,&QSlider::valueChanged,this,[this](int v){pendingFollow_=-1;playback_.seek(playback_.end()*v/10000.0);syncEditorFromPreview();preview_->setPosition(playback_.position());if(outSurface_)outSurface_->setPosition(playback_.position());});
+        connect(timeline_,&QSlider::valueChanged,this,[this](int v){pendingFollow_=-1;playback_.seek(playback_.end()*v/10000.0);syncEditorFromPreview();refreshDisplay();});
         refreshToolbar();setPromptBackground(Qt::black);
         setFocusPolicy(Qt::StrongFocus);qApp->installEventFilter(this);
         changeClock_.start();startLayout();clock_.start();timer_.setTimerType(Qt::PreciseTimer);timer_.setInterval(8);
@@ -447,29 +448,71 @@ private:
         QObject::connect(w,&QQuickWindow::frameSwapped,w,[meter]{meter->mark();},Qt::DirectConnection);
     }
     void invalidateLayout(){
-        ++revision_;layoutDirty_=true;changeClock_.restart();worker_.cancel();
+        ++revision_;layoutDirty_=true;changeClock_.restart();worker_.cancel();priorityView_.reset();firstViewportMs_=0;firstSceneMs_=0;viewportHoldMs_=0;viewportHolds_=0;holdingViewport_=false;
         if(!syncing_&&editor_->hasFocus()&&playback_.mode()==Playback::Mode::Paused)pendingFollow_=editor_->textCursor().position();
     }
     void startLayout(){
         if(worker_.busy()||!layoutDirty_)return;
         layoutDirty_=false;
-        try{QElapsedTimer capture;capture.start();auto input=captureLayout(*editor_->document());captureMs_=capture.nsecsElapsed()/1e6;timing_.observeCapture(captureMs_);worker_.start(std::move(input),revision_,snapshot_);}
+        try{QElapsedTimer capture;capture.start();auto input=captureLayout(*editor_->document());captureMs_=capture.nsecsElapsed()/1e6;timing_.observeCapture(captureMs_);worker_.start(std::move(input),revision_,snapshot_,true,priorityAnchor());}
         catch(const std::exception &e){layoutError_=QString::fromUtf8(e.what());}
+    }
+    int priorityAnchor() const{
+        if(pendingFollow_>=0&&playback_.mode()==Playback::Mode::Paused)return pendingFollow_;
+        if(!snapshot_||playback_.position()<=0)return 0;
+        if(playback_.position()>=snapshot_->end)return std::numeric_limits<int>::max();
+        return mapOffset(snapshot_->anchorAt(playback_.position()),edits_);
+    }
+    double targetPosition(const Snapshot &next) const{
+        if(pendingFollow_>=0&&playback_.mode()==Playback::Mode::Paused)return next.positionFor(pendingFollow_);
+        return snapshot_?remapPosition(*snapshot_,next,playback_.position(),edits_):0;
+    }
+    void setDisplay(SnapshotPtr next,double pos){
+        if(!next||!next->viewportReady(pos))return;
+        if(displaySnapshot_!=next){
+            displaySnapshot_=std::move(next);preview_->setSnapshot(displaySnapshot_);if(outSurface_)outSurface_->setSnapshot(displaySnapshot_);
+        }
+        displayPosition_=pos;preview_->setPosition(pos);if(outSurface_)outSurface_->setPosition(pos);
+    }
+    void refreshDisplay(){
+        worker_.requestPriority(priorityAnchor());
+        if(priorityView_&&priorityView_->generation==revision_){
+            const double pos=targetPosition(*priorityView_);
+            if(priorityView_->viewportReady(pos)){
+                setDisplay(priorityView_,pos);
+                if(firstViewportMs_==0)firstViewportMs_=changeClock_.nsecsElapsed()/1e6;
+                holdingViewport_=false;return;
+            }
+        }
+        if(displaySnapshot_&&displaySnapshot_!=snapshot_){
+            // No unready pixels and no old/new row mixture. A distant seek
+            // may briefly hold the last coherent frame until its priority
+            // batch arrives. Both surfaces and reopened windows use this pair.
+            if(!holdingViewport_){holdingViewport_=true;++viewportHolds_;holdClock_.restart();}
+            viewportHoldMs_=std::max(viewportHoldMs_,holdClock_.nsecsElapsed()/1e6);
+            return;
+        }
+        holdingViewport_=false;
+        if(snapshot_)setDisplay(snapshot_,playback_.position());
     }
     void publishLayout(std::optional<LayoutResult> result){
         if(result&&result->generation==revision_&&!result->cancelled){
             if(result->snapshot){
                 auto next=std::move(result->snapshot);
-                const double position=snapshot_?remapPosition(*snapshot_,*next,playback_.position(),edits_):0;
+                const double position=targetPosition(*next);
                 snapshot_=std::move(next);edits_.clear();playback_.setEnd(snapshot_->end);playback_.seek(position);
                 if(pendingFollow_>=0&&playback_.mode()==Playback::Mode::Paused)playback_.seek(snapshot_->positionFor(pendingFollow_));
                 pendingFollow_=-1;
-                preview_->setSnapshot(snapshot_);if(outSurface_)outSurface_->setSnapshot(snapshot_);
+                priorityView_.reset();holdingViewport_=false;setDisplay(snapshot_,playback_.position());
                 layoutError_.clear();layoutMs_=result->milliseconds;changeMs_=changeClock_.nsecsElapsed()/1e6;
-            }else layoutError_=result->error;
+            }else {layoutError_=result->error;priorityView_.reset();holdingViewport_=false;if(snapshot_)setDisplay(snapshot_,playback_.position());}
         }
     }
-    void pollLayout(){publishLayout(worker_.poll());startLayout();}
+    void pollLayout(){
+        worker_.requestPriority(priorityAnchor());
+        if(auto view=worker_.takeViewport();view&&view->generation==revision_)priorityView_=std::move(view);
+        publishLayout(worker_.poll());startLayout();
+    }
     static QString meterText(QQuickWindow *window,const std::shared_ptr<FrameMeter> &meter){
         if(!window||!window->isVisible())return QStringLiteral("미표시");
         const double hz=window->screen()?window->screen()->refreshRate():60;
@@ -480,7 +523,7 @@ private:
     void refreshStatus(){
         const auto label=!layoutError_.isEmpty()
             ?QStringLiteral("레이아웃 오류(기존 화면 유지): ")+layoutError_
-            :QStringLiteral("레이아웃 %1/%2 %3 · 위치 %4/%5 · 긴 정지 %6").arg(snapshot_?snapshot_->generation:0).arg(revision_).arg(worker_.busy()?QStringLiteral("계산 중"):QStringLiteral("반영됨")).arg(playback_.position(),0,'f',1).arg(playback_.end(),0,'f',1).arg(playback_.stalls());
+            :QStringLiteral("레이아웃 %1/%2 %3 · 위치 %4/%5 · 긴 정지 %6").arg(snapshot_?snapshot_->generation:0).arg(revision_).arg(holdingViewport_?QStringLiteral("이동 영역 준비 중 · 정상 화면 유지"):(worker_.busy()?QStringLiteral("계산 중"):QStringLiteral("반영됨"))).arg(playback_.position(),0,'f',1).arg(playback_.end(),0,'f',1).arg(playback_.stalls());
         if(status_->text()!=label)status_->setText(label);
     }
     static QString stageText(const TickTiming::Stages &s){
@@ -497,6 +540,8 @@ private:
             .arg(stageText(timing_.maxStage)).arg(timing_.maxToolbar,0,'f',1).arg(timing_.maxCapture,0,'f',1);
         if(timing_.lastLongGap>0)message+=QStringLiteral("\n마지막 긴 간격: %1 ms (%2) · 직전 tick: %3")
             .arg(timing_.lastLongGap,0,'f',1).arg(timing_.lastLongPlaying?QStringLiteral("재생"):QStringLiteral("정지"),stageText(timing_.lastLongPrevious));
+        message+=QStringLiteral("\n우선 화면 요청 %1 ms · 두 화면 장면 반영 %2 ms · 영역 대기 %3회 / 최대 %4 ms")
+            .arg(firstViewportMs_,0,'f',1).arg(firstSceneMs_,0,'f',1).arg(viewportHolds_).arg(viewportHoldMs_,0,'f',1);
         if(metrics_->text()!=message)metrics_->setText(message);
     }
     void tick(){
@@ -511,7 +556,10 @@ private:
             followElapsed_+=dt;if(followElapsed_>=.032){followElapsed_=0;syncEditorFromPreview(false);}
         }else followElapsed_=0;
         measure(2);
-        preview_->setPosition(playback_.position());if(outSurface_)outSurface_->setPosition(playback_.position());
+        refreshDisplay();
+        if(firstViewportMs_>0&&firstSceneMs_==0&&displaySnapshot_&&displaySnapshot_->generation==revision_&&
+           preview_->renderedGeneration()==revision_&&(!output_||!output_->isVisible()||(outSurface_&&outSurface_->renderedGeneration()==revision_)))
+            firstSceneMs_=changeClock_.nsecsElapsed()/1e6;
         measure(3);
         refreshControls();{QSignalBlocker b(timeline_);if(!timeline_->isSliderDown()){
             const int value=playback_.end()>0?int(10000*playback_.position()/playback_.end()):0;
@@ -529,6 +577,8 @@ private:
     LineKeys lineKeys_;QLabel *keyHint_=nullptr;bool syncing_=false;int pendingFollow_=-1;double followElapsed_=0;
     ScriptEdit *editor_=nullptr;Surface *preview_=nullptr,*outSurface_=nullptr;QPushButton *play_=nullptr;QSpinBox *speed_=nullptr;QSlider *timeline_=nullptr;QLabel *status_=nullptr,*metrics_=nullptr;QQuickWindow *previewWindow_=nullptr;
     quint64 outputSession_=0;std::unique_ptr<QQuickWindow> output_;SnapshotPtr snapshot_;Playback playback_;QElapsedTimer clock_;QTimer timer_;
+    SnapshotPtr displaySnapshot_,priorityView_;double displayPosition_=0,firstViewportMs_=0,firstSceneMs_=0,viewportHoldMs_=0;
+    int viewportHolds_=0;bool holdingViewport_=false;QElapsedTimer holdClock_;
     AsyncLayout worker_;QVector<TextEdit> edits_;QElapsedTimer changeClock_;quint64 revision_=1;bool layoutDirty_=true,lead_=true,enter_=false,mirror_=false,mirrorY_=false;QString layoutError_;double captureMs_=0,layoutMs_=0,changeMs_=0;
     std::shared_ptr<FrameMeter> previewMeter_=std::make_shared<FrameMeter>(),outputMeter_=std::make_shared<FrameMeter>();
 };
@@ -561,10 +611,10 @@ int Lab::integration(QTextStream &log){
     struct PixelProbe {int expected=0,matched=0,actualBright=0,expectedWhite=0,actualWhite=0;bool ok()const{return expected>30&&matched>30&&double(matched)/expected>=.55;}};
     auto probe=[&](QQuickWindow *w,Surface *surface,double pos){
         PixelProbe result;
-        if(!snapshot_||!w||!surface||!w->isExposed())return result;
+        if(!displaySnapshot_||!w||!surface||!w->isExposed())return result;
         const auto actual=w->grabWindow().convertToFormat(QImage::Format_RGB32);
         if(actual.isNull()||surface->width()<=0||surface->height()<=0)return result;
-        const auto &snap=*snapshot_;const auto rect=surface->canvasRect();
+        const auto &snap=*displaySnapshot_;const auto rect=surface->canvasRect();
         const double sx=actual.width()/surface->width(),sy=actual.height()/surface->height();
         QImage expected(actual.size(),QImage::Format_RGB32);expected.fill(Qt::black);
         const double shift=snap.height/2.0-pos;
@@ -811,6 +861,11 @@ int Lab::integration(QTextStream &log){
         check(std::abs(playback_.position()-snapshot_->positionFor(anchor+1))<.01,"logical reading position after insertion");
         log<<"METRIC incremental_worker_ms="<<layoutMs_<<" publish_ms="<<changeMs_<<" reused="<<snapshot_->reusedBlocks<<"\n";log.flush();
         select(0,0);spin("spacing")->setValue(3);
+        auto earlyVisible=[&]{return displaySnapshot_&&displaySnapshot_->generation==revision_&&!displaySnapshot_->rasterComplete&&displaySnapshot_->viewportReady(displayPosition_);};
+        check(until(earlyVisible,15000),"100k tracking viewport published before full raster completion");
+        auto earlyPixels=[&]{return displaySnapshot_&&displaySnapshot_->generation==revision_&&preview_->renderedGeneration()==revision_&&outSurface_&&outSurface_->renderedGeneration()==revision_&&probe(previewWindow_,preview_,displayPosition_).ok()&&probe(output_.get(),outSurface_,displayPosition_).ok();};
+        check(until(earlyPixels,15000),"100k tracking current viewport actual pixels on both surfaces");
+        log<<"METRIC tracking_first_request_ms="<<firstViewportMs_<<" first_pixels_ms="<<changeClock_.nsecsElapsed()/1e6<<" complete_at_probe="<<displaySnapshot_->rasterComplete<<"\n";log.flush();
         check(waitLayout()&&renderReady()&&fmtAt(0).fontLetterSpacing()==3&&fmtAt(editor_->document()->characterCount()-4).fontLetterSpacing()==3,"100k whole style change published");
         log<<"METRIC whole_style_worker_ms="<<layoutMs_<<" publish_ms="<<changeMs_<<" indexed_rows="<<snapshot_->compactRows<<" raw_rows="<<snapshot_->rawRows<<" cropped_rows="<<snapshot_->croppedRows<<" parallel_batches="<<snapshot_->parallelBatches<<"\n";
         playback_.reset();
@@ -828,6 +883,19 @@ int Lab::integration(QTextStream &log){
         select(0,0);const QColor bulkColor("#28D9F2");QTextCharFormat bulkForeground;bulkForeground.setForeground(bulkColor);
         const auto oldColorGeneration=snapshot_->generation;
         applyCharacter(*editor_->document(),editor_->textCursor(),bulkForeground);
+        check(until(earlyVisible,15000),"100k color viewport published before full raster completion");
+        check(until(earlyPixels,15000),"100k color current viewport actual pixels on both surfaces");
+        log<<"METRIC color_first_request_ms="<<firstViewportMs_<<" first_pixels_ms="<<changeClock_.nsecsElapsed()/1e6<<" complete_at_probe="<<displaySnapshot_->rasterComplete<<"\n";log.flush();
+        // Seek to an unready distant region. The controller must either
+        // display a ready new pair or retain exactly the last coherent pair.
+        auto beforeSeek=displaySnapshot_;const double beforeSeekPos=displayPosition_;
+        timeline_->setValue(8700);
+        check(displaySnapshot_&&displaySnapshot_->viewportReady(displayPosition_)&&
+            (displaySnapshot_->viewportReady(targetPosition(*displaySnapshot_))|| (displaySnapshot_==beforeSeek&&displayPosition_==beforeSeekPos)),
+            "distant seek never submits missing viewport pixels");
+        check(until([&]{return displaySnapshot_&&displaySnapshot_->generation==revision_&&displaySnapshot_->viewportReady(displayPosition_)&&std::abs(displayPosition_-targetPosition(*displaySnapshot_))<.01&&earlyPixels();},15000),"distant seek reaches latest coherent pixels");
+        log<<"METRIC priority_seek_holds="<<viewportHolds_<<" max_hold_ms="<<viewportHoldMs_<<"\n";log.flush();
+        playback_.reset();refreshDisplay();
         check(waitLayout()&&renderReady()&&snapshot_->generation>oldColorGeneration&&fmtAt(0).foreground().color()==bulkColor&&fmtAt(editor_->document()->characterCount()-4).foreground().color()==bulkColor,"100k whole foreground published to both surfaces");
         log<<"METRIC color_worker_ms="<<layoutMs_<<" publish_ms="<<changeMs_<<" parallel_batches="<<snapshot_->parallelBatches<<"\n";log.flush();
         check(requireOutputPixels("100k whole foreground")&&until([&]{return probe(previewWindow_,preview_,playback_.position()).ok();}),"100k whole foreground actual pixels on both surfaces");

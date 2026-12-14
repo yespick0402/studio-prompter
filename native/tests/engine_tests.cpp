@@ -279,6 +279,8 @@ int main(int argc,char **argv){
         planTimer.restart();
         auto firstBatch=rasterizeBlocks(plan,priority.first,priority.second-priority.first);
         assembly.add(firstBatch);
+        auto immutableViewport=assembly.view();
+        check(!immutableViewport->rasterComplete&&immutableViewport->viewportReady(current)&&!immutableViewport->viewportReady(0),"partial view covers only ready viewport");
         const double visibleMs=planTimer.nsecsElapsed()/1e6;
         bool duplicateRejected=false;
         try{assembly.add(firstBatch);}catch(const std::runtime_error&){duplicateRejected=true;}
@@ -301,6 +303,7 @@ int main(int argc,char **argv){
         fillRange(priority.second,int(plan->spans.size()));fillRange(0,priority.first);
         const double remainderMs=planTimer.nsecsElapsed()/1e6;
         auto completed=assembly.finish();
+        check(!immutableViewport->rasterComplete&&!immutableViewport->viewportReady(0)&&completed->viewportReady(0),"published partial view remains immutable during background assembly");
         bool stagedEqual=completed->rasterComplete&&completed->rows.size()==full.snapshot->rows.size()&&completed->spans.size()==full.snapshot->spans.size()&&completed->end==full.snapshot->end&&completed->compressedBytes==full.snapshot->compressedBytes&&completed->rawBytes==full.snapshot->rawBytes&&completed->croppedRows==full.snapshot->croppedRows&&completed->compactRows==full.snapshot->compactRows&&completed->rawRows==full.snapshot->rawRows;
         for(qsizetype i=0;i<completed->rows.size()&&stagedEqual;++i){
             const auto &a=completed->rows[i],&b=full.snapshot->rows[i];

@@ -215,3 +215,6 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 
 ## R10B2 accepted / R10C1 (2026-12-14)
 - Both OS 131/131 and exact foreground parallel comparisons passed. Full color goal remains open. R10C1 splits whole geometry and range raster production with immutable plan identity, exact assembly and bounded cache. Core priority range first, no live partial GUI publication until C2 evidence. Preserve complete fallback and existing renderer. See STATUS for measured evidence and remaining gates.
+
+## R10C1 accepted / R10C2 live candidate (2026-12-14)
+- Exact staged core accepted on both OS, 131/131 GUI regressions. R10C2 connects current viewport first for large invalidations with immutable shared visual pair, prioritized background batches and exact rasterization. Retains full logical snapshot until full completion, holds last coherent frame on unready distant seek after early display (measured, transitional limitation). No missing/mixed-generation pixels intentionally submitted. Further C verification of real seek/reverse/rapid edits/reopen, latest geometry/timeline, actual GPU and latency required. STATUS details; CI pending.

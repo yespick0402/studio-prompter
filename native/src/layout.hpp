@@ -54,6 +54,7 @@ struct Snapshot {
     double rowHeightFor(int offset) const;
     double step(double y,int direction) const;
     std::pair<int,int> visibleRange(double top,double bottom) const;
+    bool viewportReady(double position,double margin=150) const;
 };
 using SnapshotPtr=std::shared_ptr<const Snapshot>;
 struct LayoutCancelled:std::runtime_error { LayoutCancelled():std::runtime_error("layout cancelled"){} };
@@ -75,6 +76,9 @@ public:
     explicit RasterAssembly(SnapshotPtr geometry);
     void add(RasterBatch batch);
     int readyBlocks() const{return readyBlocks_;}
+    bool blockReady(int i) const{return i>=0&&i<ready_.size()&&ready_[i];}
+    SnapshotPtr view() const;
+    void countParallelBatch(){if(work_)++work_->parallelBatches;}
     bool complete() const{return work_&&readyBlocks_==ready_.size();}
     SnapshotPtr finish();
 private:

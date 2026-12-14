@@ -446,3 +446,6 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 ## R10B2 accepted / R10C1 verification
 - Run 49240739514 both OS 131/131, exact foreground metrics and package integrity PASS; accepted sample fallback, SHA256 and artifact IDs in STATUS. No new user test requested.
 - R10C1 require whole geometry/priority coverage, exact out-of-order raster assembly with same-plan identity and bounds, cancellation and incomplete rejection, mixed-format reference and 131 GUI regressions. Record STAGED_METRICS (core only), actual viewport publication/navigation/first-frame checks in C2+. Windows final consolidated physical test; Mac physical PHASE 09.
+
+## R10C1 accepted / R10C2 verification
+- v0.4.13 run 49241737638 both OS 131/131 and staged exact core PASS; accepted sample fallback checksums in STATUS. C2 candidate requires existing regressions plus immutable partial view, actual early tracking/color publication and pixel probes in both surfaces, distant seek coherent hold and eventual latest pixels. Record first request, first pixel probe (including overhead), complete latency and hold duration. Reverse, rapid revision and reopen during active staged work further C coverage before physical Windows consolidated test. Mac physical PHASE 09.

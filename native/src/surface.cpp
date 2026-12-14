@@ -82,6 +82,9 @@ QSGNode *Surface::updatePaintNode(QSGNode *old,UpdatePaintNodeData*){
     auto *root=static_cast<Root*>(old);if(!root)root=new Root;
     if(!snapshot_||!window())return root;
     const auto &s=*snapshot_;
+    // Defense in depth: do not replace a coherent scene graph with an
+    // incomplete viewport even if the controller submits a bad position.
+    if(!s.viewportReady(position_))return root;
     if(root->generation!=s.generation||root->identity.get()!=&s)root->updateSnapshot(snapshot_);
     const double scale=std::min(width()/s.width,height()/s.height);
     QMatrix4x4 canvas;canvas.translate((width()-s.width*scale)/2,(height()-s.height*scale)/2);
