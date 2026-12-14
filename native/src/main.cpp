@@ -1,6 +1,7 @@
 #include "document.hpp"
 #include "script_document.hpp"
 #include "script_file.hpp"
+#include "script_recovery.hpp"
 #include "layout.hpp"
 #include "playback.hpp"
 #include "surface.hpp"
@@ -60,6 +61,10 @@
 #include <QCloseEvent>
 #include <QCryptographicHash>
 #include <QTemporaryDir>
+#include <QStandardPaths>
+#include <QDir>
+#include <QDateTime>
+#include <QTime>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFormLayout>
@@ -264,7 +269,7 @@ private:
 class Lab final : public QWidget {
 public:
     Lab(){
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.16"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.17"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *header=new QHBoxLayout;header->setSpacing(7);main->addLayout(header);
@@ -417,6 +422,7 @@ public:
         connect(viewModes_,&QButtonGroup::idClicked,this,[this](int mode){setWorkspaceMode(mode);});
         auto *statusRow=new QHBoxLayout;main->addLayout(statusRow);
         status_=new QLabel;status_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);statusRow->addWidget(status_,1);
+        recoveryStatus_=new QLabel(QStringLiteral("자동 복구 대기"));recoveryStatus_->setObjectName("recoveryStatus");recoveryStatus_->setTextFormat(Qt::PlainText);statusRow->addWidget(recoveryStatus_);
         auto *testNotice=new QLabel(QStringLiteral("개발용 · 실제 방송 금지"));testNotice->setObjectName("testNotice");statusRow->addWidget(testNotice);
         auto *diagnosticButton=new QPushButton(QStringLiteral("진단"));diagnosticButton->setObjectName("showDiagnostics");statusRow->addWidget(diagnosticButton);
         diagnostics_=new QDialog(this);diagnostics_->setObjectName("diagnosticsDialog");diagnostics_->setWindowTitle(QStringLiteral("성능 진단 · 개발용"));diagnostics_->setModal(false);diagnostics_->resize(800,260);
@@ -489,17 +495,50 @@ public:
         });
         connect(timeline_,&QSlider::valueChanged,this,[this](int v){pendingFollow_=-1;playback_.seek(playback_.end()*v/10000.0);syncEditorFromPreview();refreshDisplay();});
         refreshToolbar();applyPromptBackground(Qt::black);markFileClean();
+        connect(&recoveryTimer_,&QTimer::timeout,this,[this]{if(!QApplication::activeModalWidget())checkpointRecovery();});
         setFocusPolicy(Qt::StrongFocus);qApp->installEventFilter(this);
         changeClock_.start();startLayout();clock_.start();timer_.setTimerType(Qt::PreciseTimer);timer_.setInterval(8);
         connect(&timer_,&QTimer::timeout,this,[this]{tick();});timer_.start();
     }
     // Integration uses real widget slots and isolated temporary files plus the explicit report.
     int integration(QTextStream &log);
-    ~Lab() override{qApp->removeEventFilter(this);timer_.stop();worker_.cancel();}
+    // Normal launches only. CI and smoke never open the user's recovery directory.
+    bool startUserRecovery(){
+        const auto base=QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+        QString why;
+        if(base.isEmpty()){fileError(QStringLiteral("자동 복구 저장 경로를 확인할 수 없습니다."));return false;}
+        const auto choose=[this](const txt::RecoveryRead &read){
+            QMessageBox box(this);box.setWindowTitle(QStringLiteral("대본 자동 복구"));box.setTextFormat(Qt::PlainText);
+            box.setIcon(QMessageBox::Warning);
+            QPushButton *restore=nullptr;
+            if(read.state==txt::RecoveryState::Ready){
+                box.setText(QStringLiteral("저장되지 않은 대본이 발견되었습니다.\n이전 대본: ")+(read.draft.sourceHint.isEmpty()?QStringLiteral("제목 없음"):read.draft.sourceHint));
+                box.setInformativeText(QStringLiteral("복구한 대본은 새 파일로 저장해야 합니다. 원본은 변경되지 않습니다."));
+                restore=box.addButton(QStringLiteral("대본 복구"),QMessageBox::AcceptRole);
+            }else{
+                box.setText(QStringLiteral("복구 데이터가 손상되었거나 읽을 수 없습니다.\n")+read.diagnostic);
+                box.setInformativeText(QStringLiteral("삭제하지 않으면 복구 파일을 그대로 유지하고 프로그램을 시작하지 않습니다."));
+            }
+            auto *discard=box.addButton(QStringLiteral("복구 데이터 삭제"),QMessageBox::DestructiveRole);
+            auto *cancel=box.addButton(QStringLiteral("취소"),QMessageBox::RejectRole);
+            box.setDefaultButton(cancel);box.setEscapeButton(cancel);box.exec();
+            if(restore&&box.clickedButton()==restore)return RecoveryChoice::Restore;
+            if(box.clickedButton()==discard){
+                if(QMessageBox::question(this,QStringLiteral("복구 삭제 확인"),QStringLiteral("저장되지 않은 복구 데이터를 영구 삭제할까요?"),QMessageBox::Yes|QMessageBox::No,QMessageBox::No)==QMessageBox::Yes)return RecoveryChoice::Discard;
+            }
+            return RecoveryChoice::Cancel;
+        };
+        if(!attachRecovery(QDir(base).filePath("recovery-v1"),choose,why)){
+            if(!why.isEmpty())fileError(why);return false;
+        }
+        return true;
+    }
+    ~Lab() override{recoveryTimer_.stop();qApp->removeEventFilter(this);timer_.stop();worker_.cancel();}
 protected:
     void closeEvent(QCloseEvent *e) override{
         if(!confirmLeave()){e->ignore();return;}
-        playback_.pause();if(output_)output_->close();e->accept();
+        if(!clearRecovery()&&QMessageBox::question(this,QStringLiteral("복구 정리 실패"),QStringLiteral("복구 파일을 정리하지 못했습니다. 복구 파일을 유지한 채 종료할까요?"),QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes){e->ignore();return;}
+        recoveryTimer_.stop();playback_.pause();if(output_)output_->close();e->accept();
     }
     bool eventFilter(QObject *obj,QEvent *event) override{
         // Switching apps/windows does not interrupt playback.
@@ -531,6 +570,7 @@ private:
         connect(doc,&QTextDocument::modificationChanged,this,[this](bool){refreshFileStatus();});
         connect(doc,&QTextDocument::contentsChange,this,[this](int at,int removed,int added){if(snapshot_&&removed!=added)edits_.append(TextEdit{at,removed,added});});
         connect(doc,&QTextDocument::contentsChanged,this,[this]{
+            ++recoveryRevision_;
             if(backgroundHistorySignal_)backgroundHistorySignal_=false;
             else invalidateLayout();
             queueToolbarRefresh();
@@ -565,7 +605,7 @@ private:
         findChild<QPushButton*>("redoEdit")->setEnabled(false);
         applyPromptBackground(staged.background);
         findRefresh_.stop();refreshFindResult();refreshToolbar();refreshControls();
-        diagnostic.clear();startLayout();return true;
+        ++recoveryRevision_;diagnostic.clear();startLayout();return true;
     }
     // File lifecycle state belongs to this live document. All destructive
     // actions pass a guard; file errors cannot change path or clean history.
@@ -581,7 +621,7 @@ private:
     }
     void refreshFileStatus(){
         if(!fileStatus_||!editor_)return;
-        const QString name=activeFile_?QFileInfo(activeFile_->path).fileName():QStringLiteral("제목 없음");
+        const QString name=activeFile_?QFileInfo(activeFile_->path).fileName():recoveredDraft_?QStringLiteral("복구된 대본"):QStringLiteral("제목 없음");
         const bool dirty=editor_->document()->isModified()||cleanDigest_.isEmpty();
         const QString full=name+(dirty?QStringLiteral(" *"):QString())+(sourceProtected_?QStringLiteral(" · 원본 보호"):QString());
         fileStatus_->setText(fileStatus_->fontMetrics().elidedText(full,Qt::ElideMiddle,fileStatus_->width()));
@@ -599,6 +639,9 @@ private:
     }
     bool persistObserved(const txt::FileStamp &observed,bool plain,QString &why){
         auto expected=observed;
+        if(recoveryDestination(observed.path)||sameDestination(recoveredHint_,observed.path)){
+            why=QStringLiteral("복구 저장소 또는 복구 이전 원본에는 저장할 수 없습니다. 다른 경로를 선택하세요.");return false;
+        }
         if(activeFile_&&sameDestination(activeFile_->path,observed.path)){
             if(plain||sourceProtected_){why=QStringLiteral("현재 원본 파일을 덮어쓸 수 없습니다. 다른 경로를 선택하세요.");return false;}
             // Save As must not be an escape hatch around a stale source stamp.
@@ -616,12 +659,12 @@ private:
         if(!written.ok()){
             why=(written.status==txt::WriteStatus::Conflict?QStringLiteral("파일이 외부에서 변경 또는 삭제되었습니다. 다른 이름으로 저장하세요.\n"):QString())+written.diagnostic;return false;
         }
-        if(!plain){activeFile_=written.stamp;sourceProtected_=false;cleanDigest_=QCryptographicHash::hash(encoded.bytes,QCryptographicHash::Sha256);editor_->document()->setModified(false);refreshFileStatus();}
+        if(!plain){activeFile_=written.stamp;sourceProtected_=false;recoveredDraft_=false;recoveredHint_.clear();cleanDigest_=QCryptographicHash::hash(encoded.bytes,QCryptographicHash::Sha256);editor_->document()->setModified(false);refreshFileStatus();clearRecovery();}
         why.clear();return true;
     }
     bool saveFileAs(bool plain){
         if(plain&&QMessageBox::question(this,QStringLiteral("순수 TXT 내보내기"),QStringLiteral("텍스트만 저장합니다. 서식과 설정은 제외되며 현재 대본과 저장 상태는 유지됩니다."))!=QMessageBox::Yes)return false;
-        QString suggested=activeFile_?activeFile_->path:QStringLiteral("대본.txt");
+        QString suggested=activeFile_?activeFile_->path:recoveredDraft_?QStringLiteral("복구된 대본.txt"):QStringLiteral("대본.txt");
         if(activeFile_&&(plain||sourceProtected_)){
             QFileInfo info(activeFile_->path);suggested=info.absolutePath()+"/"+info.completeBaseName()+(plain?"-plain.txt":"-v2.txt");
         }
@@ -648,8 +691,8 @@ private:
         why.clear();
         if(!permit())return false;
         if(!installScript(draft,why))return false;
-        activeFile_.reset();sourceProtected_=false;markFileClean();
-        if(dirty)editor_->document()->setModified(true);
+        activeFile_.reset();sourceProtected_=false;recoveredDraft_=false;recoveredHint_.clear();markFileClean();clearRecovery();
+        if(dirty){editor_->document()->setModified(true);++recoveryRevision_;}
         refreshFileStatus();return true;
     }
     void newFile(){
@@ -659,6 +702,7 @@ private:
     bool loadObserved(const txt::FileRead &observed,const txt::DecodeResult &decoded,bool protect,const std::function<bool()> &permit,QString &why){
         why.clear();
         if(!observed.ok()||!decoded.ok()){why=observed.ok()?decoded.diagnostic:observed.diagnostic;return false;}
+        if(recoveryDestination(observed.stamp.path)){why=QStringLiteral("복구 저장소는 일반 파일로 열 수 없습니다.");return false;}
         // Preflight before prompting to abandon the current document.
         {
             const auto stage=txt::stageDocument(decoded.script,txt::liveBaseline(*editor_->document(),background_));
@@ -668,7 +712,7 @@ private:
         const auto again=txt::readFile(observed.stamp.path);
         if(!again.ok()||!txt::sameStamp(observed.stamp,again.stamp)){why=QStringLiteral("파일이 열기 도중 변경되었습니다. 다시 열어 주세요.");return false;}
         if(!installScript(decoded.script,why))return false;
-        activeFile_=observed.stamp;sourceProtected_=protect;markFileClean();return true;
+        activeFile_=observed.stamp;sourceProtected_=protect;recoveredDraft_=false;recoveredHint_.clear();markFileClean();clearRecovery();return true;
     }
     void openFile(txt::TextEncoding encoding=txt::TextEncoding::Unicode,bool forcePlain=false){
         const auto path=QFileDialog::getOpenFileName(this,QStringLiteral("TXT 파일 열기"),activeFile_?activeFile_->path:QString(),QStringLiteral("텍스트 파일 (*.txt);;모든 파일 (*)"));
@@ -684,6 +728,74 @@ private:
             if(QMessageBox::question(this,QStringLiteral("TXT 가져오기"),msg)!=QMessageBox::Yes)return;
         }
         QString why;if(!loadObserved(observed,decoded,protect,[this]{return confirmLeave();},why)&&!why.isEmpty())fileError(why);
+    }
+    enum class RecoveryChoice { Restore,Discard,Cancel };
+    bool recoveryDestination(const QString &path)const{
+        return !recoveryRoot_.isEmpty()&&(sameDestination(recoveryRoot_,path)||path.startsWith(recoveryRoot_+"/",Qt::CaseInsensitive));
+    }
+    void recoveryMessage(const QString &text,const QString &detail={}){
+        recoveryStatus_->setText(text);recoveryStatus_->setToolTip(detail);
+    }
+    bool clearRecovery(){
+        if(!recovery_)return true;
+        QString why;
+        if(!recovery_->discard(why)){
+            recoveryCleanupPending_=true;recoveryMessage(QStringLiteral("복구 정리 실패"),why);return false;
+        }
+        recoveryCleanupPending_=false;recoveryHasDraft_=false;recoveryHandled_=recoveryRevision_;
+        recoveryMessage(QStringLiteral("자동 복구 대기"),QStringLiteral("변경된 대본은 10초 간격으로 별도 저장됩니다."));return true;
+    }
+    bool attachRecovery(const QString &root,const std::function<RecoveryChoice(const txt::RecoveryRead &)> &choose,QString &why,int interval=10000){
+        if(recovery_){why=QStringLiteral("recovery already attached");return false;}
+        auto store=std::make_unique<txt::RecoveryStore>(root);
+        if(!store->acquire(why))return false;
+        const auto read=store->read();
+        bool restored=false;
+        if(read.state!=txt::RecoveryState::Missing){
+            const auto decision=choose(read);
+            if(decision==RecoveryChoice::Cancel){why.clear();return false;}
+            if(decision==RecoveryChoice::Discard){if(!store->discard(why))return false;}
+            else {
+                if(read.state!=txt::RecoveryState::Ready){why=read.diagnostic;return false;}
+                const auto decoded=txt::decode(read.draft.nativeBytes);
+                if(decoded.kind!=txt::Kind::Native){why=QStringLiteral("invalid recovery payload");return false;}
+                if(!installScript(decoded.script,why))return false;
+                activeFile_.reset();recoveredDraft_=true;recoveredHint_=read.draft.sourceHint;sourceProtected_=true;
+                cleanDigest_.clear();editor_->document()->setModified(true);refreshFileStatus();
+                restored=true;
+            }
+        }
+        recoveryHasDraft_=restored;
+        recoveryRoot_=QFileInfo(root).canonicalFilePath();recovery_=std::move(store);
+        recoveryHandled_=recoveryRevision_;recoveryCleanupPending_=false;
+        recoveryMessage(recoveryHasDraft_?QStringLiteral("대본 복구 완료"):QStringLiteral("자동 복구 대기"),
+                        QStringLiteral("10초 간격 · 원본과 분리된 복구 데이터"));
+        recoveryTimer_.start(interval);why.clear();return true;
+    }
+    bool checkpointRecovery(){
+        if(!recovery_)return false;
+        if(recoveryCleanupPending_){if(!clearRecovery())return false;recoveryHandled_=0;}
+        if(recoveryHandled_==recoveryRevision_)return true;
+        const auto capture=captureCurrentScript();
+        if(!capture.ok()){recoveryMessage(QStringLiteral("자동 복구 실패"),capture.diagnostic);return false;}
+        const auto bytes=txt::encode(capture.script,true);
+        if(!bytes.ok()){recoveryMessage(QStringLiteral("자동 복구 실패"),bytes.diagnostic);return false;}
+        const auto digest=QCryptographicHash::hash(bytes.bytes,QCryptographicHash::Sha256);
+        if(!editor_->document()->isModified()&&!cleanDigest_.isEmpty()&&digest==cleanDigest_){
+            if(recoveryHasDraft_)return clearRecovery();
+            recoveryHandled_=recoveryRevision_;return true;
+        }
+        QString hint=activeFile_?activeFile_->path:recoveredHint_;
+        // File names may contain control characters on POSIX. The hint is
+        // optional display text, never a destination to open or write.
+        if(hint.size()>4096)hint.clear();
+        bool unsafeHint=false;for(auto c:hint)if(c.unicode()<32||c.unicode()==127){unsafeHint=true;break;}
+        if(unsafeHint)hint.clear();
+        QString why;
+        if(!recovery_->checkpoint({bytes.bytes,hint},why)){recoveryMessage(QStringLiteral("자동 복구 실패"),why);return false;}
+        recoveryHasDraft_=true;recoveryHandled_=recoveryRevision_;
+        recoveryMessage(QStringLiteral("자동 복구 %1").arg(QTime::currentTime().toString("HH:mm:ss")),QStringLiteral("별도 복구 파일 저장 완료 · 일반 저장 아님"));
+        return true;
     }
     Qt::CaseSensitivity findSensitivity()const{return findCase_->isChecked()?Qt::CaseSensitive:Qt::CaseInsensitive;}
     QString findNeedle()const{return decodeSearchField(findQuery_->text());}
@@ -750,7 +862,7 @@ private:
         auto *keys=page(QStringLiteral("재생·단축키"),QStringLiteral("현재 검증된 줄 이동 설정을 사용할 수 있습니다. 전체 단축키는 PHASE 07에서 구현합니다."));
         auto *line=new QPushButton(QStringLiteral("줄 이동 설정"));line->setObjectName("lineSettings");keys->insertWidget(1,line);connect(line,&QPushButton::clicked,this,[this]{editLineKeys();});
         page(QStringLiteral("프리셋"),QStringLiteral("사용자 프리셋 관리, 기본 지정 및 TXT 입출력은 PHASE 07에서 구현합니다."));
-        page(QStringLiteral("파일·복구"),QStringLiteral("TXT 파일 저장·불러오기를 지원합니다. 자동 복구는 아직 구현되지 않았으므로 중요한 대본은 수동으로 저장하세요."));
+        page(QStringLiteral("파일·복구"),QStringLiteral("TXT 저장·불러오기와 10초 간격 별도 자동 복구를 지원합니다. 자동 복구는 일반 저장을 대신하지 않습니다."));
         auto *advanced=page(QStringLiteral("고급·진단"),QStringLiteral("현재 엔진의 성능 진단을 확인할 수 있습니다."));
         auto *open=new QPushButton(QStringLiteral("성능 진단 열기"));advanced->insertWidget(1,open);
         connect(open,&QPushButton::clicked,&dialog,&QDialog::accept);
@@ -1085,7 +1197,9 @@ private:
         measure(4);timing_.observeStages(stages);
     }
     TickTiming timing_;double statusElapsed_=.10,metricsElapsed_=.25;
-    QLabel *fileStatus_=nullptr;std::optional<txt::FileStamp> activeFile_;QByteArray cleanDigest_;bool sourceProtected_=false;
+    QLabel *fileStatus_=nullptr,*recoveryStatus_=nullptr;std::optional<txt::FileStamp> activeFile_;QByteArray cleanDigest_;bool sourceProtected_=false;
+    std::unique_ptr<txt::RecoveryStore> recovery_;QTimer recoveryTimer_;QString recoveryRoot_,recoveredHint_;
+    quint64 recoveryRevision_=1,recoveryHandled_=0;bool recoveryHasDraft_=false,recoveryCleanupPending_=false,recoveredDraft_=false;
     QColor background_=Qt::black;bool toolbarRefreshQueued_=false,backgroundHistorySignal_=false;
     QCheckBox *followEditorToggle_=nullptr;
     QWidget *findPanel_=nullptr;QLineEdit *findQuery_=nullptr,*findReplacement_=nullptr;QCheckBox *findCase_=nullptr,*findIgnoreBreaks_=nullptr;QLabel *findResult_=nullptr;QTimer findRefresh_;
@@ -1885,6 +1999,66 @@ int Lab::integration(QTextStream &log){
         check(replaceDraft(txt::Script{},false,allow,why)&&!activeFile_&&!sourceProtected_&&!dirtyCurrent()&&editor_->toPlainText().isEmpty(),"new file resets active path and clean baseline");
         log<<"FILE_LIFECYCLE_PASS isolated=1\n";log.flush();
 
+        // C2: normal startup uses a private app-data slot; tests inject an
+        // isolated directory and explicit dialog decisions instead.
+        {
+            QTemporaryDir recoverySandbox;check(recoverySandbox.isValid(),"recovery controller isolated root");
+            const auto recoveryDir=recoverySandbox.filePath("recovery");
+            const auto sourcePath=recoverySandbox.filePath("original.txt");
+            check(txt::writeFileAtomic(txt::readFile(sourcePath).stamp,QByteArray("original bytes")).ok(),"recovery source sentinel");
+            txt::Script recoveryFixture;recoveryFixture.settings=txt::defaultSettings();
+            recoveryFixture.text=QStringLiteral("복구 대본 ABC\n\n마지막");
+            recoveryFixture.characterRuns={{0,2,QJsonObject{{"foreground","#FFFF3333"}}}};
+            recoveryFixture.settings->insert("background","#FF123456");
+            auto fixtureBytes=txt::encode(recoveryFixture,true);
+            check(fixtureBytes.ok(),"recovery controller rich fixture");
+            {
+                txt::RecoveryStore seed(recoveryDir);
+                check(seed.acquire(why)&&seed.checkpoint({fixtureBytes.bytes,txt::readFile(sourcePath).stamp.path},why),"seed prior session recovery");
+            }
+            const auto recoverySlot=QDir(recoveryDir).filePath("draft.recovery");
+            const auto beforeCancel=txt::readFile(recoverySlot);
+            const auto cancelDigest=scriptDigest();
+            check(!attachRecovery(recoveryDir,[](const txt::RecoveryRead &){return RecoveryChoice::Cancel;},why,40)&&why.isEmpty()&&!recovery_&&!recoveryTimer_.isActive()&&scriptDigest()==cancelDigest&&txt::sameStamp(beforeCancel.stamp,txt::readFile(recoverySlot).stamp),"startup cancel preserves checkpoint and live editor");
+            {
+                txt::RecoveryStore other(recoveryDir);check(other.acquire(why),"simulated other instance owns recovery");
+                check(!attachRecovery(recoveryDir,[](const txt::RecoveryRead &){return RecoveryChoice::Discard;},why,40)&&!why.isEmpty()&&txt::sameStamp(beforeCancel.stamp,txt::readFile(recoverySlot).stamp),"second instance cannot initialize or discard");
+            }
+            check(attachRecovery(recoveryDir,[](const txt::RecoveryRead &){return RecoveryChoice::Restore;},why,40)&&recoveryTimer_.isActive()&&recoveredDraft_&&sourceProtected_&&!activeFile_&&dirtyCurrent(),"startup restore attaches real timer and dirty untitled draft");
+            check(editor_->toPlainText()==recoveryFixture.text&&fmtAt(0).foreground().color()==QColor("#FF3333")&&background_==QColor("#123456")&&!editor_->document()->isUndoAvailable()&&txt::sameStamp(beforeCancel.stamp,txt::readFile(recoverySlot).stamp),"restore preserves text style background and prior checkpoint");
+            check(!persistObserved(txt::readFile(sourcePath).stamp,false,why)&&txt::readFile(sourcePath).bytes=="original bytes"&&dirtyCurrent(),"restored draft cannot overwrite original hint");
+            check(!persistObserved(txt::readFile(recoverySlot).stamp,false,why)&&txt::sameStamp(beforeCancel.stamp,txt::readFile(recoverySlot).stamp),"general save cannot overwrite private recovery slot");
+            select(0,0);editor_->insertPlainText(QStringLiteral("추가 "));
+            const auto revisionAtEdit=revision_;
+            const auto afterEditDigest=scriptDigest();
+            check(until([&]{const auto rr=recovery_->read();return rr.state==txt::RecoveryState::Ready&&txt::decode(rr.draft.nativeBytes).script.text==editor_->toPlainText()&&recoveryHandled_==recoveryRevision_;},5000),"real timer writes latest unsaved edit");
+            check(dirtyCurrent()&&revision_==revisionAtEdit&&scriptDigest()==afterEditDigest&&editor_->document()->isUndoAvailable()&&!activeFile_,"checkpoint read only for live editor and renderer");
+            auto checkpointBeforeCancel=txt::readFile(recoverySlot);
+            check(!replaceDraft(txt::Script{},false,deny,why)&&txt::sameStamp(checkpointBeforeCancel.stamp,txt::readFile(recoverySlot).stamp)&&dirtyCurrent(),"cancel replacement retains recovery");
+            auto recoveryExport=recoverySandbox.filePath("export.txt");
+            check(persistObserved(txt::readFile(recoveryExport).stamp,true,why)&&dirtyCurrent()&&txt::sameStamp(checkpointBeforeCancel.stamp,txt::readFile(recoverySlot).stamp),"pure export never clears recovery");
+            check(!persistObserved(txt::readFile(recoverySandbox.filePath("missing/failed.txt")).stamp,false,why)&&dirtyCurrent()&&txt::sameStamp(checkpointBeforeCancel.stamp,txt::readFile(recoverySlot).stamp),"failed save retains recovery");
+            auto recoverySave=recoverySandbox.filePath("restored.txt");
+            check(persistObserved(txt::readFile(recoverySave).stamp,false,why)&&!dirtyCurrent()&&!recoveredDraft_&&!sourceProtected_&&recovery_->read().state==txt::RecoveryState::Missing&&txt::readFile(sourcePath).bytes=="original bytes","successful native Save As clears recovery only");
+            select(0,0);editor_->insertPlainText("X");
+            check(until([&]{return recovery_->read().state==txt::RecoveryState::Ready;},5000),"second edited draft checkpoint");
+            editor_->undo();
+            check(until([&]{return recovery_->read().state==txt::RecoveryState::Missing;},5000)&&!dirtyCurrent(),"undo to clean saved state clears recovery");
+            setPromptBackground(QColor("#ABCDEF"));
+            check(until([&]{const auto rr=recovery_->read();return rr.state==txt::RecoveryState::Ready&&txt::decode(rr.draft.nativeBytes).script.settings->value("background")=="#FFABCDEF";},5000),"background-only change checkpoint");
+            check(replaceDraft(txt::Script{},false,allow,why)&&recovery_->read().state==txt::RecoveryState::Missing&&!dirtyCurrent(),"confirmed replacement clears previous recovery");
+            recoveryTimer_.stop();recovery_.reset();recoveryRoot_.clear();
+            check(!recoveryTimer_.isActive()&&txt::readFile(sourcePath).bytes=="original bytes","test recovery released without touching original");
+            // Corrupt slot is never silently overwritten; cancel and explicit
+            // discard are the only startup choices until repaired.
+            QFile damaged(recoverySlot);check(damaged.open(QIODevice::WriteOnly)&&damaged.write("damaged")==7&&damaged.flush(),"corrupt recovery fixture");damaged.close();
+            check(!attachRecovery(recoveryDir,[](const txt::RecoveryRead &rr){return rr.state==txt::RecoveryState::Error?RecoveryChoice::Cancel:RecoveryChoice::Restore;},why,40)&&txt::readFile(recoverySlot).bytes=="damaged","corrupt startup cancel preserves bytes");
+            check(attachRecovery(recoveryDir,[](const txt::RecoveryRead &){return RecoveryChoice::Discard;},why,40)&&recovery_->read().state==txt::RecoveryState::Missing,"explicit corrupt recovery discard starts clean");
+            recoveryTimer_.stop();recovery_.reset();recoveryRoot_.clear();
+            log<<"RECOVERY_CONTROLLER_PASS interval_ms=40 isolated=1\n";log.flush();
+        }
+
+
         // Destructor cancels and joins in-flight worker; CI process exit is the final check.
         editor_->setPlainText(text+" FINAL");startLayout();
         log<<"INTEGRATION_PASS checks="<<checks<<"\n";log.flush();return 0;
@@ -1920,8 +2094,10 @@ QTabBar::tab { background:#252930; padding:8px 12px; }
 QTabBar::tab:selected { background:#31465c; }
 )QSS"));
 }
-int main(int argc,char **argv){QApplication app(argc,argv);applyProductTheme(app);app.setApplicationName("StudioPrompterEngineLab");app.setApplicationVersion(QStringLiteral(PROMPTER_LAB_VERSION));app.setOrganizationName("StudioPrompterV2Lab");Lab lab;lab.show();
+int main(int argc,char **argv){QApplication app(argc,argv);applyProductTheme(app);app.setApplicationName("StudioPrompterEngineLab");app.setApplicationVersion(QStringLiteral(PROMPTER_LAB_VERSION));app.setOrganizationName("StudioPrompterV2Lab");Lab lab;
     const auto args=app.arguments();const int test=args.indexOf("--integration");
+    if(test<0&&!args.contains("--smoke")&&!lab.startUserRecovery())return 0;
+    lab.show();
     if(test>=0){
         if(test+1>=args.size())return 2;
         QFile report(args[test+1]);if(!report.open(QIODevice::WriteOnly|QIODevice::Text|QIODevice::Truncate))return 2;
