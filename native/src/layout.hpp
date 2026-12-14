@@ -19,6 +19,7 @@ struct BlockInput {
     bool enter=false;
     QList<QTextLayout::FormatRange> formats;
     bool sameContent(const BlockInput &other) const;
+    bool sameRasterContent(const BlockInput &other) const;
 };
 struct LayoutInput { QFont font; QVector<BlockInput> blocks; };
 // Capture on the document owner's thread; worker receives only value data.
@@ -31,6 +32,7 @@ struct Row {
     bool blank=false,enter=false;
     int rasterHeight=0;
     QByteArray raster;
+    double naturalHeight=0; // exact QTextLine height before paragraph spacing
     QImage image(int width) const;
 };
 struct BlockSpan { int first=0,count=0;double y=0,height=0; };
@@ -39,7 +41,7 @@ struct Snapshot {
     double end=0,maxRasterHeight=0;
     quint64 generation=0;
     qsizetype compressedBytes=0,rawBytes=0;
-    int reusedBlocks=0,compactRows=0,rawRows=0,parallelBatches=0;
+    int reusedBlocks=0,compactRows=0,rawRows=0,parallelBatches=0,geometryReuseBlocks=0;
     bool compactRaster=true;
     LayoutInput input;
     QVector<BlockSpan> spans;

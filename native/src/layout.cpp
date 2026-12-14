@@ -18,6 +18,13 @@ bool BlockInput::sameContent(const BlockInput &b) const {
     for(qsizetype i=0;i<formats.size();++i){const auto &a=formats[i],&f=b.formats[i];if(a.start!=f.start||a.length!=f.length||a.format!=f.format)return false;}
     return true;
 }
+bool BlockInput::sameRasterContent(const BlockInput &b) const {
+    // Vertical paragraph/blank spacing cannot affect QTextLayout's horizontal
+    // shape, line breaks or line.draw() in our independent per-line raster.
+    if(text!=b.text||emptyFont!=b.emptyFont||alignment!=b.alignment||enter!=b.enter||formats.size()!=b.formats.size())return false;
+    for(qsizetype i=0;i<formats.size();++i){const auto &a=formats[i],&f=b.formats[i];if(a.start!=f.start||a.length!=f.length||a.format!=f.format)return false;}
+    return true;
+}
 LayoutInput captureLayout(const QTextDocument &doc){
     if(doc.characterCount()>1000001)throw std::runtime_error("engine lab document limit: 1000000 UTF-16 units");
     LayoutInput in;in.font=doc.defaultFont();const double globalBlank=prompter::blankFactor(doc);
@@ -191,14 +198,30 @@ SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width,int heigh
             else if(bi>=n-suffix)reuse=m-(n-bi);
             else if(n==m&&b.sameContent(previous->input.blocks[bi]))reuse=bi;
         }
+        bool geometryOnly=false;
+        if(reuse<0&&reusable&&n==m&&b.sameRasterContent(previous->input.blocks[bi])){
+            reuse=bi;geometryOnly=true;
+        }
         if(reuse>=0){
             const auto &span=previous->spans[reuse];const int delta=b.offset-previous->input.blocks[reuse].offset;
-            for(int i=span.first;i<span.first+span.count;++i){checkCancel();Row r=previous->rows[i];r.offset+=delta;r.y=startY+(r.y-span.y);append(std::move(r));}
-            y+=span.height;++out->reusedBlocks;
+            for(int i=span.first;i<span.first+span.count;++i){
+                checkCancel();Row r=previous->rows[i];r.offset+=delta;
+                if(geometryOnly){
+                    r.y=y;
+                    r.height=r.blank?r.naturalHeight*b.rowFactor*b.blankFactor:std::max(1.0,r.naturalHeight*b.rowFactor);
+                    y+=r.height;
+                }else{
+                    // Re-accumulate in the same row order as a fresh build.
+                    r.y=y;y+=r.height;
+                }
+                append(std::move(r));
+            }
+            ++out->reusedBlocks;if(geometryOnly)++out->geometryReuseBlocks;
         }else if(b.text.trimmed().isEmpty()){
             // Uniform blank baseline, independent of a neighboring local font.
-            double h=QFontMetricsF(base).height()*b.rowFactor*b.blankFactor;
-            append(Row{b.offset,int(b.text.size()),y,h,double(margin),true,b.enter,0,{}});y+=h;
+            const double naturalHeight=QFontMetricsF(base).height();
+            double h=naturalHeight*b.rowFactor*b.blankFactor;
+            append(Row{b.offset,int(b.text.size()),y,h,double(margin),true,b.enter,0,{},naturalHeight});y+=h;
         }else{
             QTextLayout layout(b.text,base);QTextOption option;option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);layout.setTextOption(option);
             layout.setFormats(b.formats);layout.beginLayout();
@@ -218,7 +241,7 @@ SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width,int heigh
                 auto packed=packRowImage(image,compactRaster);
                 const double h=std::max(1.0,line.height()*b.rowFactor);
                 const bool last=line.textStart()+line.textLength()>=b.text.size();
-                append(Row{b.offset+line.textStart(),line.textLength(),y,h,std::clamp(x+natural+3,0.0,double(width-24)),false,last&&b.enter,imageH,std::move(packed)});
+                append(Row{b.offset+line.textStart(),line.textLength(),y,h,std::clamp(x+natural+3,0.0,double(width-24)),false,last&&b.enter,imageH,std::move(packed),line.height()});
                 y+=h;
             }
             layout.endLayout();

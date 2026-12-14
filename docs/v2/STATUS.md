@@ -1,11 +1,11 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-14 KST
-현재 단계: PHASE 04 — R9 자동검사 완료 / 추가 응답성 개선 방안 제안
+현재 단계: PHASE 04 — R10A 속성별 계산·래스터/GPU 텍스처 재사용 및 CI 검증
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
 정식 2.0 배포: 없음
-신규 C++/Qt: Qt 6.12.1; v0.4.9 양 OS 125/125 PASS, Windows 실장비 추가 검증 대기
+신규 C++/Qt: Qt 6.12.1; v0.4.9 양 OS 125/125 PASS, v0.4.10 R10A 후보
 
 ## 확정된 사항
 - 기존 기능은 참고하고 UI/내부 엔진은 새로 설계한다. C++ + Qt 6 + CMake 방향, 웹 브라우저 엔진 미사용.
@@ -19,7 +19,7 @@
 | 01 기능 기획 | 완료 | 사용자 R1 기능 범위 승인 및 R2 A안 확정; PHASE01_FEATURE_PLAN.md |
 | 02 UI·UX | 기획 완료 | R2 이후 사용자 다음 진행 지시, R2 구현 기준 채택; 개별 사용자 실검증 미보고 |
 | 03 핵심 엔진 | 완료 | 03A–D 양 OS CI, 패키지 및 통합 검사 36/36 PASS; run 48750682947 |
-| 04 핵심 엔진 실사용 검증 | R9 자동검사 완료 | Windows 기능 통과, 전체 자간 병렬 CI 개선, 화면 우선 계산 제안; Mac 실장비 PHASE 09 이관 |
+| 04 핵심 엔진 실사용 검증 | R10A 최적화 | 사용자 6가지 최적화 승인, 속성별 계산 및 GPU 텍스처 재사용 CI, 화면 우선/병렬 확대 후속 |
 | 05 편집 | 미착수 | |
 | 06 송출 | 미착수 | |
 | 07 부가 기능 | 미착수 | |
@@ -28,9 +28,9 @@
 | 10 정식 배포 | 미착수 | |
 
 ## 다음 작업 (순서)
-1. R9 확정 패키지(run 49232280307) 실장비 성능 확인 또는 사용자 승인 후 화면 우선 계산 구조 검증. 현재 제안은 미구현.
-2. Windows 실사용 전체 서식 지연/송출 안정성 검증. Mac 실장비 PHASE 09 이관, 양 OS 자동 CI 유지.
-3. PHASE 04 통과 또는 명시 예외 승인 후 PHASE 05 제품 UI 시안 및 편집/대본 관리. 기존 main 보존.
+1. R10A v0.4.10 양 OS CI, 동일 입력 전체 결과 동등성, 실제 픽셀 및 GPU 텍스처 재사용 검사. 성능 로그/패키지 기록.
+2. 승인된 R10B–D 최적화(속성별 색상/압축, 화면 우선·선행 계산, GPU 경로, 적응 병렬) 작은 단위 구현/검증. 실제 효과 없는 후보는 되돌리고 기록.
+3. Windows 실제 전체 서식 반영 및 재생 성능 최종 검사. Mac 실장비 PHASE 09 이관, 양 OS CI 유지. PHASE 04 통과 또는 명시 예외 후 PHASE 05 제품 UI 시안 및 편집/대본 관리. 기존 main 보존.
 
 ## 결정·변경 기록
 - 2026-12-11: 기존 프로그램은 기능 만족도가 높지만 설정 복잡성, 송출 끊김 및 부분 서식 오류가 있어 신규 엔진/화면 재개발 방향을 합의했다. 최종 목표와 단계별 검증 계획을 GitHub에 저장하도록 요청받았다.
@@ -295,3 +295,14 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 - R9 source 098588d6333813a2c90c71cfd7eab26690c800df; run https://github.com/yespick0402/studio-prompter/actions/runs/49232280307 success. Both OS core, extracted-app 125/125 integration and package integrity PASS. Windows job 151459110480 artifact 16726111635 inner SHA256 dffacf2d014c417905f2c23a78bf923ebcc7bf08bc65f96bd905c10cdf268e3f evidence 16726365639 core 16725956293; Mac job 151459110525 artifact 16726230508 inner SHA256 f0965518aaeaf1e459bbc4f3522f6078d06bc2672bf178bc89844d60fa83ced6 evidence 16725528343 core 16725658342. Qt source 16725801162/notices 16725896754. R9 accepted sample-only, not production.
 - Same captured input serial/parallel compact 684.846/373.488ms Windows (~45.5% shorter), 1190.21/995.449ms Mac (~16.4% shorter), 67 parallel batches each; exact geometry, compressed raster bytes and spans equal. One hosted comparison per OS, fixed order, not repeated benchmark. GUI full/incremental/whole-style publish Windows 2540.74/34.3273/1301.89ms, Mac 2531.33/61.1961/1839.82ms; whole style 67 batches, initial fixture 0 batches, incremental 4304 reused. Compared to R8 whole 3302.15/3277.51ms, observed ~60.6%/43.9% lower across different hosted runs, not physical guarantee. Active/paused >250ms gaps 0/1 both, max tick 5.7077/5.58429ms. R9 actual Windows test not yet reported; >1s whole-style investigation target remains open. Mac actual deferred PHASE 09.
 - User asks whether faster response is possible. Proposed next architecture (not yet approved or implemented): separate lightweight whole-document line geometry from costly raster generation, pre-render shared current viewport plus forward/reverse lookahead and publish coherently to both surfaces only when new geometry and required raster region ready; generation-tagged bounded worker cache for other pages, prioritize seeks, cancellation/latest-wins, no blank or mixed-revision display. Preserve anchor, reverse, scrolling, accurate timeline/end, decorated/multicolor text, cache bounds; never move heavy rendering into GUI/render callback, retain old complete layout until safe switch and fallback if missing. Stage timings and test true first-visible new frame, full geometry readiness, cache completion separately, including rapid restyles, reverse/seek beyond cache, output reopen, memory, 60Hz cadence. Geometry-only restyles (paragraph/blank height) can reuse existing raster when font/wrap unchanged; color-only paths may reuse exact alpha masks when safe, fallback for complex colors. Candidate targets visible response 100–200ms typical, full update under 1s on 100k sample, not guaranteed or relaxed acceptance. More threads alone not preferred because CPU/render contention. Major cache/snapshot contract change requires user approval before implementation. R9 remains last verified package, existing main unchanged. PHASE 04 remains active.
+
+## PHASE 04 R10 — approved optimization program / R10A (2026-12-14)
+- User explicitly approved all six additional optimization methods proposed after R9: current viewport first, ahead/behind precompute, property-specific work, raster reuse, GPU rendering expansion, additional parallel lanes. Approval includes investigating the viewport-prioritized architecture; no separate approval needed for these agreed optimizations. Does not waive performance goals, correctness, native C++/Qt, final UI review, or final Mac physical testing. R9 remains verified fallback.
+- Implement in small independently tested steps, not one risky rewrite:
+  - R10A (v0.4.10, current source candidate): property-specific vertical geometry and exact row raster reuse; preserve GPU textures across generations at the same row index only if compressed raster bytes, width and raster height match. Update rectangle positions; discard changed textures, keep separate window ownership, clear Enter marks on generation change. Never reuse solely on row index, color/size guess or hash. Existing visible-range lookahead remains. This is GPU resource reuse, not full new GPU text rasterization.
+  - R10B: further property-specific exact color/raster handling, eliminate unnecessary compression/decompression/texture churn where safe. Profile real bottlenecks, use exact pixel reference and mixed-color/decorations/alpha fallback. No promise that arbitrary foreground change can be recolored exactly.
+  - R10C: whole-document geometry separated from raster readiness, prioritize current viewport and ahead/behind prefetch with generation-tagged bounded worker cache. Both surfaces switch coherently only when all necessary pixels ready. Explicit seek/reverse/edit/cancel/reopen tests and safe fallback; no blank, mixed-generation frame, incorrect end/timeline, or expensive synchronous GUI/render-thread rasterization. Measure first new visible frame vs full geometry/cache readiness separately. Further GPU-native paths only if actual benefit and exact rendering validated.
+  - R10D: evaluate bounded adaptive parallelism beyond two lanes against R9/R10 single/two-lane references; reserve capacity for GUI/render, no unbounded workers, record total latency, peak memory, real frame timing and cancellation. Use only proven useful configuration. Revisit exact stage split/order as findings warrant, no silent feature omission.
+- R10A implementation: store exact natural line height in Row; separate raster-equivalent comparison from full content. For compatible previous canvas/font/codec, same number of blocks and otherwise identical block content/style, changes to rowFactor/blankFactor reuse existing raster (blank rows remain raster-free). Recompute heights from original naturalHeight and accumulate y in original row order; preserve offsets/line breaks/Enter placement, logical anchor and complete latest-generation publication. Ordinary unchanged reuse remains; font/color/character/align changes fall back to normal path. No persistent new cache, GPU node references prior snapshot until next generation is applied; transient old/new references may coexist, validate memory in later stress tests.
+- Added 100k geometry-only vs full fresh serial reference exact all row offsets/heights/y/spans/raster bytes and cache extent checks, mixed formatting and zero blank reuse check, extracted GUI full row and blank setting with actual pixel and both-window texture reuse assertions. GEOMETRY_METRICS same-input benchmark; no claim of speedup before CI. Prior 125 integration checks retained. Diagnostics include geometry-only block count and texture reuse per window. No actual viewport-first publishing yet; no additional lanes beyond R9 yet.
+- Targets remain proposed visible response 100–200ms, full 100k build <1s, single edit/eligible color <50ms, row spacing <100ms, near refresh cadence and no playing long gaps. R10A addresses vertical spacing, not yet global tracking latency. CI pending. Mac actual deferred PHASE 09 per explicit request, both OS CI always required. Windows prior successes remain. Keep PHASE 04 until validated performance or explicit exception, no main change.

@@ -157,7 +157,7 @@ static QStringList mixedFieldNames(const MixedFields &mixed){
 class Lab final : public QWidget {
 public:
     Lab(){
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — ENGINE LAB (PHASE 04 R9 · v0.4.9)"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — ENGINE LAB (PHASE 04 R10A · v0.4.10)"));resize(1280,760);
         auto *main=new QVBoxLayout(this);auto *top=new QHBoxLayout;
         main->addWidget(new QLabel(QStringLiteral("핵심 엔진 검증용 · 실제 방송 사용 금지 · 저장 기능 미구현")));
         main->addLayout(top);
@@ -489,7 +489,7 @@ private:
     void refreshMetrics(){
         QString message=QStringLiteral("문서 복사 %1 ms · 계산 %2 ms · 변경→반영 %3 ms · 압축 캐시 %4 MiB · 재사용 문단 %5\n프리뷰: %6 | 송출: %7")
             .arg(captureMs_,0,'f',1).arg(layoutMs_,0,'f',1).arg(changeMs_,0,'f',1).arg(snapshot_?double(snapshot_->compressedBytes)/1048576:0,0,'f',1).arg(snapshot_?snapshot_->reusedBlocks:0).arg(meterText(previewWindow_,previewMeter_),meterText(output_.get(),outputMeter_));
-        message+=QStringLiteral("\n전체 계산 병렬 배치: %1").arg(snapshot_?snapshot_->parallelBatches:0);
+        message+=QStringLiteral("\n전체 계산 병렬 배치: %1 · 위치만 재계산 문단: %2 · 재사용 텍스처 프리뷰/송출: %3/%4").arg(snapshot_?snapshot_->parallelBatches:0).arg(snapshot_?snapshot_->geometryReuseBlocks:0).arg(preview_->reusedTextures()).arg(outSurface_?outSurface_->reusedTextures():0);
         message+=QStringLiteral("\n250ms 초과 타이머 간격: 재생 상태 %1회 / 정지 상태 %2회 · 최대 간격 %3 ms · 최대 GUI tick %4 ms")
             .arg(timing_.playingGaps).arg(timing_.pausedGaps).arg(timing_.maxGap,0,'f',1).arg(timing_.maxTick,0,'f',1);
         message+=QStringLiteral("\n구간별 최대: %1 · 서식 도구 %2 ms / 문서 복사 %3 ms")
@@ -814,6 +814,14 @@ int Lab::integration(QTextStream &log){
         log<<"METRIC whole_style_worker_ms="<<layoutMs_<<" publish_ms="<<changeMs_<<" indexed_rows="<<snapshot_->compactRows<<" raw_rows="<<snapshot_->rawRows<<" parallel_batches="<<snapshot_->parallelBatches<<"\n";
         playback_.reset();
         check(renderReady()&&requireOutputPixels("100k before close"),"100k actual colored glyphs before output close");
+        select(0,0);auto spacingBefore=snapshot_;spin("row")->setValue(2.3);
+        check(waitLayout()&&renderReady()&&snapshot_->geometryReuseBlocks>0&&snapshot_->reusedBlocks==editor_->document()->blockCount(),"100k row factor reuses all existing raster blocks");
+        check(snapshot_->compressedBytes==spacingBefore->compressedBytes&&snapshot_->end!=spacingBefore->end,"geometry-only GUI update changes extent not raster data");
+        check(preview_->reusedTextures()>0&&outSurface_->reusedTextures()>0&&requireOutputPixels("geometry reused textures"),"both windows reuse exact textures with correct actual pixels");
+        log<<"METRIC geometry_worker_ms="<<layoutMs_<<" publish_ms="<<changeMs_<<" geometry_blocks="<<snapshot_->geometryReuseBlocks<<" preview_texture_reuse="<<preview_->reusedTextures()<<" output_texture_reuse="<<outSurface_->reusedTextures()<<"\n";
+        spin("blank")->setValue(.7);
+        check(waitLayout()&&renderReady()&&snapshot_->geometryReuseBlocks>0&&requireOutputPixels("global blank reuse"),"global blank change keeps correct rendered glyphs");
+        spacingBefore.reset();
         for(int i=0;i<5;++i){
             const auto session=outputSession_;
             output_->close();QCoreApplication::processEvents();

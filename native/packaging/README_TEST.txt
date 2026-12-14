@@ -1,4 +1,4 @@
-Studio Prompter PRO 2.0 — ENGINE LAB v0.4.9 (PHASE 04 R9)
+Studio Prompter PRO 2.0 — ENGINE LAB v0.4.10 (PHASE 04 R10A)
 핵심 엔진 시험 전용. 실제 방송 및 업무 대본 사용 금지. 정식 배포 아님.
 Windows x64: ZIP 전체를 풀고 PrompterEngineLab.exe 실행. DLL과 platforms 폴더를 분리하지 마십시오. Qt/개발 환경 설치 불필요. Microsoft Visual C++ v14 x64 런타임이 없는 PC는 Microsoft 공식 재배포 패키지 설치 필요: https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist
 macOS: Apple Silicon, macOS 14.4 이상. ZIP 전체를 풀고 PrompterEngineLab.app 실행. ad-hoc 서명(Developer ID/공증 없음). Gatekeeper 경고가 발생할 수 있으며 시스템 보안 기능 전체 해제 금지.
@@ -25,3 +25,5 @@ R7: 혼합 서식 독립 안내 행, 서로 다른 서식 항목 목록 표시, 
 R8: 긴 타이머 간격을 재생/정지 상태별 구분, GUI 구간 최대 및 직전 tick 기록, 상태 표시 100ms/진단 250ms 갱신. 기존 재생 타이머/안전 동작 그대로. 진단 복사에는 대본 내용 없음.
 
 R9: 전체 레이아웃 계산 최대 2개 작업 스레드/32문단 배치, 기존 부분 수정 재사용 유지, 완성된 최신 스냅샷만 발행. Mac 실장비 검사는 PHASE 09 이관, 양 OS CI 유지.
+
+R10A: 행간·빈 줄 변경 시 기존 래스터 재사용 및 높이/위치만 재계산; 두 화면의 동일 픽셀 텍스처 재사용. 진단에 재사용 수 기록. 화면 우선/나머지 선행 계산 및 추가 GPU 최적화는 후속 단계.

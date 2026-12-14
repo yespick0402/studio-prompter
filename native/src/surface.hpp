@@ -19,6 +19,7 @@ public:
     quint64 renderSerial() const {return renderSerial_.load(std::memory_order_acquire);}
     int renderedRows() const {return renderedRows_.load(std::memory_order_acquire);}
     int renderedMarks() const {return renderedMarks_.load(std::memory_order_acquire);}
+    int reusedTextures() const {return reusedTextures_.load(std::memory_order_acquire);}
 protected:
     QSGNode *updatePaintNode(QSGNode *old,UpdatePaintNodeData *) override;
     void mousePressEvent(QMouseEvent *e) override;
@@ -29,7 +30,7 @@ protected:
     void geometryChange(const QRectF &now,const QRectF &before) override;
 private:
     std::atomic<quint64> renderedGeneration_{0},renderSerial_{0};
-    std::atomic<int> renderedRows_{0},renderedMarks_{0};
+    std::atomic<int> renderedRows_{0},renderedMarks_{0},reusedTextures_{0};
     std::function<void(double)> navigate_;std::function<bool()> allowed_;bool dragging_=false;double lastY_=0;
     SnapshotPtr snapshot_;
     double position_=0;

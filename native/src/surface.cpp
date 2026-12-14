@@ -14,7 +14,8 @@ namespace prompter {
 namespace {
 struct Root:QSGNode{
     quint64 generation=0;
-    const Snapshot *identity=nullptr;
+    SnapshotPtr identity;
+    int reused=0;
     QSGTransformNode *canvas=new QSGTransformNode;
     QSGClipNode *clip=new QSGClipNode;
     QSGSimpleRectNode *background=new QSGSimpleRectNode;
@@ -22,7 +23,23 @@ struct Root:QSGNode{
     QSGSimpleRectNode *lead=new QSGSimpleRectNode;
     std::map<int,QSGSimpleTextureNode*> images,marks;
     Root(){appendChildNode(canvas);canvas->appendChildNode(clip);clip->setIsRectangular(true);auto *geometry=new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(),4);geometry->setDrawingMode(QSGGeometry::DrawTriangleStrip);clip->setGeometry(geometry);clip->setFlag(QSGNode::OwnsGeometry,true);clip->appendChildNode(background);clip->appendChildNode(track);clip->appendChildNode(lead);background->setColor(Qt::black);}
-    void clear(){for(auto &entry:images){track->removeChildNode(entry.second);delete entry.second;}images.clear();for(auto &entry:marks){track->removeChildNode(entry.second);delete entry.second;}marks.clear();}
+    void updateSnapshot(const SnapshotPtr &next){
+        reused=0;
+        // Textures belong to this window. Reuse only exact same-index pixel
+        // bytes and dimensions; differing or shifted rows take normal upload.
+        // Snapshot references keep previous bytes valid during comparison.
+        for(auto it=images.begin();it!=images.end();){
+            const int i=it->first;
+            const bool same=identity&&identity->width==next->width&&i<identity->rows.size()&&i<next->rows.size()
+                &&identity->rows[i].rasterHeight==next->rows[i].rasterHeight
+                &&!next->rows[i].raster.isEmpty()&&identity->rows[i].raster==next->rows[i].raster;
+            if(same){
+                const auto &r=next->rows[i];it->second->setRect(QRectF(0,r.y,next->width,r.rasterHeight));++reused;++it;
+            }else{track->removeChildNode(it->second);delete it->second;it=images.erase(it);}
+        }
+        for(auto &entry:marks){track->removeChildNode(entry.second);delete entry.second;}marks.clear();
+        generation=next->generation;identity=next;
+    }
 };
 QSGSimpleTextureNode *makeTexture(QQuickWindow *window,QSGNode *parent,const QImage &image,const QRectF &rect){
     auto *texture=window->createTextureFromImage(image);
@@ -65,7 +82,7 @@ QSGNode *Surface::updatePaintNode(QSGNode *old,UpdatePaintNodeData*){
     auto *root=static_cast<Root*>(old);if(!root)root=new Root;
     if(!snapshot_||!window())return root;
     const auto &s=*snapshot_;
-    if(root->generation!=s.generation||root->identity!=&s){root->clear();root->generation=s.generation;root->identity=&s;}
+    if(root->generation!=s.generation||root->identity.get()!=&s)root->updateSnapshot(snapshot_);
     const double scale=std::min(width()/s.width,height()/s.height);
     QMatrix4x4 canvas;canvas.translate((width()-s.width*scale)/2,(height()-s.height*scale)/2);
     canvas.scale(scale);if(flipX_){canvas.translate(s.width,0);canvas.scale(-1,1);}if(flipY_){canvas.translate(0,s.height);canvas.scale(1,-1);}root->canvas->setMatrix(canvas);
@@ -85,6 +102,7 @@ QSGNode *Surface::updatePaintNode(QSGNode *old,UpdatePaintNodeData*){
         if(!r.raster.isEmpty()&&!root->images.count(i)){auto image=r.image(s.width);if(!image.isNull()){auto *n=makeTexture(window(),root->track,image,QRectF(0,r.y,image.width(),image.height()));if(n)root->images.emplace(i,n);}}
         if(enter_&&r.enter&&!root->marks.count(i)){auto *n=makeTexture(window(),root->track,s.enterImage,QRectF(r.enterX,r.y,24,24));if(n)root->marks.emplace(i,n);}
     }
+    reusedTextures_.store(root->reused,std::memory_order_release);
     renderedRows_.store(int(root->images.size()),std::memory_order_release);
     renderedMarks_.store(int(root->marks.size()),std::memory_order_release);
     renderedGeneration_.store(s.generation,std::memory_order_release);

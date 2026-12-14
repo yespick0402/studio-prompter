@@ -144,6 +144,39 @@ int main(int argc,char **argv){
         check(equal,"100k all row geometry and sampled raster equality");
         std::cout<<"CODEC_METRICS reference_ms="<<referenceMs<<" compact_worker_ms="<<full.milliseconds<<" reference_bytes="<<reference->compressedBytes<<" compact_bytes="<<full.snapshot->compressedBytes<<" indexed_rows="<<full.snapshot->compactRows<<" raw_rows="<<full.snapshot->rawRows<<"\n";
         reference.reset();
+        // Geometry-only changes must reuse exact existing raster bytes, not
+        // regenerate text. Compare every row to a fresh reference.
+        auto geometryInput=captureLayout(large);
+        for(auto &b:geometryInput.blocks){b.rowFactor=2.3;b.blankFactor=b.text.trimmed().isEmpty()?.7:DefaultBlankFactor;}
+        QElapsedTimer geometryTimer;geometryTimer.start();
+        auto geometry=buildLayout(geometryInput,21,960,540,60,full.snapshot);
+        const double geometryMs=geometryTimer.nsecsElapsed()/1e6;
+        geometryTimer.restart();
+        auto geometryReference=buildLayout(geometryInput,22,960,540,60,{},nullptr,true,false);
+        const double geometryReferenceMs=geometryTimer.nsecsElapsed()/1e6;
+        bool geometryEqual=geometry->rows.size()==geometryReference->rows.size()&&geometry->spans.size()==geometryReference->spans.size()&&geometry->end==geometryReference->end;
+        for(qsizetype i=0;i<geometry->rows.size()&&geometryEqual;++i){
+            const auto &x=geometry->rows[i],&y=geometryReference->rows[i];
+            geometryEqual=x.offset==y.offset&&x.length==y.length&&x.y==y.y&&x.height==y.height&&x.enterX==y.enterX&&x.blank==y.blank&&x.enter==y.enter&&x.rasterHeight==y.rasterHeight&&x.raster==y.raster&&x.naturalHeight==y.naturalHeight;
+        }
+        for(qsizetype i=0;i<geometry->spans.size()&&geometryEqual;++i){
+            const auto &x=geometry->spans[i],&y=geometryReference->spans[i];geometryEqual=x.first==y.first&&x.count==y.count&&x.y==y.y&&x.height==y.height;
+        }
+        check(geometryEqual&&geometry->geometryReuseBlocks==geometryInput.blocks.size()&&geometry->reusedBlocks==geometryInput.blocks.size(),"100k geometry-only spacing exact fresh reference and raster reuse");
+        check(geometry->compressedBytes==full.snapshot->compressedBytes&&geometry->end!=full.snapshot->end,"geometry-only change retains pixel cache and adjusts document extent");
+        std::cout<<"GEOMETRY_METRICS reuse_ms="<<geometryMs<<" fresh_serial_ms="<<geometryReferenceMs<<" reused_blocks="<<geometry->geometryReuseBlocks<<"\n";
+        geometry.reset();geometryReference.reset();
+        // Mixed decorated text and blank zero need the same guarantees.
+        auto mixedInput=captureLayout(d);
+        auto mixedBefore=buildLayout(mixedInput,23);
+        for(auto &b:mixedInput.blocks){b.rowFactor=2.1;if(b.text.trimmed().isEmpty())b.blankFactor=0;}
+        auto mixedGeometry=buildLayout(mixedInput,24,960,540,60,mixedBefore);
+        auto mixedReference=buildLayout(mixedInput,25);
+        bool mixedEqual=mixedGeometry->rows.size()==mixedReference->rows.size()&&mixedGeometry->end==mixedReference->end;
+        for(qsizetype i=0;i<mixedGeometry->rows.size()&&mixedEqual;++i){
+            const auto &x=mixedGeometry->rows[i],&y=mixedReference->rows[i];mixedEqual=x.y==y.y&&x.height==y.height&&x.raster==y.raster;
+        }
+        check(mixedEqual&&mixedGeometry->geometryReuseBlocks==mixedInput.blocks.size(),"mixed formatting and zero blank exact geometry reuse");
         // Same captured value input, same compact codec, only lane policy differs.
         auto captured=captureLayout(large);
         QElapsedTimer lanes;lanes.start();
