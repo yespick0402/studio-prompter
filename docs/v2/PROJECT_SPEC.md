@@ -248,3 +248,6 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 
 ## PHASE05-02A-R1
 - User requires default search across Enter breaks. Ignore paragraph/soft line breaks without ignoring spaces; original range selection, optional exact search and explicit LF; protect implicit cross-line replacement from accidental deletion. v0.5.2 candidate. User CI response UI uses Success/Failure buttons. STATUS evidence; no core rendering changes.
+
+## PHASE05-02A-R1 accepted / B1 candidate
+- v0.5.2 both OS 187/187, cross-line find accepted. B1 v0.5.3 native undo/redo for global default font and global blank alongside text/fragment/paragraph operations, toolbar state sync, tests. Background history and paste/zoom remain open. CI pending; STATUS details.

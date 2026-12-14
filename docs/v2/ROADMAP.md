@@ -101,3 +101,6 @@
 
 ## PHASE05-02A-R1 candidate
 - Requested same-phase enhancement: default ignore line breaks in search; exact LF remains supported, protect replacement unless intentional. Both OS full CI required before 05-02B. Clickable Success/Failure user controls in CI guidance, independently verify actual state. STATUS details.
+
+## PHASE05-02B1 candidate
+- A-R1 both OS 187/187. B1 native undo history global font/blank and toolbar buttons; B2 safe clipboard and remaining background history; C independent zoom/input. Both OS CI before progression. Physical gates unchanged.

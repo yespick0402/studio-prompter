@@ -7,6 +7,30 @@
 #include <utility>
 
 namespace prompter {
+namespace {
+// Use Qt's own native undo stack, so document-wide defaults and fragment
+// changes travel together through keyboard, toolbar and context-menu undo.
+// The document owns each undo item; these items never edit its text.
+class DefaultFontUndo final : public QAbstractUndoItem {
+public:
+    DefaultFontUndo(QTextDocument &doc,QFont before,QFont after)
+        : doc_(doc),before_(std::move(before)),after_(std::move(after)){}
+    void undo() override {doc_.setDefaultFont(before_);}
+    void redo() override {doc_.setDefaultFont(after_);}
+private:
+    QTextDocument &doc_; QFont before_,after_;
+};
+constexpr char GlobalBlankKey[]="prompterGlobalBlankFactor";
+class BlankFactorUndo final : public QAbstractUndoItem {
+public:
+    BlankFactorUndo(QTextDocument &doc,QVariant before,QVariant after)
+        : doc_(doc),before_(std::move(before)),after_(std::move(after)){}
+    void undo() override {doc_.setProperty(GlobalBlankKey,before_);}
+    void redo() override {doc_.setProperty(GlobalBlankKey,after_);}
+private:
+    QTextDocument &doc_; QVariant before_,after_;
+};
+}
 static void eachBlock(QTextDocument &doc,const QTextCursor &cursor,const std::function<void(QTextBlock)> &fn) {
     const int lo=cursor.hasSelection()?cursor.selectionStart():0;
     const int hi=cursor.hasSelection()?cursor.selectionEnd():doc.characterCount();
@@ -23,9 +47,16 @@ void applyCharacter(QTextDocument &doc,QTextCursor cursor,const QTextCharFormat 
     cursor.mergeCharFormat(patch);
     if(all) {
         QTextCharFormat defaults;
-        defaults.setFont(doc.defaultFont());
+        const auto before=doc.defaultFont();
+        defaults.setFont(before);
         defaults.merge(patch);
-        doc.setDefaultFont(defaults.font());
+        const auto after=defaults.font();
+        // Keep the existing default-font behavior. Register the old/new
+        // font in this SAME edit block, not a separate undo stack.
+        if(before!=after||before.resolveMask()!=after.resolveMask()){
+            doc.setDefaultFont(after);
+            if(doc.isUndoRedoEnabled())doc.appendUndoItem(new DefaultFontUndo(doc,before,after));
+        }
         // Preserve formatting of empty paragraphs and newly typed text.
         for(auto b=doc.begin();b.isValid();b=b.next()){
             QTextCursor bc(b); bc.mergeBlockCharFormat(patch);
@@ -45,7 +76,6 @@ void applyAlignment(QTextDocument &doc,QTextCursor cursor,Qt::Alignment value){
     eachBlock(doc,cursor,[&](QTextBlock b){QTextBlockFormat f;f.setAlignment(value);QTextCursor(b).mergeBlockFormat(f);});
     cursor.endEditBlock();
 }
-namespace {constexpr char GlobalBlankKey[]="prompterGlobalBlankFactor";}
 double blankFactor(const QTextDocument &doc){
     bool ok=false;const double v=doc.property(GlobalBlankKey).toDouble(&ok);
     return ok&&std::isfinite(v)?std::clamp(v,0.0,10.0):DefaultBlankFactor;
@@ -54,9 +84,15 @@ bool setBlankFactor(QTextDocument &doc,double value){
     if(!std::isfinite(value))return false;
     value=std::clamp(value,0.0,10.0);
     if(value==blankFactor(doc))return false;
-    // Document-wide setting survives new paragraphs and setPlainText.
-    // Caller schedules a new layout revision.
-    doc.setProperty(GlobalBlankKey,QVariant(value));return true;
+    // Preserve the document-wide property across paragraphs/setPlainText.
+    // The native edit block emits contentsChanged for apply/undo/redo,
+    // allowing the existing layout revision path to run without text edits.
+    const auto before=doc.property(GlobalBlankKey);const QVariant after(value);
+    QTextCursor cursor(&doc);cursor.beginEditBlock();
+    doc.setProperty(GlobalBlankKey,after);
+    if(doc.isUndoRedoEnabled())doc.appendUndoItem(new BlankFactorUndo(doc,before,after));
+    cursor.endEditBlock();
+    return true;
 }
 double rowFactor(const QTextBlock &b){auto f=b.blockFormat();return f.hasProperty(RowFactor)?f.doubleProperty(RowFactor):DefaultRowFactor;}
 QString decodeSearchField(const QString &value){

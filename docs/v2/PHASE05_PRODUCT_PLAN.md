@@ -29,3 +29,6 @@ Inspect professional dark style, toolbar order, editor/preview split, bottom pla
 
 ## PHASE05-02A-R1
 - Default line-break-ignoring literal search, original UTF16 selection, optional exact search, explicit LF exact and permitted replacement. Implicit cross-line replacements atomically rejected as safety default, no silent paragraph deletion. User requested CI result buttons; AGENTS records workflow. v0.5.2 CI pending.
+
+## PHASE05-02B1 candidate
+- A-R1 verified both OS 187/187. B1 v0.5.3 native Qt undo stack default font/blank custom items, grouped with native format edits, no full-document copies; buttons, control refresh and new regressions. Background separate view state, paste and zoom outstanding. CI pending.

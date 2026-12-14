@@ -165,7 +165,7 @@ static QStringList mixedFieldNames(const MixedFields &mixed){
 class Lab final : public QWidget {
 public:
     Lab(){
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.2"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.3"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *header=new QHBoxLayout;header->setSpacing(7);main->addLayout(header);
@@ -177,6 +177,8 @@ public:
         auto *settingsButton=new QPushButton(QStringLiteral("설정"));settingsButton->setObjectName("productSettings");header->addWidget(settingsButton);
         auto *output=new QPushButton(QStringLiteral("송출 테스트창"));output->setObjectName("output");output->setProperty("primary",true);header->addWidget(output);
         auto *top=new QHBoxLayout;top->setSpacing(6);main->addLayout(top);
+        auto *undoButton=new QPushButton(QStringLiteral("↶"));undoButton->setObjectName("undoEdit");undoButton->setToolTip(QStringLiteral("실행 취소 · Ctrl/Cmd+Z"));undoButton->setAccessibleName(QStringLiteral("실행 취소"));undoButton->setEnabled(false);top->addWidget(undoButton);
+        auto *redoButton=new QPushButton(QStringLiteral("↷"));redoButton->setObjectName("redoEdit");redoButton->setToolTip(QStringLiteral("다시 실행 · Ctrl/Cmd+Shift+Z"));redoButton->setAccessibleName(QStringLiteral("다시 실행"));redoButton->setEnabled(false);top->addWidget(redoButton);
         auto *font=new QFontComboBox;font->setObjectName("font");font->setMinimumWidth(112);font->setMaximumWidth(210);font->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);top->addWidget(font,1);
         auto *size=new QSpinBox;size->setObjectName("size");size->setRange(12,160);size->setValue(45);top->addWidget(new QLabel(QStringLiteral("크기")));top->addWidget(size);
         auto *bold=new QCheckBox(QStringLiteral("굵게"));bold->setObjectName("bold");top->addWidget(bold);
@@ -216,6 +218,12 @@ public:
         editor_->setPlainText(QStringLiteral("안녕하세요. 여러분.\n오늘 방송을 시작하겠습니다.\n\n이 문장은 글자별 서식을 시험하는 문장입니다.\n\n여러분과 함께하는 시간을 소개합니다.\n한글과 English 123을 함께 확인합니다.\n마지막 문장입니다."));
         applyAlignment(*editor_->document(),QTextCursor(editor_->document()),Qt::AlignHCenter);
         editor_->setObjectName("scriptEditor");
+        // Startup sample is a baseline, not a user editing operation.
+        editor_->document()->clearUndoRedoStacks();editor_->document()->setModified(false);
+        connect(editor_->document(),&QTextDocument::undoAvailable,undoButton,&QPushButton::setEnabled);
+        connect(editor_->document(),&QTextDocument::redoAvailable,redoButton,&QPushButton::setEnabled);
+        connect(undoButton,&QPushButton::clicked,this,[this]{editor_->undo();queueToolbarRefresh();});
+        connect(redoButton,&QPushButton::clicked,this,[this]{editor_->redo();queueToolbarRefresh();});
         findPanel_=new QWidget;findPanel_->setObjectName("findPanel");
         auto *findLayout=new QVBoxLayout(findPanel_);findLayout->setContentsMargins(6,2,6,2);findLayout->setSpacing(4);
         auto *queryRow=new QHBoxLayout;findLayout->addLayout(queryRow);
@@ -320,7 +328,7 @@ public:
         connect(center,&QPushButton::clicked,this,[this]{applyAlignment(*editor_->document(),editor_->textCursor(),Qt::AlignHCenter);});
         connect(leftAlign,&QPushButton::clicked,this,[this]{applyAlignment(*editor_->document(),editor_->textCursor(),Qt::AlignLeft);});
         connect(rightAlign,&QPushButton::clicked,this,[this]{applyAlignment(*editor_->document(),editor_->textCursor(),Qt::AlignRight);});
-        connect(blank,qOverload<double>(&QDoubleSpinBox::valueChanged),this,[this](double v){if(setBlankFactor(*editor_->document(),v))invalidateLayout();});
+        connect(blank,qOverload<double>(&QDoubleSpinBox::valueChanged),this,[this](double v){setBlankFactor(*editor_->document(),v);});
         connect(editor_,&QTextEdit::cursorPositionChanged,this,[this]{queueToolbarRefresh();if(!syncing_&&editor_->hasFocus())followEditor(editor_->textCursor().position());});
         connect(editor_,&QTextEdit::selectionChanged,this,[this]{queueToolbarRefresh();});
         connect(editor_,&QTextEdit::currentCharFormatChanged,this,[this](const QTextCharFormat &){queueToolbarRefresh();});
@@ -552,7 +560,9 @@ private:
         auto *font=findChild<QFontComboBox*>("font");auto *size=findChild<QSpinBox*>("size");
         auto *spacing=findChild<QDoubleSpinBox*>("spacing");auto *row=findChild<QDoubleSpinBox*>("row");
         auto *bold=findChild<QCheckBox*>("bold");auto *italic=findChild<QCheckBox*>("italic");auto *underline=findChild<QCheckBox*>("underline");auto *strike=findChild<QCheckBox*>("strike");
-        const QSignalBlocker b0(font),b1(size),b2(spacing),b3(row),b4(bold),b5(italic),b6(underline),b7(strike);
+        auto *blank=findChild<QDoubleSpinBox*>("blank");
+        const QSignalBlocker b0(font),b1(size),b2(spacing),b3(row),b4(bold),b5(italic),b6(underline),b7(strike),b8(blank);
+        blank->setValue(blankFactor(*editor_->document()));
         // Only display changes here. Never write document formatting from this path.
         if(font->currentFont().family()!=f.font.family())font->setCurrentFont(f.font);
         size->setValue(f.size);spacing->setValue(f.spacing);row->setValue(f.row);bold->setChecked(f.bold);italic->setChecked(f.italic);underline->setChecked(f.underline);strike->setChecked(f.strike);
@@ -1309,6 +1319,31 @@ int Lab::integration(QTextStream &log){
         check(editor_->toPlainText()==QStringLiteral("참석자 여러분 여러 분 여\n러\n분")&&waitLayout(),"explicit newline replacement is intentional");
         editor_->undo();check(editor_->toPlainText()==bridgedText,"explicit newline replacement undo");
         button("closeFind")->click();check(!findPanel_->isVisible(),"find panel closes");
+        editor_->setPlainText(QStringLiteral("서식 이력\n\n두 번째 문단"));
+        editor_->document()->clearUndoRedoStacks();editor_->document()->setModified(false);
+        select(0,0);check(waitLayout(),"undo history fixture ready");
+        check(!button("undoEdit")->isEnabled()&&!button("redoEdit")->isEnabled(),"undo controls disabled on clean history");
+        const auto oldFont=editor_->document()->defaultFont();
+        const auto oldBlank=blankFactor(*editor_->document());
+        const int oldSize=oldFont.pixelSize();
+        const int newSize=oldSize==65?70:65;
+        findChild<QSpinBox*>("size")->setValue(newSize);
+        check(waitLayout()&&editor_->document()->defaultFont().pixelSize()==newSize&&button("undoEdit")->isEnabled(),"global font edit records native history");
+        const auto newFont=editor_->document()->defaultFont();
+        const double newBlank=oldBlank==.8?.9:.8;
+        spin("blank")->setValue(newBlank);
+        check(waitLayout()&&blankFactor(*editor_->document())==newBlank,"global blank setting publishes from edit block");
+        button("undoEdit")->click();
+        check(waitLayout()&&blankFactor(*editor_->document())==oldBlank&&spin("blank")->value()==oldBlank&&editor_->document()->defaultFont()==newFont,"blank undo restores setting and control only");
+        button("undoEdit")->click();
+        check(waitLayout()&&editor_->document()->defaultFont()==oldFont&&!button("undoEdit")->isEnabled()&&button("redoEdit")->isEnabled(),"global font undo restores default and all fragments in one step");
+        button("redoEdit")->click();
+        check(waitLayout()&&editor_->document()->defaultFont()==newFont&&blankFactor(*editor_->document())==oldBlank,"global font redo restores default before blank");
+        button("redoEdit")->click();
+        check(waitLayout()&&blankFactor(*editor_->document())==newBlank&&!button("redoEdit")->isEnabled(),"blank redo restores setting and control");
+        button("undoEdit")->click();check(waitLayout(),"undo before branching");
+        QTextCursor branch(editor_->document());branch.movePosition(QTextCursor::End);branch.insertText(QStringLiteral(" 추가"));
+        check(waitLayout()&&!button("redoEdit")->isEnabled()&&blankFactor(*editor_->document())==oldBlank,"new edit discards redo including custom settings");
         // Destructor cancels and joins in-flight worker; CI process exit is the final check.
         editor_->setPlainText(text+" FINAL");startLayout();
         log<<"INTEGRATION_PASS checks="<<checks<<"\n";log.flush();return 0;
