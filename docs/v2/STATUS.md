@@ -1,11 +1,11 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-14 KST
-현재 단계: PHASE 04 — R4 편집창 따라가기 스위치 구현·CI 검증
+현재 단계: PHASE 04 — R5 빈 줄/역재생/상하반전 개선 및 CI 검증
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
 정식 2.0 배포: 없음
-신규 C++/Qt: Qt 6.12.1 Engine Lab v0.4.3; 양 OS 코어/패키지/통합 76/76 PASS; 실장비 검증 대기
+신규 C++/Qt: Qt 6.12.1; v0.4.4 양 OS 통합 85/85 PASS 및 Windows 실사용 보고; v0.4.5 후보
 
 ## 확정된 사항
 - 기존 기능은 참고하고 UI/내부 엔진은 새로 설계한다. C++ + Qt 6 + CMake 방향, 웹 브라우저 엔진 미사용.
@@ -19,7 +19,7 @@
 | 01 기능 기획 | 완료 | 사용자 R1 기능 범위 승인 및 R2 A안 확정; PHASE01_FEATURE_PLAN.md |
 | 02 UI·UX | 기획 완료 | R2 이후 사용자 다음 진행 지시, R2 구현 기준 채택; 개별 사용자 실검증 미보고 |
 | 03 핵심 엔진 | 완료 | 03A–D 양 OS CI, 패키지 및 통합 검사 36/36 PASS; run 48750682947 |
-| 04 핵심 엔진 실사용 검증 | R4 수정 중 | Windows R3 1–9 성공, 60.1 FPS 양 화면; v0.4.4 스위치 CI 대기, 미검사/긴 정지/전체 지연/Mac 확인 |
+| 04 핵심 엔진 실사용 검증 | R5 수정 중 | Windows R4 실제 결과 기록, 58.1 FPS/긴 정지 0; v0.4.5 변경 검증 및 Mac 실사용 대기 |
 | 05 편집 | 미착수 | |
 | 06 송출 | 미착수 | |
 | 07 부가 기능 | 미착수 | |
@@ -28,9 +28,9 @@
 | 10 정식 배포 | 미착수 | |
 
 ## 다음 작업 (순서)
-1. R4 v0.4.4 양 OS CI/추출 앱 통합 및 패키지 무결성 확인. 실패 수정 후 검증된 파일만 제공.
-2. PHASE04_USER_TEST_PLAN.md R4 미검사 체크리스트와 스위치 실사용 테스트, Windows 긴 정지 전후 확인, Mac 실장비 성능. Mac OS Ctrl+← 충돌만 PHASE 07 이관.
-3. 전체 변경 지연 및 필요 최적화, PHASE 04 통과 또는 명시 예외 승인 후 PHASE 05. 기존 main 유지.
+1. v0.4.5 R5 양 OS CI 및 새 정책 회귀 확인, 패키지 무결성 및 결과 기록.
+2. R5 영향 범위와 25번 종료, Windows/Mac 실제 성능 확인. Mac OS 단축키 충돌만 PHASE 07 이관.
+3. PHASE 04 통과 또는 사용자 명시 예외 승인 후 PHASE 05 진입. 기존 main 유지.
 
 ## 결정·변경 기록
 - 2026-12-11: 기존 프로그램은 기능 만족도가 높지만 설정 복잡성, 송출 끊김 및 부분 서식 오류가 있어 신규 엔진/화면 재개발 방향을 합의했다. 최종 목표와 단계별 검증 계획을 GitHub에 저장하도록 요청받았다.
@@ -208,3 +208,21 @@ Engine Lab 0.4.3 · Qt 6.12.1 · windows
 
 ## R4 CI checkpoint (2026-12-14)
 - Source 64983d1082c8f9ef0e631f978e22877c5c2558b9, run https://github.com/yespick0402/studio-prompter/actions/runs/49179642267. Observed source-notices completed/success; build (windows-2022, win64_msvc2022_64, windows-x64) queued/pending; build (macos-15, clang_64, mac-arm64) queued/pending. Main verified unchanged. Do not distribute unverified v0.4.4 until both native integration reports and package integrity pass. v0.4.3 remains accepted for sample tests. Next inspect new follow toggle assertions (9 added; expected 85 checks if all run), check prior regressions, record artifacts/hashes and remaining physical tests. Windows R3 results recorded, Mac OS Ctrl+Left conflict deferred only; 1.98s latest full update and cumulative stall 1 remain open.
+
+## PHASE 04 R4 accepted CI and Windows physical feedback / R5 (2026-12-14)
+- R4 source 64983d1082c8f9ef0e631f978e22877c5c2558b9 run https://github.com/yespick0402/studio-prompter/actions/runs/49179642267 both OS CTest, extracted package and 85/85 integration PASS. Windows job 151289384764 artifact 16703418139, inner SHA256 6a3371dfc8d7b48e62bc07d1edcbf1a5fc20425850bc4ef480af642df9897f88, evidence 16703458644, core logs 16703174314; Mac job 151289384797 artifact 16703393306, inner SHA256 76dbe6e28ba5d56586dae52bac5b87e36804598542be75d95d9b051cfed76b6f, evidence 16703204868, core logs 16703383100. Qt source 16703895472/notices 16704055123. R4 accepted retrospectively for sample testing; user reported running v0.4.4.
+- User R4 checklist: 1–6, 9–17, 19, 21–24, 26–33 SUCCESS; 7 individual blank control to be deleted by user; 8 alignment SUCCESS but new Enter blank gap inconsistent, fix; 18 reverse Space pause SUCCESS but preserve negative speed and resume same negative; 20 other app switch stop SUCCESS but user now requests NO stop on switch; 23 horizontal flip SUCCESS, add vertical flip; 25 clarification needed, not tested; 34 diagnostic provided. Do not repeat unrelated already passed tests unless regression detected.
+- Exact Windows v0.4.4 diagnostic:
+```text
+Engine Lab 0.4.4 · Qt 6.12.1 · windows
+레이아웃 16/16 반영됨 · 위치 11885.1/509085.0 · 긴 정지 0
+재생 중 편집창 따라가기: OFF
+문서 복사 4.1 ms · 계산 1833.2 ms · 변경→반영 1842.7 ms · 압축 캐시 21.4 MiB · 재사용 문단 1
+프리뷰: 58.1 FPS · p95 18.5 ms · 최대 50.0 ms · 지연 5/240 (주사율 60 Hz) | 송출: 58.1 FPS · p95 18.5 ms · 최대 50.4 ms · 지연 5/240 (주사율 60 Hz)
+```
+- Compared with R3 rolling sample 60.1 FPS / 0 late / stall 1, R4 sample 58.1 FPS / 5 late (2.08%) / stall 0. Near 60 and p95 <=20ms, but latest ~50ms max indicates intermittent long frames. No >=250ms safety stall in current reported session. Single rolling 240-interval sample, not entire 5min; cannot attribute change to follow OFF or establish sustained cadence. Latest publish 1.843s, above proposed 1s investigation threshold; not instant. Real Mac device tests still open, only Mac OS shortcut conflict deferred.
+- R5 v0.4.5 replaces R1/R2 individual blank and reverse focus/pause policies per latest user. Remove individual blank button and per-block BlankFactor property/API. Global factor stored on document, independent of selection and persistent across new Enter and setPlainText in running app; explicitly invalidates snapshot revision, only blank blocks' cache keys change on blank-factor adjustment. Blank height uses global default font metrics × global blank factor × paragraph row factor, so selected text's local font does not unintentionally change base gap. Adjust individual gap by selecting its newline/paragraph and using existing row factor 0.5–5; no separate per-blank setting and no-selection rule unchanged. Global 0 still supported. Native editor uses its own layout; common preview/output exact blank geometry is the target, no final editor layout change. Existing file/preset storage not implemented.
+- Space/play button pauses preserving negative speed, next Space resumes reverse at same speed. While reverse is explicitly paused, speed adjustment preserves pause; active reverse recovery still goes through exact zero then positive on Right. Backspace/start boundary and >250ms stall safety retain zero-negative stop behavior. Remove WindowDeactivate/applicationStateChanged stop; switching apps/windows does not itself pause forward or reverse, no global hotkeys added.
+- Independent vertical flip checkbox beside horizontal; both combine, only output transformed, preview normal. Existing QSG flipY supported, wired to UI; expected colored glyph coordinates checked for Y, X+Y, X, restore.
+- Add core and actual GUI regression: global blank with selection, local row factor, global zero, new consecutive Enter and new script, Space reverse preserve/resume, window deactivation retains reverse, Backspace/stall safety, four orientation pixel cases. Retain R4 follow/codec/output lifecycle checks; intentional obsolete expectations replaced. CI pending. Explain remaining exit test: use 100k sample, change whole character spacing then immediately close main window using X while status shows calculation; wait for app exit, reopen and verify normal launch. No real data (save absent). If calculation ends before close, retry; existing automatic test starts worker then exits, no need repeat unrelated features.
+- Main unchanged, Qt 6.12.1. PHASE 04 not complete: R5 CI, affected user tests, actual Mac and performance diagnosis remain. Do not assume user approved delay/FPS exception.

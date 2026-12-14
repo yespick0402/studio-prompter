@@ -29,7 +29,11 @@ int main(int argc,char **argv){
         p.adjust(2);check(p.speed()==-2&&p.mode()==Playback::Mode::Reverse,"ordinary right slows reverse");
         p.adjust(2);check(p.speed()==0&&p.mode()==Playback::Mode::Paused&&p.velocity()==0,"reverse crosses exact zero");
         p.adjust(2);check(p.speed()==2&&p.mode()==Playback::Mode::Forward,"reverse recovery forward auto resumes");
-        p.pause();p.setSpeed(0);p.protectedDecrease(2);p.stopReverse();check(p.speed()==0&&p.mode()==Playback::Mode::Paused,"reverse focus safety stops");
+        p.pause();p.setSpeed(0);p.seek(200);p.protectedDecrease(2);p.toggle();const auto pausedReverse=p.position();p.advance(.1);
+        check(p.speed()==-2&&p.mode()==Playback::Mode::Paused&&p.position()==pausedReverse&&p.velocity()==0,"reverse pause preserves signed speed");
+        p.protectedDecrease(2);check(p.speed()==-4&&p.mode()==Playback::Mode::Paused,"paused reverse adjustment does not restart");
+        p.toggle();p.advance(.1);check(p.speed()==-4&&p.mode()==Playback::Mode::Reverse&&p.position()<pausedReverse,"reverse resumes same signed speed");
+        p.stopReverse();check(p.speed()==0&&p.mode()==Playback::Mode::Paused,"explicit reverse safety stops");
         p.setSpeed(10);p.toggle();auto before=p.position();p.advance(1);check(p.position()==before&&p.mode()==Playback::Mode::Paused,"stall pauses without jump");
         p.seek(999);p.toggle();p.advance(.1);check(p.position()==1000&&p.mode()==Playback::Mode::Paused,"end clamp");
         QTextDocument d;QFont font;font.setPixelSize(40);d.setDefaultFont(font);d.setPlainText(QStringLiteral("안녕하세요 여러분\n\n두 번째 문장\n\n마지막 문장"));
@@ -41,12 +45,18 @@ int main(int argc,char **argv){
         global.setFontLetterSpacing(2);applyCharacter(d,QTextCursor(&d),global);
         check(charAt(d,0).fontLetterSpacing()==2&&charAt(d,3).fontLetterSpacing()==2&&charAt(d,0).foreground().color()==QColor(Qt::red)&&charAt(d,0).fontWeight()==QFont::Bold,"whole setting overwrites only property");
         auto blank=d.begin().next();auto secondBlank=blank.next().next();
-        applyBlankFactor(d,QTextCursor(&d),0.5);applyBlankFactor(d,QTextCursor(&d),0,blank.position());
-        check(blankFactor(blank)==0&&blankFactor(secondBlank)==0.5,"individual empty paragraph");
+        check(setBlankFactor(d,.5)&&blankFactor(d)==.5&&!setBlankFactor(d,.5),"document wide blank factor");
+        applyRowFactor(d,select(d,blank.position(),blank.position()+1),2.5);
         applyRowFactor(d,select(d,0,2),2);check(rowFactor(d.begin())==2&&rowFactor(blank.next())==DefaultRowFactor,"selected paragraph row factor");
         auto s=buildLayout(d,1);check(s->rows.size()>=5&&s->end>0,"native layout");
-        int count=0;for(auto &r:s->rows){if(r.blank)++count;if(r.offset==blank.position())check(r.height==0,"zero-height empty line");}
+        int count=0;for(auto &r:s->rows)if(r.blank)++count;
         check(count==2,"explicit blank rows preserved");
+        check(std::abs(s->rowHeightFor(blank.position())/s->rowHeightFor(secondBlank.position())-2.5/DefaultRowFactor)<.001,"selected row factor adjusts only its blank height");
+        QTextDocument fresh;fresh.setDefaultFont(font);fresh.setPlainText(QStringLiteral("A"));setBlankFactor(fresh,.7);
+        QTextCursor newLines(&fresh);newLines.movePosition(QTextCursor::End);newLines.insertBlock();newLines.insertBlock();newLines.insertText(QStringLiteral("B"));
+        auto freshLayout=buildLayout(fresh,91);check(freshLayout->rows[1].blank&&freshLayout->input.blocks[1].blankFactor==.7,"new Enter blank uses current global setting");
+        fresh.setPlainText(QStringLiteral("A\n\nB"));check(blankFactor(fresh)==.7,"global blank survives script replacement");
+        setBlankFactor(fresh,0);auto zero=buildLayout(fresh,92);check(zero->rows[1].blank&&zero->rows[1].height==0,"global zero height supported");
         check(s->step(0,1)>0&&s->positionFor(s->anchorAt(s->step(0,1)))==s->step(0,1),"line navigation uses layout coordinates");
         QTextDocument longLine;longLine.setDefaultFont(font);longLine.setPlainText(QString(500,QChar(0xac00)));auto wrap=buildLayout(longLine,2);check(wrap->rows.size()>1,"automatic wrap creates visual rows");
         check(wrap->rows.front().enter==false&&wrap->rows.back().enter==false,"automatic wrap is not Enter");
@@ -60,6 +70,7 @@ int main(int argc,char **argv){
         check(smooth.position()==stopped&&smooth.velocity()==0,"zero immediate stop despite easing");
         smooth.seek(50);smooth.protectedDecrease(2);smooth.advance(.1);smooth.stopReverse();const auto rev=smooth.position();smooth.advance(.1);
         check(rev<50&&smooth.position()==rev&&smooth.speed()==0,"reverse safety immediate stop despite easing");
+        smooth.seek(100);smooth.protectedDecrease(2);smooth.advance(.3);check(smooth.position()==100&&smooth.speed()==0&&smooth.mode()==Playback::Mode::Paused,"long stall still stops reverse safely");
         Playback signedSpeed;signedSpeed.setEnd(1000);signedSpeed.seek(500);signedSpeed.setSpeed(3);signedSpeed.protectedDecrease(2);
         check(signedSpeed.speed()==1,"protected decrease from positive");signedSpeed.protectedDecrease(2);check(signedSpeed.speed()==0,"odd positive crosses exact zero");
         signedSpeed.protectedDecrease(2);for(int i=0;i<100;++i)signedSpeed.protectedDecrease(2);

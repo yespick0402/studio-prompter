@@ -1,5 +1,6 @@
 #include "document.hpp"
 #include <QTextBlock>
+#include <QVariant>
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -43,14 +44,18 @@ void applyAlignment(QTextDocument &doc,QTextCursor cursor,Qt::Alignment value){
     eachBlock(doc,cursor,[&](QTextBlock b){QTextBlockFormat f;f.setAlignment(value);QTextCursor(b).mergeBlockFormat(f);});
     cursor.endEditBlock();
 }
-bool applyBlankFactor(QTextDocument &doc,QTextCursor cursor,double value,int explicitBlank){
-    if(!std::isfinite(value))return false;
-    value=std::clamp(value,0.0,10.0); bool changed=false;
-    cursor.beginEditBlock();
-    auto apply=[&](QTextBlock b){ if(b.isValid()&&b.text().trimmed().isEmpty()){QTextBlockFormat f;f.setProperty(BlankFactor,value);QTextCursor(b).mergeBlockFormat(f);changed=true;} };
-    if(explicitBlank>=0)apply(doc.findBlock(explicitBlank));else eachBlock(doc,cursor,apply);
-    cursor.endEditBlock();return changed;
+namespace {constexpr char GlobalBlankKey[]="prompterGlobalBlankFactor";}
+double blankFactor(const QTextDocument &doc){
+    bool ok=false;const double v=doc.property(GlobalBlankKey).toDouble(&ok);
+    return ok&&std::isfinite(v)?std::clamp(v,0.0,10.0):DefaultBlankFactor;
 }
-double blankFactor(const QTextBlock &b){auto f=b.blockFormat();return f.hasProperty(BlankFactor)?f.doubleProperty(BlankFactor):DefaultBlankFactor;}
+bool setBlankFactor(QTextDocument &doc,double value){
+    if(!std::isfinite(value))return false;
+    value=std::clamp(value,0.0,10.0);
+    if(value==blankFactor(doc))return false;
+    // Document-wide setting survives new paragraphs and setPlainText.
+    // Caller schedules a new layout revision.
+    doc.setProperty(GlobalBlankKey,QVariant(value));return true;
+}
 double rowFactor(const QTextBlock &b){auto f=b.blockFormat();return f.hasProperty(RowFactor)?f.doubleProperty(RowFactor):DefaultRowFactor;}
 }

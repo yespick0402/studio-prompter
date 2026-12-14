@@ -64,8 +64,6 @@ protected:
             auto c=textCursor();c.beginEditBlock();
             if(c.hasSelection())c.removeSelectedText();
             auto block=c.blockFormat();auto ch=c.charFormat();
-            // Do not copy an explicitly tuned empty-line factor into new paragraphs.
-            block.clearProperty(BlankFactor);
             c.insertBlock(block,ch);c.endEditBlock();setTextCursor(c);ensureCursorVisible();e->accept();return;
         }
         QTextEdit::keyPressEvent(e);
@@ -104,7 +102,7 @@ struct LineKeys {
 class Lab final : public QWidget {
 public:
     Lab(){
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — ENGINE LAB (PHASE 04 R4 · v0.4.4)"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — ENGINE LAB (PHASE 04 R5 · v0.4.5)"));resize(1280,760);
         auto *main=new QVBoxLayout(this);auto *top=new QHBoxLayout;
         main->addWidget(new QLabel(QStringLiteral("핵심 엔진 검증용 · 실제 방송 사용 금지 · 저장 기능 미구현")));
         main->addLayout(top);
@@ -114,8 +112,7 @@ public:
         auto *color=new QPushButton(QStringLiteral("색상"));color->setObjectName("color");top->addWidget(color);
         auto *spacing=new QDoubleSpinBox;spacing->setObjectName("spacing");spacing->setRange(-10,40);spacing->setSingleStep(.5);top->addWidget(new QLabel(QStringLiteral("자간")));top->addWidget(spacing);
         auto *row=new QDoubleSpinBox;row->setObjectName("row");row->setRange(.5,5);row->setValue(1.5);row->setSingleStep(.1);top->addWidget(new QLabel(QStringLiteral("행간")));top->addWidget(row);
-        auto *blank=new QDoubleSpinBox;blank->setObjectName("blank");blank->setRange(0,10);blank->setValue(.3);blank->setSingleStep(.1);top->addWidget(new QLabel(QStringLiteral("빈 줄")));top->addWidget(blank);
-        auto *blankSelect=new QPushButton(QStringLiteral("현재 빈 줄 선택"));blankSelect->setObjectName("blankSelect");top->addWidget(blankSelect);
+        auto *blank=new QDoubleSpinBox;blank->setObjectName("blank");blank->setRange(0,10);blank->setValue(DefaultBlankFactor);blank->setSingleStep(.1);blank->setToolTip(QStringLiteral("모든 빈 줄에 적용합니다. 특정 빈 줄은 해당 줄의 줄바꿈을 선택한 뒤 행간으로 조절하세요."));top->addWidget(new QLabel(QStringLiteral("전체 빈 줄")));top->addWidget(blank);
         auto *center=new QPushButton(QStringLiteral("중앙 정렬"));top->addWidget(center);
         auto *editorOptions=new QHBoxLayout;
         followEditorToggle_=new QCheckBox(QStringLiteral("재생 중 편집창 따라가기"));
@@ -139,6 +136,7 @@ public:
         auto *lead=new QCheckBox(QStringLiteral("리드선"));lead->setObjectName("lead");lead->setChecked(true);controls->addWidget(lead);
         auto *enter=new QCheckBox(QStringLiteral("↵ Enter"));enter->setObjectName("enter");controls->addWidget(enter);
         auto *mirror=new QCheckBox(QStringLiteral("좌우반전"));mirror->setObjectName("mirror");controls->addWidget(mirror);
+        auto *mirrorY=new QCheckBox(QStringLiteral("상하반전"));mirrorY->setObjectName("mirrorY");controls->addWidget(mirrorY);
         auto *output=new QPushButton(QStringLiteral("송출 테스트창"));output->setObjectName("output");controls->addWidget(output);
         auto *longText=new QPushButton(QStringLiteral("10만 자 시험 대본"));longText->setObjectName("longText");controls->addWidget(longText);
         controls->addStretch();
@@ -160,9 +158,8 @@ public:
         connect(spacing,qOverload<double>(&QDoubleSpinBox::valueChanged),this,[fmt](double v){QTextCharFormat c;c.setFontLetterSpacingType(QFont::AbsoluteSpacing);c.setFontLetterSpacing(v);fmt(c);});
         connect(row,qOverload<double>(&QDoubleSpinBox::valueChanged),this,[this](double v){applyRowFactor(*editor_->document(),editor_->textCursor(),v);});
         connect(center,&QPushButton::clicked,this,[this]{applyAlignment(*editor_->document(),editor_->textCursor(),Qt::AlignHCenter);});
-        connect(blankSelect,&QPushButton::clicked,this,[this]{auto b=editor_->textCursor().block();explicitBlank_=b.text().trimmed().isEmpty()?b.position():-1;status_->setText(explicitBlank_>=0?QStringLiteral("현재 빈 줄 선택"):QStringLiteral("빈 줄에 커서를 놓으세요."));});
-        connect(blank,qOverload<double>(&QDoubleSpinBox::valueChanged),this,[this](double v){if(!applyBlankFactor(*editor_->document(),editor_->textCursor(),v,explicitBlank_))status_->setText(QStringLiteral("선택한 영역에 빈 줄 없음"));});
-        connect(editor_,&QTextEdit::cursorPositionChanged,this,[this]{explicitBlank_=-1;if(!syncing_&&editor_->hasFocus())followEditor(editor_->textCursor().position());});
+        connect(blank,qOverload<double>(&QDoubleSpinBox::valueChanged),this,[this](double v){if(setBlankFactor(*editor_->document(),v))invalidateLayout();});
+        connect(editor_,&QTextEdit::cursorPositionChanged,this,[this]{if(!syncing_&&editor_->hasFocus())followEditor(editor_->textCursor().position());});
         connect(followEditorToggle_,&QCheckBox::toggled,this,[this](bool enabled){
             followElapsed_=0;
             if(enabled&&playback_.mode()!=Playback::Mode::Paused)syncEditorFromPreview(false);
@@ -170,7 +167,7 @@ public:
         editor_->userScroll=[this]{followEditorScroll();};
         connect(editor_->verticalScrollBar(),&QScrollBar::sliderMoved,this,[this](int){followEditorScroll();});
         connect(editor_->document(),&QTextDocument::contentsChange,this,[this](int at,int removed,int added){if(snapshot_&&removed!=added)edits_.append(TextEdit{at,removed,added});});
-        connect(editor_->document(),&QTextDocument::contentsChanged,this,[this]{++revision_;layoutDirty_=true;changeClock_.restart();worker_.cancel();if(!syncing_&&editor_->hasFocus()&&playback_.mode()==Playback::Mode::Paused)pendingFollow_=editor_->textCursor().position();});
+        connect(editor_->document(),&QTextDocument::contentsChanged,this,[this]{invalidateLayout();});
         connect(play_,&QPushButton::clicked,this,[this]{pendingFollow_=-1;playback_.toggle();refreshControls();setFocus();});
         connect(zero,&QPushButton::clicked,this,[this]{goStart();setFocus();});
         connect(speed_,qOverload<int>(&QSpinBox::valueChanged),this,[this](int v){playback_.setSpeed(v);refreshControls();});
@@ -179,6 +176,7 @@ public:
         connect(lead,&QCheckBox::toggled,this,[this](bool v){lead_=v;options();});
         connect(enter,&QCheckBox::toggled,this,[this](bool v){enter_=v;options();});
         connect(mirror,&QCheckBox::toggled,this,[this](bool v){mirror_=v;options();});
+        connect(mirrorY,&QCheckBox::toggled,this,[this](bool v){mirrorY_=v;options();});
         connect(output,&QPushButton::clicked,this,[this]{
             if(output_&&!output_->isVisible()){
                 // A closed native surface may have lost its graphics resources.
@@ -190,7 +188,6 @@ public:
         });
         connect(timeline_,&QSlider::sliderMoved,this,[this](int v){pendingFollow_=-1;playback_.seek(playback_.end()*v/10000.0);syncEditorFromPreview();});
         setFocusPolicy(Qt::StrongFocus);qApp->installEventFilter(this);
-        connect(qApp,&QGuiApplication::applicationStateChanged,this,[this](Qt::ApplicationState s){if(s!=Qt::ApplicationActive){playback_.stopReverse();refreshControls();}});
         changeClock_.start();startLayout();clock_.start();timer_.setTimerType(Qt::PreciseTimer);timer_.setInterval(8);
         connect(&timer_,&QTimer::timeout,this,[this]{tick();});timer_.start();
     }
@@ -199,7 +196,7 @@ public:
     ~Lab() override{qApp->removeEventFilter(this);timer_.stop();worker_.cancel();}
 protected:
     bool eventFilter(QObject *obj,QEvent *event) override{
-        if(event->type()==QEvent::WindowDeactivate){playback_.stopReverse();refreshControls();}
+        // Switching apps/windows does not interrupt playback.
         if(event->type()!=QEvent::KeyPress&&event->type()!=QEvent::KeyRelease)return QWidget::eventFilter(obj,event);
         auto *e=static_cast<QKeyEvent*>(event);
         if(event->type()==QEvent::KeyRelease)return false; // signed reverse continues after modifier release
@@ -292,10 +289,14 @@ private:
         auto *s=new Surface(w->contentItem());auto resize=[s,w]{s->setSize(QSizeF(w->width(),w->height()));};
         connect(w,&QQuickWindow::widthChanged,s,resize);connect(w,&QQuickWindow::heightChanged,s,resize);resize();return s;
     }
-    void options(){preview_->setOptions(enter_,lead_);if(outSurface_)outSurface_->setOptions(false,lead_,mirror_);}
+    void options(){preview_->setOptions(enter_,lead_);if(outSurface_)outSurface_->setOptions(false,lead_,mirror_,mirrorY_);}
     void refreshControls(){const QSignalBlocker b(speed_);speed_->setMinimum(std::min(0,int(playback_.speed())));speed_->setValue(int(playback_.speed()));play_->setText(playback_.mode()==Playback::Mode::Paused?QStringLiteral("재생"):QStringLiteral("정지"));}
     static void attachMeter(QQuickWindow *w,const std::shared_ptr<FrameMeter> &meter){
         QObject::connect(w,&QQuickWindow::frameSwapped,w,[meter]{meter->mark();},Qt::DirectConnection);
+    }
+    void invalidateLayout(){
+        ++revision_;layoutDirty_=true;changeClock_.restart();worker_.cancel();
+        if(!syncing_&&editor_->hasFocus()&&playback_.mode()==Playback::Mode::Paused)pendingFollow_=editor_->textCursor().position();
     }
     void startLayout(){
         if(worker_.busy()||!layoutDirty_)return;
@@ -343,7 +344,7 @@ private:
     LineKeys lineKeys_;QLabel *keyHint_=nullptr;bool syncing_=false;int pendingFollow_=-1;double followElapsed_=0;
     ScriptEdit *editor_=nullptr;Surface *preview_=nullptr,*outSurface_=nullptr;QPushButton *play_=nullptr;QSpinBox *speed_=nullptr;QSlider *timeline_=nullptr;QLabel *status_=nullptr,*metrics_=nullptr;QQuickWindow *previewWindow_=nullptr;
     quint64 outputSession_=0;std::unique_ptr<QQuickWindow> output_;SnapshotPtr snapshot_;Playback playback_;QElapsedTimer clock_;QTimer timer_;
-    AsyncLayout worker_;QVector<TextEdit> edits_;QElapsedTimer changeClock_;quint64 revision_=1;bool layoutDirty_=true,lead_=true,enter_=false,mirror_=false;int explicitBlank_=-1,metricTick_=0;QString layoutError_;double captureMs_=0,layoutMs_=0,changeMs_=0;
+    AsyncLayout worker_;QVector<TextEdit> edits_;QElapsedTimer changeClock_;quint64 revision_=1;bool layoutDirty_=true,lead_=true,enter_=false,mirror_=false,mirrorY_=false;int metricTick_=0;QString layoutError_;double captureMs_=0,layoutMs_=0,changeMs_=0;
     std::shared_ptr<FrameMeter> previewMeter_=std::make_shared<FrameMeter>(),outputMeter_=std::make_shared<FrameMeter>();
 };
 
@@ -385,6 +386,8 @@ int Lab::integration(QTextStream &log){
         {
             QPainter p(&expected);p.setRenderHint(QPainter::SmoothPixmapTransform,true);
             p.scale(sx,sy);p.translate(rect.left(),rect.top());p.scale(rect.width()/snap.width,rect.height()/snap.height);
+            if(surface==outSurface_&&mirror_){p.translate(snap.width,0);p.scale(-1,1);}
+            if(surface==outSurface_&&mirrorY_){p.translate(0,snap.height);p.scale(1,-1);}
             p.setClipRect(QRectF(0,0,snap.width,snap.height));
             const auto range=snap.visibleRange(-shift,snap.height-shift);
             for(int i=range.first;i<range.second;++i){
@@ -444,11 +447,18 @@ int Lab::integration(QTextStream &log){
         check(fmtAt(0).fontLetterSpacing()==2&&fmtAt(4).fontLetterSpacing()==2&&fmtAt(0).foreground().color()==QColor(Qt::red)&&fmtAt(0).fontWeight()==QFont::Bold,"whole spacing overwrites only spacing");
         select(0,3);spin("row")->setValue(2);
         check(rowFactor(editor_->document()->begin())==2&&rowFactor(editor_->document()->begin().next())==DefaultRowFactor,"selected paragraph line height");
-        select(0,0);spin("blank")->setValue(.5);
+        select(0,2);spin("blank")->setValue(.5);
+        check(blankFactor(*editor_->document())==.5&&!findChild<QPushButton*>("blankSelect"),"blank control always global and individual button removed");
+        check(waitLayout()&&renderReady(),"global blank and paragraph formatting published");
         auto blank=editor_->document()->begin().next().next();
-        select(blank.position(),blank.position());button("blankSelect")->click();spin("blank")->setValue(0);
-        check(blankFactor(blank)==0&&blankFactor(blank.next().next())==.5,"individual blank zero vs other blank");
-        check(waitLayout()&&renderReady(),"whole and paragraph formatting published");
+        const auto otherBlank=blank.next().next();
+        const double beforeBlank=snapshot_->rowHeightFor(blank.position()),beforeOther=snapshot_->rowHeightFor(otherBlank.position());
+        select(blank.position(),blank.position()+1);spin("row")->setValue(2.5);
+        check(waitLayout()&&renderReady()&&rowFactor(blank)==2.5&&snapshot_->rowHeightFor(blank.position())>beforeBlank&&snapshot_->rowHeightFor(otherBlank.position())==beforeOther,"individual blank adjusted only by selected paragraph row factor");
+        select(0,2);spin("blank")->setValue(0);
+        check(waitLayout()&&snapshot_->rowHeightFor(blank.position())==0&&snapshot_->rowHeightFor(otherBlank.position())==0,"zero global blank factor applies to all blank lines");
+        spin("blank")->setValue(.5);select(0,0);
+        check(waitLayout()&&renderReady(),"global blank restored");
         playback_.reset();speed_->setValue(10);play_->click();
         check(until([&]{return playback_.position()>15;},5000),"forward playback via button");
         speed_->setValue(20);check(playback_.mode()==Playback::Mode::Forward,"positive speed retains playback");
@@ -470,6 +480,14 @@ int Lab::integration(QTextStream &log){
         key(QEvent::KeyRelease,Qt::Key_Control);
         check(playback_.mode()==Playback::Mode::Reverse&&playback_.speed()==-6,"reverse persists after modifier release");
         check(until([&]{return playback_.position()<before;},3000),"signed reverse motion");
+        playback_.seek(std::max(100.0,playback_.position()));
+        key(QEvent::KeyPress,Qt::Key_Space);
+        const double reversePaused=playback_.position();
+        check(playback_.mode()==Playback::Mode::Paused&&playback_.speed()==-6&&speed_->value()==-6,"Space pauses reverse retaining negative speed");
+        until([]{return false;},100);
+        check(playback_.position()==reversePaused,"paused reverse position stable");
+        key(QEvent::KeyPress,Qt::Key_Space);
+        check(playback_.mode()==Playback::Mode::Reverse&&playback_.speed()==-6&&until([&]{return playback_.position()<reversePaused;},3000),"Space resumes same reverse speed");
         key(QEvent::KeyPress,Qt::Key_Left);check(playback_.speed()==-6,"ordinary left cannot deepen reverse");
         key(QEvent::KeyPress,Qt::Key_Right,Qt::KeypadModifier);check(playback_.speed()==-4,"ordinary right slows reverse");
         key(QEvent::KeyPress,Qt::Key_Right);key(QEvent::KeyPress,Qt::Key_Right);
@@ -477,7 +495,10 @@ int Lab::integration(QTextStream &log){
         key(QEvent::KeyPress,Qt::Key_Right);check(playback_.mode()==Playback::Mode::Forward&&playback_.speed()==2,"right crosses zero to forward");
         playback_.pause();playback_.setSpeed(0);playback_.seek(100);key(QEvent::KeyPress,Qt::Key_Left,reverseModifier());
         QEvent deactivate(QEvent::WindowDeactivate);QCoreApplication::sendEvent(this,&deactivate);
-        check(playback_.mode()==Playback::Mode::Paused&&playback_.speed()==0,"window deactivation stops reverse");
+        const double backgroundStart=playback_.position();
+        check(playback_.mode()==Playback::Mode::Reverse&&playback_.speed()==-2&&until([&]{return playback_.position()<backgroundStart;},3000),"window deactivation leaves reverse running");
+        key(QEvent::KeyPress,Qt::Key_Backspace);
+        check(playback_.mode()==Playback::Mode::Paused&&playback_.speed()==0&&playback_.position()==0,"Backspace resets reverse safely");
         playback_.seek(0);const double target=snapshot_->step(0,1);
         key(QEvent::KeyPress,Qt::Key_Down,Qt::ShiftModifier);
         check(std::abs(playback_.position()-target)<.01,"protected visual row move");
@@ -499,6 +520,11 @@ int Lab::integration(QTextStream &log){
         editor_->insertPlainText(QStringLiteral("새 문단"));
         check(editor_->document()->lastBlock().blockFormat().alignment().testFlag(Qt::AlignHCenter)&&editor_->document()->lastBlock().previous().blockFormat().alignment().testFlag(Qt::AlignHCenter),"two Enter preserve paragraph alignment");
         check(waitLayout()&&renderReady(),"consecutive Enter layout published");
+        const auto insertedBlank=editor_->document()->lastBlock().previous();
+        const int blankIndex=insertedBlank.blockNumber();
+        check(insertedBlank.text().isEmpty()&&snapshot_->input.blocks[blankIndex].blankFactor==.5&&snapshot_->rowHeightFor(insertedBlank.position())>0,"new blank inherits document global factor after consecutive Enter");
+        auto compare=buildLayout(captureLayout(*editor_->document()),999,960,540,60);
+        check(std::abs(snapshot_->rowHeightFor(insertedBlank.position())-compare->rowHeightFor(insertedBlank.position()))<.01,"new blank matches fresh reference layout");
         followEditor(editor_->textCursor().position());
         check(std::abs(playback_.position()-snapshot_->positionFor(editor_->textCursor().position()))<.01,"paused caret maps to preview visual row");
         previewNavigate(-80);
@@ -597,6 +623,10 @@ int Lab::integration(QTextStream &log){
         check(redProbe.expectedWhite==0&&redProbe.expected>30&&redProbe.actualWhite<=30&&redProbe.ok(),"red-only fixture excludes white pixels and matches glyphs");
         const auto redSession=outputSession_;output_->close();QCoreApplication::processEvents();button("output")->click();
         check(outputSession_==redSession+1&&renderReady()&&requireOutputPixels("reopened red"),"red text survives output reopen");
+        toggle("mirrorY")->setChecked(true);check(requireOutputPixels("vertical flip"),"vertical flip actual glyph coordinates");
+        toggle("mirror")->setChecked(true);check(requireOutputPixels("both flips"),"combined horizontal vertical flip actual glyph coordinates");
+        toggle("mirrorY")->setChecked(false);check(requireOutputPixels("horizontal flip"),"horizontal flip remains independent");
+        toggle("mirror")->setChecked(false);check(requireOutputPixels("unflipped"),"both flips restore original coordinates");
         speed_->setValue(10);play_->click();until([]{return false;},400);
         auto pm=previewMeter_->read(),om=outputMeter_->read();
         log<<"METRIC preview_callbacks="<<pm.samples<<" output_callbacks="<<om.samples<<" preview_fps="<<pm.fps<<" output_fps="<<om.fps<<"\n";

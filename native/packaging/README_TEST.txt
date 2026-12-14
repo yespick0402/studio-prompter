@@ -1,4 +1,4 @@
-Studio Prompter PRO 2.0 — ENGINE LAB v0.4.4 (PHASE 04 R4)
+Studio Prompter PRO 2.0 — ENGINE LAB v0.4.5 (PHASE 04 R5)
 핵심 엔진 시험 전용. 실제 방송 및 업무 대본 사용 금지. 정식 배포 아님.
 Windows x64: ZIP 전체를 풀고 PrompterEngineLab.exe 실행. DLL과 platforms 폴더를 분리하지 마십시오. Qt/개발 환경 설치 불필요. Microsoft Visual C++ v14 x64 런타임이 없는 PC는 Microsoft 공식 재배포 패키지 설치 필요: https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist
 macOS: Apple Silicon, macOS 14.4 이상. ZIP 전체를 풀고 PrompterEngineLab.app 실행. ad-hoc 서명(Developer ID/공증 없음). Gatekeeper 경고가 발생할 수 있으며 시스템 보안 기능 전체 해제 금지.
@@ -15,3 +15,5 @@ Ctrl+왼쪽: 보호된 감속/역재생(-100~100), 키 해제 후에도 역재�
 R3: 정확한 ARGB 색상 복원이 가능한 내부 알파 인덱스 압축; 다색 충돌 시 원본 32비트 방식으로 자동 전환. 대본 파일 형식 변경 없음.
 
 R4: 재생 중 편집창 따라가기 체크 ON/OFF. 기본 ON(실행마다). OFF는 편집창 자동 스크롤만 중단하며 송출/재생/정지 중 동기화에 영향 없음. ON 재개 시 현재 읽는 줄 중앙으로 복귀. 진단에 상태 포함.
+
+R5: 전체 빈 줄 설정만 유지(새 Enter 빈 줄에도 적용), 개별 빈 줄은 줄바꿈을 선택한 뒤 행간 조절. Space 역재생 일시정지/재개 시 음수 유지; 앱 전환 시 재생 유지. Backspace 및 시작 도달/긴 지연 안전 정지 유지. 좌우·상하 반전 독립, 송출창만 적용.

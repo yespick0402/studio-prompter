@@ -26,20 +26,20 @@ public:
         if(next<0&&position_<=0){speed_=0;pause();return;}
         applySpeed(next);
     }
-    // Explicit stop / reset / loss of focus while reversing clear negative speed.
-    // Releasing Ctrl or Left is NOT a stop in the R2 signed-speed policy.
-    void stopReverse(){if(mode_==Mode::Reverse||reverseRecovery_){speed_=0;pause();}}
-    void pause(){if(speed_<0)speed_=0;reverseRecovery_=false;mode_=Mode::Paused;velocity_=0;}
+    // User pause preserves signed speed. Start/reset/stall safety clears reverse.
+    void stopReverse(){if(speed_<0||reverseRecovery_){speed_=0;pause();}}
+    void pause(){reverseRecovery_=false;mode_=Mode::Paused;velocity_=0;}
     void toggle(){
         if(mode_!=Mode::Paused){pause();return;}
-        if(speed_<=0||end_<=0)return;
+        if(speed_==0||end_<=0)return;
+        if(speed_<0){if(position_<=0){stopReverse();return;}mode_=Mode::Reverse;reverseRecovery_=true;return;}
         if(position_>=end_)position_=0;
         reverseRecovery_=false;mode_=Mode::Forward;
     }
-    void reset(){pause();position_=0;}
+    void reset(){stopReverse();pause();position_=0;}
     void advance(double dt){
         if(!std::isfinite(dt)||dt<=0)return;
-        if(dt>.25){++stalls_;pause();return;}
+        if(dt>.25){++stalls_;stopReverse();pause();return;}
         if(mode_==Mode::Paused)return;
         const double target=speed_*9.0;
         double distance=target*dt;
@@ -63,9 +63,10 @@ private:
         // Zero must be an actual stop, even when an odd speed crosses the boundary.
         if((speed_<0&&next>0)||(speed_>0&&next<0))next=0;
         const bool wasReverse=mode_==Mode::Reverse||reverseRecovery_;
+        const bool pausedNegative=mode_==Mode::Paused&&speed_<0;
         speed_=next;
         if(next==0){mode_=Mode::Paused;velocity_=0;reverseRecovery_=wasReverse;return;}
-        if(next<0){if(mode_!=Mode::Reverse)velocity_=0;mode_=Mode::Reverse;reverseRecovery_=true;return;}
+        if(next<0){if(pausedNegative)return;if(mode_!=Mode::Reverse)velocity_=0;mode_=Mode::Reverse;reverseRecovery_=true;return;}
         if(wasReverse&&end_>0){mode_=Mode::Forward;velocity_=0;}
         reverseRecovery_=false;
     }

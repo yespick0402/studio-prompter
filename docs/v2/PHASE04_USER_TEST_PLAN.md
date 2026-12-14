@@ -267,3 +267,34 @@ Engine Lab 0.4.3 · Qt 6.12.1 · windows
 
 ## R4 CI checkpoint (2026-12-14)
 - Source 64983d1082c8f9ef0e631f978e22877c5c2558b9, run https://github.com/yespick0402/studio-prompter/actions/runs/49179642267. Observed source-notices completed/success; build (windows-2022, win64_msvc2022_64, windows-x64) queued/pending; build (macos-15, clang_64, mac-arm64) queued/pending. Main verified unchanged. Do not distribute unverified v0.4.4 until both native integration reports and package integrity pass. v0.4.3 remains accepted for sample tests. Next inspect new follow toggle assertions (9 added; expected 85 checks if all run), check prior regressions, record artifacts/hashes and remaining physical tests. Windows R3 results recorded, Mac OS Ctrl+Left conflict deferred only; 1.98s latest full update and cumulative stall 1 remain open.
+
+## PHASE 04 R4 accepted CI and Windows physical feedback / R5 (2026-12-14)
+- R4 source 64983d1082c8f9ef0e631f978e22877c5c2558b9 run https://github.com/yespick0402/studio-prompter/actions/runs/49179642267 both OS CTest, extracted package and 85/85 integration PASS. Windows job 151289384764 artifact 16703418139, inner SHA256 6a3371dfc8d7b48e62bc07d1edcbf1a5fc20425850bc4ef480af642df9897f88, evidence 16703458644, core logs 16703174314; Mac job 151289384797 artifact 16703393306, inner SHA256 76dbe6e28ba5d56586dae52bac5b87e36804598542be75d95d9b051cfed76b6f, evidence 16703204868, core logs 16703383100. Qt source 16703895472/notices 16704055123. R4 accepted retrospectively for sample testing; user reported running v0.4.4.
+- User R4 checklist: 1–6, 9–17, 19, 21–24, 26–33 SUCCESS; 7 individual blank control to be deleted by user; 8 alignment SUCCESS but new Enter blank gap inconsistent, fix; 18 reverse Space pause SUCCESS but preserve negative speed and resume same negative; 20 other app switch stop SUCCESS but user now requests NO stop on switch; 23 horizontal flip SUCCESS, add vertical flip; 25 clarification needed, not tested; 34 diagnostic provided. Do not repeat unrelated already passed tests unless regression detected.
+- Exact Windows v0.4.4 diagnostic:
+```text
+Engine Lab 0.4.4 · Qt 6.12.1 · windows
+레이아웃 16/16 반영됨 · 위치 11885.1/509085.0 · 긴 정지 0
+재생 중 편집창 따라가기: OFF
+문서 복사 4.1 ms · 계산 1833.2 ms · 변경→반영 1842.7 ms · 압축 캐시 21.4 MiB · 재사용 문단 1
+프리뷰: 58.1 FPS · p95 18.5 ms · 최대 50.0 ms · 지연 5/240 (주사율 60 Hz) | 송출: 58.1 FPS · p95 18.5 ms · 최대 50.4 ms · 지연 5/240 (주사율 60 Hz)
+```
+- Compared with R3 rolling sample 60.1 FPS / 0 late / stall 1, R4 sample 58.1 FPS / 5 late (2.08%) / stall 0. Near 60 and p95 <=20ms, but latest ~50ms max indicates intermittent long frames. No >=250ms safety stall in current reported session. Single rolling 240-interval sample, not entire 5min; cannot attribute change to follow OFF or establish sustained cadence. Latest publish 1.843s, above proposed 1s investigation threshold; not instant. Real Mac device tests still open, only Mac OS shortcut conflict deferred.
+- R5 v0.4.5 replaces R1/R2 individual blank and reverse focus/pause policies per latest user. Remove individual blank button and per-block BlankFactor property/API. Global factor stored on document, independent of selection and persistent across new Enter and setPlainText in running app; explicitly invalidates snapshot revision, only blank blocks' cache keys change on blank-factor adjustment. Blank height uses global default font metrics × global blank factor × paragraph row factor, so selected text's local font does not unintentionally change base gap. Adjust individual gap by selecting its newline/paragraph and using existing row factor 0.5–5; no separate per-blank setting and no-selection rule unchanged. Global 0 still supported. Native editor uses its own layout; common preview/output exact blank geometry is the target, no final editor layout change. Existing file/preset storage not implemented.
+- Space/play button pauses preserving negative speed, next Space resumes reverse at same speed. While reverse is explicitly paused, speed adjustment preserves pause; active reverse recovery still goes through exact zero then positive on Right. Backspace/start boundary and >250ms stall safety retain zero-negative stop behavior. Remove WindowDeactivate/applicationStateChanged stop; switching apps/windows does not itself pause forward or reverse, no global hotkeys added.
+- Independent vertical flip checkbox beside horizontal; both combine, only output transformed, preview normal. Existing QSG flipY supported, wired to UI; expected colored glyph coordinates checked for Y, X+Y, X, restore.
+- Add core and actual GUI regression: global blank with selection, local row factor, global zero, new consecutive Enter and new script, Space reverse preserve/resume, window deactivation retains reverse, Backspace/stall safety, four orientation pixel cases. Retain R4 follow/codec/output lifecycle checks; intentional obsolete expectations replaced. CI pending. Explain remaining exit test: use 100k sample, change whole character spacing then immediately close main window using X while status shows calculation; wait for app exit, reopen and verify normal launch. No real data (save absent). If calculation ends before close, retry; existing automatic test starts worker then exits, no need repeat unrelated features.
+- Main unchanged, Qt 6.12.1. PHASE 04 not complete: R5 CI, affected user tests, actual Mac and performance diagnosis remain. Do not assume user approved delay/FPS exception.
+
+## R5 focused physical checks
+1. 전체 빈 줄 설정 변경 후 연속 Enter 2회 이상 및 새 빈 줄 간격 일치
+2. 글자 선택 상태에서 전체 빈 줄 설정 적용
+3. 선택한 빈 줄의 줄바꿈에 행간 적용 및 다른 빈 줄 유지
+4. 역재생 중 Space 일시정지 시 음수 속도 유지
+5. Space 재입력 시 동일 음수 속도로 역재생
+6. 역재생 중 다른 프로그램 전환 및 복귀 시 재생 유지
+7. 역재생 중 Backspace 처음 이동 및 안전 정지
+8. 상하반전, 좌우반전, 두 반전 동시 적용 및 원래 화면 복귀
+9. 반전 중 프리뷰 정상 방향 유지
+10. 10만 자 전체 자간 변경 계산 중 메인 프로그램 X 종료 및 다시 실행
+11. 5분 재생 후 진단 및 체감 끊김

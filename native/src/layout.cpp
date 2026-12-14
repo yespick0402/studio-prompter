@@ -18,10 +18,10 @@ bool BlockInput::sameContent(const BlockInput &b) const {
 }
 LayoutInput captureLayout(const QTextDocument &doc){
     if(doc.characterCount()>1000001)throw std::runtime_error("engine lab document limit: 1000000 UTF-16 units");
-    LayoutInput in;in.font=doc.defaultFont();
+    LayoutInput in;in.font=doc.defaultFont();const double globalBlank=prompter::blankFactor(doc);
     for(QTextBlock b=doc.begin();b.isValid();b=b.next()){
         BlockInput p;p.offset=b.position();p.text=b.text();p.emptyFont=b.charFormat().font().resolve(in.font);p.enter=b.next().isValid();
-        p.alignment=b.blockFormat().alignment();p.rowFactor=prompter::rowFactor(b);p.blankFactor=prompter::blankFactor(b);
+        p.alignment=b.blockFormat().alignment();p.rowFactor=prompter::rowFactor(b);p.blankFactor=p.text.trimmed().isEmpty()?globalBlank:DefaultBlankFactor;
         for(auto it=b.begin();!it.atEnd();++it){auto f=it.fragment();if(f.isValid()){QTextLayout::FormatRange r;r.start=f.position()-b.position();r.length=f.length();r.format=f.charFormat();p.formats.append(r);}}
         in.blocks.append(std::move(p));
     }
@@ -156,7 +156,8 @@ SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width,int heigh
             for(int i=span.first;i<span.first+span.count;++i){checkCancel();Row r=previous->rows[i];r.offset+=delta;r.y=startY+(r.y-span.y);append(std::move(r));}
             y+=span.height;++out->reusedBlocks;
         }else if(b.text.trimmed().isEmpty()){
-            double h=QFontMetricsF(b.emptyFont).height()*b.rowFactor*b.blankFactor;
+            // Uniform blank baseline, independent of a neighboring local font.
+            double h=QFontMetricsF(base).height()*b.rowFactor*b.blankFactor;
             append(Row{b.offset,int(b.text.size()),y,h,double(margin),true,b.enter,0,{}});y+=h;
         }else{
             QTextLayout layout(b.text,base);QTextOption option;option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);layout.setTextOption(option);
