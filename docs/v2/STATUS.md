@@ -1,11 +1,11 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-14 KST
-현재 단계: PHASE 04 — R8 자동검사 완료 / 실장비 성능 검증 대기
+현재 단계: PHASE 04 — R9 전체 서식 처리 최적화 및 CI 검증
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
 정식 2.0 배포: 없음
-신규 C++/Qt: Qt 6.12.1; v0.4.8 양 OS 125/125 PASS, Windows 기존 기능 통과; 실장비 성능 검증 대기
+신규 C++/Qt: Qt 6.12.1; v0.4.8 양 OS 125/125 PASS, Windows 긴 정지 0·약 60FPS; v0.4.9 후보
 
 ## 확정된 사항
 - 기존 기능은 참고하고 UI/내부 엔진은 새로 설계한다. C++ + Qt 6 + CMake 방향, 웹 브라우저 엔진 미사용.
@@ -19,7 +19,7 @@
 | 01 기능 기획 | 완료 | 사용자 R1 기능 범위 승인 및 R2 A안 확정; PHASE01_FEATURE_PLAN.md |
 | 02 UI·UX | 기획 완료 | R2 이후 사용자 다음 진행 지시, R2 구현 기준 채택; 개별 사용자 실검증 미보고 |
 | 03 핵심 엔진 | 완료 | 03A–D 양 OS CI, 패키지 및 통합 검사 36/36 PASS; run 48750682947 |
-| 04 핵심 엔진 실사용 검증 | R8 사용자 성능 검사 대기 | 양 OS 125/125 PASS, run 49213250689; Windows 기능 통과, 실장비 성능 및 Mac 미검증 |
+| 04 핵심 엔진 실사용 검증 | R9 전체 서식 최적화 | Windows 기능 통과, R8 긴 정지 0; 전체 자간 체감 3초, Mac 실장비 PHASE 09 이관 |
 | 05 편집 | 미착수 | |
 | 06 송출 | 미착수 | |
 | 07 부가 기능 | 미착수 | |
@@ -28,9 +28,9 @@
 | 10 정식 배포 | 미착수 | |
 
 ## 다음 작업 (순서)
-1. 확정 v0.4.8 패키지(run 49213250689)로 실제 Windows/Mac 동일 조건 재생 진단(따라가기 OFF/ON, 부분/전체 수정, 긴 간격 구분). Windows 기존 통과 기능 반복 불필요. Mac OS Ctrl+← 충돌만 PHASE 07 이관.
-2. 실측 결과로 남은 성능 결함 분석 및 필요 재검증. PHASE 04 통과 또는 명시 예외 승인 후 PHASE 05 편집/대본 관리 및 제품 UI 기초.
-3. 제품 UI 시안 검토 및 디자인 품질 기준 유지. 기존 main 보존.
+1. R9 v0.4.9 양 OS CI, 순차/병렬 동일 입력 성능 및 전체 결과 동등성, 패키지 무결성 검사. 실제 성능 효과 기록.
+2. 검증된 후보로 Windows 전체 자간 변경/재생 집중 검사. 기존 기능 반복 검사 불필요. Mac 실장비 검사는 사용자 승인으로 PHASE 09 이관, 양 OS 자동 CI 유지.
+3. Windows 전체 서식 지연 통과 또는 명시 예외 승인 후 PHASE 05 제품 UI 시안 검토 및 편집/대본 관리. 기존 main 보존.
 
 ## 결정·변경 기록
 - 2026-12-11: 기존 프로그램은 기능 만족도가 높지만 설정 복잡성, 송출 끊김 및 부분 서식 오류가 있어 신규 엔진/화면 재개발 방향을 합의했다. 최종 목표와 단계별 검증 계획을 GitHub에 저장하도록 요청받았다.
@@ -279,3 +279,14 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 - R8 hosted GUI 100k publish Windows initial 3355.13 ms, incremental 34.0747 ms, whole style 3302.15 ms; Mac 3488.49/220.702/3277.51 ms. 4304 reused blocks in incremental each. Short software frame callback samples Windows 56.9704/86.158 FPS, Mac 12.3315/33.9886 FPS; not physical screen FPS. Mac incremental latency still a concern; no claim R8 faster than R7 across different runners.
 - Live diagnostics exercised: Windows max timer gap 3053.14 ms, max measured tick 28.4842 ms, playing gaps 0, paused gaps 1, max toolbar .7765 ms, max capture 5.0212 ms; Mac 653.818 ms /22.6455 ms /0/1 /5.63438 ms /9.34525 ms. Gaps classified by mode when next tick begins, not proof of mode for entire gap or causal attribution. Integration does not constitute sustained physical test; cumulative maxima can include test setup, idle, dialogs and other event handling. Prior safety behavior unchanged. New copy diagnostic assertions PASS; script text excluded in tested path.
 - User's R7 mixed detection SUCCESS and all previously reported Windows functional successes retained. No repeated functional checklist for Windows. Next use R8 actual package, sample 100k, same speed/monitor/format, 5min forward playback follow OFF and ON from fresh process each, output visible, copy diagnostics immediately during playback; separately measure part/global edit, report perceived interruption and playing/paused gaps. Mac physical basic functionality/IME/preview-output and same performance checks required; Mac OS Ctrl+Left conflict alone deferred. Actual Mac results and global-style target remain unverified/unmet, no approved performance exception. PHASE 04 still open. Product UI direction already recorded; concrete design review before PHASE 05 product implementation. Main verified unchanged 65b6b95e92f4c5094dcdb32f22959ffa83f81365. Documentation-only acceptance checkpoint.
+
+## PHASE 04 R8 Windows physical evidence / R9 (2026-12-14)
+- User R8 Windows diagnostics supplied for 5-min follow OFF and ON, live one-character edit, live whole tracking change. Existing Windows functional checks complete within reported scope, do not repeat. Mac physical testing explicitly postponed by user ("맥은 나중에 완성되고 테스트할게."); defer to PHASE 09 completed-product verification, retain Windows/macOS automated CI throughout. Mac real-device checks (including IME, displays, FPS, file and settings flows) are deferred, not passed. Earlier Mac OS Ctrl+Left customization implementation remains PHASE 07. No approval to waive final real-device checks or remaining Windows performance concern.
+- Exact R8 Windows reported metrics, all 60Hz, layout latest:
+  - OFF: layout 5/5, position 8266.3/509085.0, copy 7.3ms, compute 19.2ms, publish 39.5ms, cache 21.4MiB, reused 3428; preview/output 59.6/59.6 FPS, p95 17.7/17.6ms, max 40.7/40.7ms, late 2/240 each; active/idle >250ms gaps 0/0, max gap 172.4ms, max GUI tick 21.8ms, stage maxima playback .2/layout 21.7/follow 2.8/request .5/UI 1.0ms, toolbar .2/capture 7.3ms.
+  - ON: layout 3/3, position 29752.1/509085.0, copy 3.1ms, compute 1909.3ms, publish 1920.5ms, cache 21.4MiB, reused 0; preview/output 59.8/59.8 FPS, p95 18.0/17.9ms, max 28.9/29.0ms, late 1/240 each; active/idle gaps 0/0, max gap 172.4ms, max tick 3.4ms, stage maxima .1/3.1/2.8/.5/.8ms, toolbar .2/capture 3.1ms.
+  - One-character edit ON: layout 7/7, position 9552.1/509085.0, copy 4.0ms, compute 14.4ms, publish 24.2ms, cache 21.4MiB, reused 3428; preview/output 59.8/59.8 FPS, p95 17.8/17.8ms, max 31.8/31.6ms, late 1/240 each; active/idle gaps 0/0, max gap 172.4ms, max tick 21.8ms, stage maxima .2/21.7/2.8/.5/1.0ms, toolbar .2/capture 7.3ms.
+  - Whole tracking ON: layout 17/17, position 7663.5/354825.0, copy 3.7ms, compute 1707.7ms, publish 1743.8ms, cache 19.0MiB, reused 0; preview/output 59.2/59.1 FPS, p95 17.5/17.5ms, max 54.1/54.1ms, late 3/240 each; active/idle gaps 0/0, max gap 172.4ms, max tick 23.2ms, stage maxima .2/23.2/2.8/.5/1.0ms, toolbar 4.4/capture 7.3ms. User perceived approximately 3 seconds until prompt reflects whole tracking.
+- All four samples cumulative long stop 0, near-60 FPS rolling 240 intervals, p95 below 20ms. No evidence of material follow-related performance penalty in these samples, but differing positions/revisions and accumulated maxima mean not a controlled comparison. No continuous five-minute FPS log; no subjective no-stutter claim beyond supplied diagnostics. Whole-style latency remains >1s investigation threshold, user reports ~3s, not solved. The measured 1743.8ms is internal change-to-publication, not guaranteed visual end-to-end.
+- R9 v0.4.9 performance candidate: at most two simultaneous layout lanes for fresh large layout (>=256 blocks, hardware_concurrency >=2, incompatible previous snapshot), process bounded pairs of 32-block slices, each lane owns independent Qt value data/QTextLayout/QImage, merge in original block order with sequential y accumulation. Existing compatible previous snapshot/partial edit stays serial reuse; no new concurrent GUI/render calls. Retain cancellation, generation checks, row/cache bounds, existing published layout until entire new snapshot completes. No persistent extra cache; transient batch memory and CPU/thread creation overhead may increase, measure before acceptance. If async thread creation fails, serial fallback; worker calculation errors still propagate. Qt official threading references https://doc.qt.io/qt-6/threads-modules.html and https://doc.qt.io/qt-6/qtextlayout.html support independent image painting and reentrant layout instances. No claims of measured speedup before CI.
+- New same captured 100k input serial compact vs parallel compact benchmark, exact all row geometry/encoded raster bytes and paragraph spans equality, existing serial full ARGB reference/sampled raster comparison retained, incremental reuse stays serial, integration prior 125 checks retained. Record actual LANE_METRICS and whole-style publish times per OS, parallel batch count and active/idle gaps. Reject if regressions or meaningful slowdown, investigate alternative if benefit insufficient. User retest focused on whole-style latency, actual playback. Qt6.12.1 and main unchanged. PHASE 04 stays open for Windows whole-style optimization or explicit exception; Mac physical gate deferred by user to PHASE 09. PHASE 05 product UI design review and native editing/file work next after this gate.

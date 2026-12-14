@@ -9,6 +9,8 @@
 #include <limits>
 #include <array>
 #include <QtEndian>
+#include <future>
+#include <thread>
 
 namespace prompter {
 bool BlockInput::sameContent(const BlockInput &b) const {
@@ -120,7 +122,7 @@ double remapPosition(const Snapshot &old,const Snapshot &next,double current,con
     const double fraction=oldHeight>0?std::clamp((current-old.positionFor(oldAnchor))/oldHeight,0.0,1.0):0;
     return std::clamp(next.positionFor(anchor)+fraction*next.rowHeightFor(anchor),0.0,next.end);
 }
-SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width,int height,int margin,SnapshotPtr previous,const std::atomic_bool *cancel,bool compactRaster){
+SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width,int height,int margin,SnapshotPtr previous,const std::atomic_bool *cancel,bool compactRaster,bool parallelRaster){
     if(width<320||width>4096||height<180||height>2160||margin<0||margin*2>=width)throw std::runtime_error("invalid canvas");
     auto checkCancel=[&]{if(cancel&&cancel->load(std::memory_order_relaxed))throw LayoutCancelled();};
     checkCancel();
@@ -142,7 +144,45 @@ SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width,int heigh
         if(out->compressedBytes>128ll*1024*1024||out->rows.size()>=250000)throw std::runtime_error("engine lab cache/row limit; previous layout retained");
         out->rows.append(std::move(r));
     };
-    for(int bi=0;bi<n;++bi){
+    // Full restyles invalidate the old font/cache. For a large fresh build use
+    // at most two independent lanes, each with a bounded 32-paragraph batch.
+    // Qt value data only; each lane owns its own QTextLayout and QImage.
+    // Keep incremental reuse serial and never publish partially built snapshots.
+    const bool parallel=parallelRaster&&!reusable&&n>=256&&std::thread::hardware_concurrency()>=2;
+    if(parallel){
+        constexpr int batch=32;
+        const auto &blocks=std::as_const(out->input.blocks);
+        auto slice=[&](int lo,int hi){
+            LayoutInput part;part.font=out->input.font;part.blocks.reserve(hi-lo);
+            for(int i=lo;i<hi;++i)part.blocks.append(blocks[i]);
+            return part;
+        };
+        auto buildPart=[=](LayoutInput part){return buildLayout(std::move(part),generation,width,height,margin,{},cancel,compactRaster,false);};
+        auto merge=[&](const Snapshot &part){
+            for(const auto &span:part.spans){
+                checkCancel();const int first=int(out->rows.size());const double startY=y;
+                for(int i=span.first;i<span.first+span.count;++i){
+                    checkCancel();Row row=part.rows[i];row.y=y;const double h=row.height;append(std::move(row));y+=h;
+                }
+                out->spans.append(BlockSpan{first,int(out->rows.size())-first,startY,y-startY});
+            }
+        };
+        for(int lo=0;lo<n;lo+=batch*2){
+            checkCancel();const int mid=std::min(n,lo+batch),hi=std::min(n,mid+batch);
+            if(mid==hi){auto left=buildPart(slice(lo,mid));merge(*left);continue;}
+            std::future<SnapshotPtr> right;
+            // Resource exhaustion during thread creation falls back to the same
+            // serial builder. Never swallow worker calculation/cancellation errors.
+            try{right=std::async(std::launch::async,buildPart,slice(mid,hi));}
+            catch(const std::system_error&){}
+            auto left=buildPart(slice(lo,mid));
+            const bool concurrent=right.valid();
+            auto second=concurrent?right.get():buildPart(slice(mid,hi));
+            if(left->compressedBytes+second->compressedBytes+out->compressedBytes>128ll*1024*1024)
+                throw std::runtime_error("engine lab cache limit; previous layout retained");
+            merge(*left);merge(*second);if(concurrent)++out->parallelBatches;
+        }
+    }else for(int bi=0;bi<n;++bi){
         checkCancel();const auto &b=out->input.blocks[bi];
         const int first=int(out->rows.size());const double startY=y;
         int reuse=-1;

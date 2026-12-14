@@ -132,7 +132,7 @@ int main(int argc,char **argv){
         // Measure identical text/style and geometry against the prior full ARGB codec.
         // No reuse; same platform/run. Record measurements, do not assume a speedup.
         QElapsedTimer referenceTimer;referenceTimer.start();
-        auto reference=buildLayout(captureLayout(large),13,960,540,60,{},nullptr,false);
+        auto reference=buildLayout(captureLayout(large),13,960,540,60,{},nullptr,false,false);
         const double referenceMs=referenceTimer.nsecsElapsed()/1e6;
         check(reference->rows.size()==full.snapshot->rows.size()&&reference->end==full.snapshot->end&&reference->rawBytes==full.snapshot->rawBytes&&full.snapshot->compactRows>0,"compact reference layout equivalence");
         bool equal=true;
@@ -144,9 +144,30 @@ int main(int argc,char **argv){
         check(equal,"100k all row geometry and sampled raster equality");
         std::cout<<"CODEC_METRICS reference_ms="<<referenceMs<<" compact_worker_ms="<<full.milliseconds<<" reference_bytes="<<reference->compressedBytes<<" compact_bytes="<<full.snapshot->compressedBytes<<" indexed_rows="<<full.snapshot->compactRows<<" raw_rows="<<full.snapshot->rawRows<<"\n";
         reference.reset();
+        // Same captured value input, same compact codec, only lane policy differs.
+        auto captured=captureLayout(large);
+        QElapsedTimer lanes;lanes.start();
+        auto serialCompact=buildLayout(captured,14,960,540,60,{},nullptr,true,false);
+        const double serialMs=lanes.nsecsElapsed()/1e6;
+        lanes.restart();
+        auto parallelCompact=buildLayout(std::move(captured),15,960,540,60,{},nullptr,true,true);
+        const double parallelMs=lanes.nsecsElapsed()/1e6;
+        check(serialCompact->rows.size()==parallelCompact->rows.size()&&serialCompact->spans.size()==parallelCompact->spans.size()&&serialCompact->end==parallelCompact->end&&serialCompact->compressedBytes==parallelCompact->compressedBytes,"parallel compact snapshot bounds and extent match serial");
+        bool lanesEqual=true;
+        for(qsizetype i=0;i<serialCompact->rows.size();++i){
+            const auto &x=serialCompact->rows[i],&y=parallelCompact->rows[i];
+            if(x.offset!=y.offset||x.length!=y.length||x.y!=y.y||x.height!=y.height||x.enterX!=y.enterX||x.enter!=y.enter||x.blank!=y.blank||x.rasterHeight!=y.rasterHeight||x.raster!=y.raster){lanesEqual=false;break;}
+        }
+        for(qsizetype i=0;i<serialCompact->spans.size()&&lanesEqual;++i){
+            const auto &x=serialCompact->spans[i],&y=parallelCompact->spans[i];
+            if(x.first!=y.first||x.count!=y.count||x.y!=y.y||x.height!=y.height)lanesEqual=false;
+        }
+        check(lanesEqual,"parallel all row geometry, compressed pixels and paragraph spans identical");
+        std::cout<<"LANE_METRICS serial_ms="<<serialMs<<" parallel_ms="<<parallelMs<<" parallel_batches="<<parallelCompact->parallelBatches<<" bytes="<<parallelCompact->compressedBytes<<"\n";
+        serialCompact.reset();parallelCompact.reset();
         QTextCursor lc(&large);lc.setPosition(1);lc.insertText(QStringLiteral("가"));
         worker.start(captureLayout(large),12,full.snapshot);auto incremental=waitResult();
-        check(incremental.snapshot&&incremental.snapshot->reusedBlocks>=large.blockCount()-2,"100k incremental paragraph reuse");
+        check(incremental.snapshot&&incremental.snapshot->reusedBlocks>=large.blockCount()-2&&incremental.snapshot->parallelBatches==0,"100k incremental paragraph reuse stays serial");
         std::cout<<"METRICS reused_blocks="<<incremental.snapshot->reusedBlocks<<" incremental_ms="<<incremental.milliseconds<<"\n";
         std::cout<<"ENGINE_TESTS_PASS\n";return 0;
     }catch(const std::exception &e){std::cerr<<"FAIL "<<e.what()<<"\n";return 1;}

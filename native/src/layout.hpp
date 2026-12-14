@@ -39,7 +39,7 @@ struct Snapshot {
     double end=0,maxRasterHeight=0;
     quint64 generation=0;
     qsizetype compressedBytes=0,rawBytes=0;
-    int reusedBlocks=0,compactRows=0,rawRows=0;
+    int reusedBlocks=0,compactRows=0,rawRows=0,parallelBatches=0;
     bool compactRaster=true;
     LayoutInput input;
     QVector<BlockSpan> spans;
@@ -53,7 +53,7 @@ struct Snapshot {
 };
 using SnapshotPtr=std::shared_ptr<const Snapshot>;
 struct LayoutCancelled:std::runtime_error { LayoutCancelled():std::runtime_error("layout cancelled"){} };
-SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width=960,int height=540,int margin=60,SnapshotPtr previous={},const std::atomic_bool *cancel=nullptr,bool compactRaster=true);
+SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width=960,int height=540,int margin=60,SnapshotPtr previous={},const std::atomic_bool *cancel=nullptr,bool compactRaster=true,bool parallelRaster=true);
 SnapshotPtr buildLayout(const QTextDocument &doc,quint64 generation,int width=960,int height=540,int margin=60);
 
 struct TextEdit {int at,removed,added;};

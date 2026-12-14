@@ -157,7 +157,7 @@ static QStringList mixedFieldNames(const MixedFields &mixed){
 class Lab final : public QWidget {
 public:
     Lab(){
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — ENGINE LAB (PHASE 04 R8 · v0.4.8)"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — ENGINE LAB (PHASE 04 R9 · v0.4.9)"));resize(1280,760);
         auto *main=new QVBoxLayout(this);auto *top=new QHBoxLayout;
         main->addWidget(new QLabel(QStringLiteral("핵심 엔진 검증용 · 실제 방송 사용 금지 · 저장 기능 미구현")));
         main->addLayout(top);
@@ -489,6 +489,7 @@ private:
     void refreshMetrics(){
         QString message=QStringLiteral("문서 복사 %1 ms · 계산 %2 ms · 변경→반영 %3 ms · 압축 캐시 %4 MiB · 재사용 문단 %5\n프리뷰: %6 | 송출: %7")
             .arg(captureMs_,0,'f',1).arg(layoutMs_,0,'f',1).arg(changeMs_,0,'f',1).arg(snapshot_?double(snapshot_->compressedBytes)/1048576:0,0,'f',1).arg(snapshot_?snapshot_->reusedBlocks:0).arg(meterText(previewWindow_,previewMeter_),meterText(output_.get(),outputMeter_));
+        message+=QStringLiteral("\n전체 계산 병렬 배치: %1").arg(snapshot_?snapshot_->parallelBatches:0);
         message+=QStringLiteral("\n250ms 초과 타이머 간격: 재생 상태 %1회 / 정지 상태 %2회 · 최대 간격 %3 ms · 최대 GUI tick %4 ms")
             .arg(timing_.playingGaps).arg(timing_.pausedGaps).arg(timing_.maxGap,0,'f',1).arg(timing_.maxTick,0,'f',1);
         message+=QStringLiteral("\n구간별 최대: %1 · 서식 도구 %2 ms / 문서 복사 %3 ms")
@@ -802,7 +803,7 @@ int Lab::integration(QTextStream &log){
         QString text;for(int i=0;text.size()<100000;++i)text+=QStringLiteral("%1 한글과 English 123 다양한 문장입니다. 송출 화면을 확인합니다.\n\n").arg(i);
         editor_->setPlainText(text);playback_.reset();
         check(waitLayout()&&renderReady()&&snapshot_->input.blocks.size()==editor_->document()->blockCount(),"100k document published to both surfaces");
-        log<<"METRIC full_worker_ms="<<layoutMs_<<" publish_ms="<<changeMs_<<" compressed="<<snapshot_->compressedBytes<<" indexed_rows="<<snapshot_->compactRows<<" raw_rows="<<snapshot_->rawRows<<"\n";log.flush();
+        log<<"METRIC full_worker_ms="<<layoutMs_<<" publish_ms="<<changeMs_<<" compressed="<<snapshot_->compressedBytes<<" indexed_rows="<<snapshot_->compactRows<<" raw_rows="<<snapshot_->rawRows<<" parallel_batches="<<snapshot_->parallelBatches<<"\n";log.flush();
         auto large=snapshot_;const int block=100;const int anchor=large->input.blocks[block].offset;
         select(0,0);playback_.seek(large->positionFor(anchor));QTextCursor insert(editor_->document());insert.setPosition(0);insert.insertText("X");
         check(waitLayout()&&renderReady()&&snapshot_->reusedBlocks>=editor_->document()->blockCount()-2,"100k incremental reuse live");
@@ -810,7 +811,7 @@ int Lab::integration(QTextStream &log){
         log<<"METRIC incremental_worker_ms="<<layoutMs_<<" publish_ms="<<changeMs_<<" reused="<<snapshot_->reusedBlocks<<"\n";log.flush();
         select(0,0);spin("spacing")->setValue(3);
         check(waitLayout()&&renderReady()&&fmtAt(0).fontLetterSpacing()==3&&fmtAt(editor_->document()->characterCount()-4).fontLetterSpacing()==3,"100k whole style change published");
-        log<<"METRIC whole_style_worker_ms="<<layoutMs_<<" publish_ms="<<changeMs_<<" indexed_rows="<<snapshot_->compactRows<<" raw_rows="<<snapshot_->rawRows<<"\n";
+        log<<"METRIC whole_style_worker_ms="<<layoutMs_<<" publish_ms="<<changeMs_<<" indexed_rows="<<snapshot_->compactRows<<" raw_rows="<<snapshot_->rawRows<<" parallel_batches="<<snapshot_->parallelBatches<<"\n";
         playback_.reset();
         check(renderReady()&&requireOutputPixels("100k before close"),"100k actual colored glyphs before output close");
         for(int i=0;i<5;++i){
