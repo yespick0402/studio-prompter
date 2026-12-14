@@ -251,3 +251,6 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 
 ## PHASE05-02A-R1 accepted / B1 candidate
 - v0.5.2 both OS 187/187, cross-line find accepted. B1 v0.5.3 native undo/redo for global default font and global blank alongside text/fragment/paragraph operations, toolbar state sync, tests. Background history and paste/zoom remain open. CI pending; STATUS details.
+
+## PHASE05-02B1-R1
+- v0.5.3 both OS failed exact whole-format undo core check; no package tests. R1 v0.5.4 records first paragraph initial format along with default font in same native undo command, retains exact tests and adds focused diagnostics/empty/color cases. Likely Qt first-format special slot; verify actual Qt6.12.1. STATUS details.

@@ -32,3 +32,6 @@ Inspect professional dark style, toolbar order, editor/preview split, bottom pla
 
 ## PHASE05-02B1 candidate
 - A-R1 verified both OS 187/187. B1 v0.5.3 native Qt undo stack default font/blank custom items, grouped with native format edits, no full-document copies; buttons, control refresh and new regressions. Background separate view state, paste and zoom outstanding. CI pending.
+
+## PHASE05-02B1-R1 candidate
+- v0.5.3 core failed on both OS exact whole-format undo. v0.5.4 stores first initial block char format and default font together; original equality retained, extra focused diagnostics and empty/color cases. CI pending; B2 blocked.

@@ -67,9 +67,11 @@ int main(int argc,char **argv){
         history.setPlainText(QStringLiteral("AB\n\nCD"));
         history.clearUndoRedoStacks();history.setModified(false);
         const auto historyOriginal=captureLayout(history);
+        const auto firstOriginal=history.begin().charFormat();
         QTextCharFormat newGlobal;newGlobal.setProperty(QTextFormat::FontPixelSize,60);newGlobal.setFontWeight(QFont::Bold);
         applyCharacter(history,QTextCursor(&history),newGlobal);
         const auto historyStyled=captureLayout(history);
+        const auto firstStyled=history.begin().charFormat();
         check(history.defaultFont().pixelSize()==60&&historyStyled.blocks[1].emptyFont.pixelSize()==60,"whole format history records font default and empty paragraph");
         history.undo();
         auto sameInput=[](const LayoutInput &a,const LayoutInput &b){
@@ -77,8 +79,15 @@ int main(int argc,char **argv){
             for(qsizetype i=0;i<a.blocks.size();++i)if(!a.blocks[i].sameContent(b.blocks[i])||a.blocks[i].offset!=b.blocks[i].offset)return false;
             return true;
         };
-        check(sameInput(captureLayout(history),historyOriginal)&&!history.isUndoAvailable(),"one undo restores original font and paragraph formats");
-        history.redo();check(sameInput(captureLayout(history),historyStyled),"one redo restores all global formatting");
+        const auto undone=captureLayout(history);
+        std::cout<<"UNDO_DEFAULTS font_equal="<<(undone.font==historyOriginal.font)<<" first_format_equal="<<(history.begin().charFormat()==firstOriginal)<<" undo_steps="<<history.availableUndoSteps()<<" redo_steps="<<history.availableRedoSteps()<<"\n";
+        for(qsizetype i=0;i<undone.blocks.size()&&i<historyOriginal.blocks.size();++i){
+            const auto &a=undone.blocks[i],&b=historyOriginal.blocks[i];
+            std::cout<<"UNDO_BLOCK "<<i<<" exact="<<a.sameContent(b)<<" font_equal="<<(a.emptyFont==b.emptyFont)<<" size="<<a.emptyFont.pixelSize()<<"/"<<b.emptyFont.pixelSize()<<" formats="<<a.formats.size()<<"/"<<b.formats.size()<<"\n";
+        }
+        check(history.begin().charFormat()==firstOriginal,"one undo restores initial paragraph character format");
+        check(sameInput(undone,historyOriginal)&&!history.isUndoAvailable(),"one undo restores original font and paragraph formats");
+        history.redo();check(sameInput(captureLayout(history),historyStyled)&&history.begin().charFormat()==firstStyled,"one redo restores all global formatting");
         check(setBlankFactor(history,.8)&&blankFactor(history)==.8,"global blank history apply");
         history.undo();check(blankFactor(history)==DefaultBlankFactor&&sameInput(captureLayout(history),historyStyled),"blank undo restores default property without reverting font");
         history.redo();check(blankFactor(history)==.8,"blank redo restores property");
@@ -86,6 +95,28 @@ int main(int argc,char **argv){
         check(!history.isRedoAvailable()&&blankFactor(history)==DefaultBlankFactor,"text edit discards settings redo branch");
         history.undo();history.undo();
         check(sameInput(captureLayout(history),historyOriginal)&&history.toPlainText()==QStringLiteral("AB\n\nCD"),"interleaved undo restores original document");
+        // First paragraph has a special Qt format slot even for a completely
+        // empty document; color-only changes may leave defaultFont unchanged.
+        QTextDocument emptyHistory;emptyHistory.setDefaultFont(historyFont);
+        emptyHistory.clearUndoRedoStacks();emptyHistory.setModified(false);
+        const auto emptyOriginal=captureLayout(emptyHistory);
+        const auto emptyFirst=emptyHistory.begin().charFormat();
+        QTextCharFormat foregroundOnly;foregroundOnly.setForeground(QColor(Qt::red));
+        applyCharacter(emptyHistory,QTextCursor(&emptyHistory),foregroundOnly);
+        check(emptyHistory.begin().charFormat().foreground().color()==QColor(Qt::red)&&emptyHistory.isUndoAvailable(),"empty document foreground history records initial format");
+        emptyHistory.undo();
+        check(emptyHistory.begin().charFormat()==emptyFirst&&sameInput(captureLayout(emptyHistory),emptyOriginal)&&!emptyHistory.isUndoAvailable(),"empty document first format undo restores exact baseline");
+        emptyHistory.redo();
+        check(emptyHistory.begin().charFormat().foreground().color()==QColor(Qt::red),"empty document first format redo");
+        QTextDocument firstMixed;firstMixed.setDefaultFont(historyFont);firstMixed.setPlainText(QStringLiteral("AB\nCD"));
+        QTextCharFormat firstPatch;firstPatch.setForeground(QColor(Qt::blue));
+        QTextCursor(firstMixed.begin()).mergeBlockCharFormat(firstPatch);
+        firstMixed.clearUndoRedoStacks();firstMixed.setModified(false);
+        const auto mixedOriginal=captureLayout(firstMixed);const auto mixedFirst=firstMixed.begin().charFormat();
+        applyCharacter(firstMixed,QTextCursor(&firstMixed),foregroundOnly);
+        const auto mixedStyled=captureLayout(firstMixed);
+        firstMixed.undo();check(firstMixed.begin().charFormat()==mixedFirst&&sameInput(captureLayout(firstMixed),mixedOriginal)&&!firstMixed.isUndoAvailable(),"global color undo preserves prior distinct initial paragraph format");
+        firstMixed.redo();check(sameInput(captureLayout(firstMixed),mixedStyled)&&firstMixed.begin().charFormat().foreground().color()==QColor(Qt::red),"global color redo restores initial and ordinary fragments");
         QTextDocument blankHistory;blankHistory.setPlainText(QStringLiteral("A\n\nB"));
         blankHistory.clearUndoRedoStacks();blankHistory.setModified(false);int blankSignals=0;
         QObject::connect(&blankHistory,&QTextDocument::contentsChanged,&blankHistory,[&]{++blankSignals;});

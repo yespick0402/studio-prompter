@@ -11,14 +11,34 @@ namespace {
 // Use Qt's own native undo stack, so document-wide defaults and fragment
 // changes travel together through keyboard, toolbar and context-menu undo.
 // The document owns each undo item; these items never edit its text.
-class DefaultFontUndo final : public QAbstractUndoItem {
+struct WholeFormatDefaults {
+    QFont font;
+    QTextCharFormat firstBlock;
+};
+WholeFormatDefaults wholeDefaults(const QTextDocument &doc){
+    return {doc.defaultFont(),doc.begin().charFormat()};
+}
+bool sameDefaults(const WholeFormatDefaults &a,const WholeFormatDefaults &b){
+    return a.font==b.font&&a.font.resolveMask()==b.font.resolveMask()&&a.firstBlock==b.firstBlock;
+}
+class WholeFormatUndo final : public QAbstractUndoItem {
 public:
-    DefaultFontUndo(QTextDocument &doc,QFont before,QFont after)
+    WholeFormatUndo(QTextDocument &doc,WholeFormatDefaults before,WholeFormatDefaults after)
         : doc_(doc),before_(std::move(before)),after_(std::move(after)){}
-    void undo() override {doc_.setDefaultFont(before_);}
-    void redo() override {doc_.setDefaultFont(after_);}
+    void undo() override {restore(before_);}
+    void redo() override {restore(after_);}
 private:
-    QTextDocument &doc_; QFont before_,after_;
+    void restore(const WholeFormatDefaults &state){
+        // Qt stores the initial paragraph's character format separately
+        // (position -1). Unlike normal fragments, it has no ordinary
+        // CharFormatChanged undo record. Restore it explicitly. Qt invokes
+        // custom items with native recording disabled inside an edit block.
+        if(doc_.defaultFont()!=state.font||doc_.defaultFont().resolveMask()!=state.font.resolveMask())
+            doc_.setDefaultFont(state.font);
+        if(doc_.begin().charFormat()!=state.firstBlock)
+            QTextCursor(doc_.begin()).setBlockCharFormat(state.firstBlock);
+    }
+    QTextDocument &doc_; WholeFormatDefaults before_,after_;
 };
 constexpr char GlobalBlankKey[]="prompterGlobalBlankFactor";
 class BlankFactorUndo final : public QAbstractUndoItem {
@@ -42,25 +62,27 @@ static void eachBlock(QTextDocument &doc,const QTextCursor &cursor,const std::fu
 }
 void applyCharacter(QTextDocument &doc,QTextCursor cursor,const QTextCharFormat &patch){
     const bool all=!cursor.hasSelection() || (cursor.selectionStart()==0 && cursor.selectionEnd()==doc.characterCount()-1);
+    // Snapshot only the two values outside Qt's ordinary fragment history.
+    // Capture before any mutation, including initial paragraph merges.
+    const auto before=all?wholeDefaults(doc):WholeFormatDefaults{};
     if(all) cursor.select(QTextCursor::Document);
     cursor.beginEditBlock();
     cursor.mergeCharFormat(patch);
     if(all) {
         QTextCharFormat defaults;
-        const auto before=doc.defaultFont();
-        defaults.setFont(before);
+        defaults.setFont(before.font);
         defaults.merge(patch);
-        const auto after=defaults.font();
-        // Keep the existing default-font behavior. Register the old/new
-        // font in this SAME edit block, not a separate undo stack.
-        if(before!=after||before.resolveMask()!=after.resolveMask()){
-            doc.setDefaultFont(after);
-            if(doc.isUndoRedoEnabled())doc.appendUndoItem(new DefaultFontUndo(doc,before,after));
-        }
+        const auto font=defaults.font();
+        if(before.font!=font||before.font.resolveMask()!=font.resolveMask())doc.setDefaultFont(font);
         // Preserve formatting of empty paragraphs and newly typed text.
         for(auto b=doc.begin();b.isValid();b=b.next()){
             QTextCursor bc(b); bc.mergeBlockCharFormat(patch);
         }
+        const auto after=wholeDefaults(doc);
+        // Append last: undo restores these special values before native
+        // fragments, redo restores them after native fragments.
+        if(doc.isUndoRedoEnabled()&&!sameDefaults(before,after))
+            doc.appendUndoItem(new WholeFormatUndo(doc,before,after));
     }
     cursor.endEditBlock();
 }

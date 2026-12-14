@@ -104,3 +104,6 @@
 
 ## PHASE05-02B1 candidate
 - A-R1 both OS 187/187. B1 native undo history global font/blank and toolbar buttons; B2 safe clipboard and remaining background history; C independent zoom/input. Both OS CI before progression. Physical gates unchanged.
+
+## PHASE05-02B1-R1 gate
+- B1 core failure both OS; R1 fix special first paragraph format restoration, dual OS core and all GUI/package regression required before B2. Last accepted v0.5.2. No bypass.
