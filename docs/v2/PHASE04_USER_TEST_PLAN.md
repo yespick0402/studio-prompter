@@ -356,3 +356,6 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 6. 선택 해제 시 혼합 안내 사라짐 및 커서 실제값 표시
 7. 혼합 선택 상태에서 한 가지 서식만 변경하고 나머지 서식 유지
 8. 혼합 안내 영역 잘림 없음
+
+## R7 CI checkpoint (2026-12-14)
+- Source 1cada751743fd8e2f22530ab2e26ff267ec04813, run https://github.com/yespick0402/studio-prompter/actions/runs/49211858659; observed source-notices completed/success; build (windows-2022, win64_msvc2022_64, windows-x64) in_progress/pending; build (macos-15, clang_64, mac-arm64) in_progress/pending. Main verified unchanged. R6 accepted sample package; user reports mixed notice failure despite CI success. R7 not accepted until both platform compilation/core/extracted app integration and package integrity pass. Inspect named attribute, queued signal, full-width geometry, reversed/uniform/cleared selection tests, and previous regression reports. Then provide verified artifacts and focused mixed notice checks; no claim physical fix yet. Windows remaining performance and Mac physical test gates stay open.
