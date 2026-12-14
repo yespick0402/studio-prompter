@@ -1593,6 +1593,15 @@ int Lab::integration(QTextStream &log){
         select(0,2);QTextCharFormat localInk;localInk.setForeground(QColor("#FF3333"));applyCharacter(*editor_->document(),editor_->textCursor(),localInk);
         applyRowFactor(*editor_->document(),editor_->textCursor(),1.2);applyAlignment(*editor_->document(),editor_->textCursor(),Qt::AlignHCenter);
         check(globalRowFactor(*editor_->document())==2.7&&globalAlignment(*editor_->document())==Qt::AlignLeft&&globalBrushFormat(*editor_->document()).foreground().color()==QColor("#20D040"),"partial edits never replace global baseline");
+        // The previous integration section closes the output window.
+        // Reopen it through its real UI action before requiring both renderers.
+        playback_.reset();pendingFollow_=-1;
+        check(waitLayout(),"controller source layout settled");
+        if(!output_||!output_->isVisible())button("output")->click();
+        check(until([&]{return output_&&output_->isVisible()&&output_->isExposed()&&outSurface_;}),"controller output reopened and exposed");
+        log<<"CONTROLLER_RENDER revision="<<revision_<<" snapshot="<<(snapshot_?snapshot_->generation:0)
+           <<" preview="<<preview_->renderedGeneration()<<" output="<<outSurface_->renderedGeneration()
+           <<" position="<<playback_.position()<<" preview_rows="<<preview_->renderedRows()<<" output_rows="<<outSurface_->renderedRows()<<"\n";log.flush();
         check(waitLayout()&&renderReady(),"controller source document rendered");
         const auto oldDoc=editor_->document();const auto oldRevision=revision_;const auto oldUndo=oldDoc->availableUndoSteps();const auto oldDirty=oldDoc->isModified();
         const auto capture=captureCurrentScript();log<<"CONTROLLER_CAPTURE "<<capture.diagnostic<<"\n";
