@@ -158,7 +158,7 @@ static QStringList mixedFieldNames(const MixedFields &mixed){
 class Lab final : public QWidget {
 public:
     Lab(){
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — ENGINE LAB (PHASE 04 R10C4 · v0.4.16)"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — ENGINE LAB (PHASE 04 R10C4-R1 · v0.4.17)"));resize(1280,760);
         auto *main=new QVBoxLayout(this);auto *top=new QHBoxLayout;
         main->addWidget(new QLabel(QStringLiteral("핵심 엔진 검증용 · 실제 방송 사용 금지 · 저장 기능 미구현")));
         main->addLayout(top);
@@ -694,10 +694,58 @@ int Lab::integration(QTextStream &log){
         check(until([&]{return previewWindow_->isExposed()&&output_->isExposed()&&visibleInk(previewWindow_->grabWindow())&&visibleInk(output_->grabWindow());}),"both actual rendered images contain text pixels");
         auto rect=preview_->canvasRect();
         check(rect.width()>0&&std::abs(rect.width()/rect.height()-960.0/540)<.001,"preview canvas exact 16:9");
-        auto previewImage=previewWindow_->grabWindow();
-        const double sx=previewImage.width()/preview_->width(),sy=previewImage.height()/preview_->height();
-        if(rect.top()>3||rect.left()>3){auto outside=previewImage.pixelColor(1,1);auto inside=previewImage.pixelColor(int(rect.center().x()*sx),int((rect.top()+2)*sy));check(outside.red()>15&&inside.red()<10,"preview outside distinct from black canvas");}
-        else check(std::abs(rect.width()-preview_->width())<1&&std::abs(rect.height()-preview_->height())<1,"preview fits exactly when ratios match");
+        // A near-16:9 container can have a real 0.5-3 pixel letterbox.
+        // A pixel-sampling threshold is not a geometric aspect-ratio test.
+        auto exactFit=[](const Surface &surface){
+            const auto r=surface.canvasRect();const double w=surface.width(),h=surface.height();
+            return w>0&&h>0&&r.width()>0&&r.height()>0
+                &&std::abs(r.width()/r.height()-960.0/540)<1e-8
+                &&std::abs(r.center().x()-w/2)<1e-6&&std::abs(r.center().y()-h/2)<1e-6
+                &&r.left()>=-1e-6&&r.top()>=-1e-6&&r.right()<=w+1e-6&&r.bottom()<=h+1e-6
+                &&(std::abs(r.width()-w)<1e-6||std::abs(r.height()-h)<1e-6);
+        };
+        log<<"CANVAS_GEOMETRY item="<<preview_->width()<<"x"<<preview_->height()
+            <<" window="<<previewWindow_->width()<<"x"<<previewWindow_->height()
+            <<" rect="<<rect.x()<<","<<rect.y()<<","<<rect.width()<<","<<rect.height()<<"\n";log.flush();
+        check(exactFit(*preview_),"live preview centered maximal 16:9 fit");
+        // Deterministically exercise exact match, tiny nonzero horizontal
+        // and vertical margins, and ordinary letterboxes independently of
+        // font metrics, diagnostic label height, DPI and runner window size.
+        Surface fitFixture;fitFixture.setSnapshot(displaySnapshot_);
+        fitFixture.setSize(QSizeF(960,540));
+        check(exactFit(fitFixture)&&std::abs(fitFixture.canvasRect().left())<1e-6&&std::abs(fitFixture.canvasRect().top())<1e-6,"preview exact aspect match has no margins");
+        fitFixture.setSize(QSizeF(964,540));
+        check(exactFit(fitFixture)&&std::abs(fitFixture.canvasRect().left()-2)<1e-6&&std::abs(fitFixture.canvasRect().top())<1e-6,"preview narrow horizontal margin is valid");
+        fitFixture.setSize(QSizeF(960,544));
+        check(exactFit(fitFixture)&&std::abs(fitFixture.canvasRect().top()-2)<1e-6&&std::abs(fitFixture.canvasRect().left())<1e-6,"preview narrow vertical margin is valid");
+        fitFixture.setSize(QSizeF(1200,540));
+        const bool wideFit=exactFit(fitFixture)&&std::abs(fitFixture.canvasRect().left()-120)<1e-6;
+        fitFixture.setSize(QSizeF(960,720));
+        check(wideFit&&exactFit(fitFixture)&&std::abs(fitFixture.canvasRect().top()-90)<1e-6,"preview large horizontal and vertical margins valid");
+        // Preserve the real pixel assertion even if the live container has
+        // subpixel margins: create a square item inside the existing window
+        // for this integration check, then restore its actual size.
+        const double square=std::min(previewWindow_->width(),previewWindow_->height());
+        check(square>=40,"preview window large enough for actual letterbox pixel test");
+        preview_->setSize(QSizeF(square,square));
+        const bool letterboxPixels=until([&]{
+            const auto r=preview_->canvasRect();
+            if(!exactFit(*preview_)||std::abs(preview_->width()-square)>1e-6||std::abs(preview_->height()-square)>1e-6||r.top()<4)return false;
+            const auto image=previewWindow_->grabWindow();
+            if(image.isNull()||previewWindow_->width()<=0||previewWindow_->height()<=0)return false;
+            const double sx=double(image.width())/previewWindow_->width(),sy=double(image.height())/previewWindow_->height();
+            // Sample well within the top letterbox and left interior margin,
+            // away from text, lead line and fractional clip edges.
+            const QPoint outside(int(r.center().x()*sx),int(r.top()*.5*sy));
+            const QPoint inside(int((r.left()+r.width()*.02)*sx),int((r.top()+r.height()*.02)*sy));
+            if(!image.rect().contains(outside)||!image.rect().contains(inside))return false;
+            const auto a=image.pixelColor(outside),b=image.pixelColor(inside);
+            return a.red()>15&&a.green()>15&&a.blue()>15&&b.red()<10&&b.green()<10&&b.blue()<10;
+        });
+        preview_->setSize(QSizeF(previewWindow_->width(),previewWindow_->height()));
+        check(letterboxPixels,"preview actual letterbox pixels distinct from black canvas");
+        check(exactFit(*preview_),"preview live geometry restored after letterbox fixture");
+        rect=preview_->canvasRect();
         toggle("enter")->setChecked(true);
         check(until([&]{return preview_->renderedMarks()>0&&outSurface_->renderedMarks()==0;}),"Enter overlay preview only");
         toggle("enter")->setChecked(false);

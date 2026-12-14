@@ -455,3 +455,6 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 
 ## R10C3 accepted / R10C4 verification
 - Run 49245148641 both OS 149/149, staged reverse/reopen/rapid changes PASS. Checksums and metrics in STATUS. C4 require exact decoded QImage and origin, immutable/bounded/zero-budget fallback and cancel, both scene graphs actually upload prepared images plus prior regression checks. Record priority geometry/raster/decode, first request/pixels, full calculation and holds. Physical GPU not verified; no intermediate user test.
+
+## R10C4 failure / R1 verification
+- Windows 49246559320 fails legacy aspect/margin assertion after core and canvas ratio PASS. R1 checks actual geometry with dimensions logged, exact ratio match, narrow 2px horizontal/vertical and larger bars, real letterbox pixel fixture and size restoration. Preserve remaining C4 tests and both OS gates. No new physical test requested.

@@ -224,3 +224,6 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 
 ## R10C3 accepted / R10C4 candidate (2026-12-14)
 - C3 both OS 149/149, staged latest geometry/reopen/reverse/rapid revision verified. C4 first actual renderer range before broader prefetch; share exact worker-decoded immutable viewport images, max 16MiB per view, compressed fallback and per-window texture ownership retained. No new GPU path, no claim of physical latency. Core exact and GUI prepared-upload tests, CI pending. STATUS details.
+
+## R10C4-R1 candidate
+- C4 Windows core PASS, extracted GUI failed legacy near-aspect margin assertion; Mac pending at inspection. R1 corrects exact fit/letterbox integration coverage, records actual geometry and preserves deterministic actual pixel check. No runtime engine change. C4 not accepted until both OS pass; v0.4.15 accepted fallback. STATUS evidence.

@@ -77,3 +77,6 @@
 
 ## R10C3 accepted / R10C4 candidate
 - C3 149/149 both OS. C4 actual viewport first and shared worker-decoded image cache with per-view cap, phase timings and upload counters; verify both OS then review R10D adaptive lanes and further measured GPU/latency work. Windows consolidated, Mac physical PHASE 09. Targets still open.
+
+## R10C4-R1 gate
+- Correct near-aspect integration margin classification, require exact centered fit and deterministic actual letterbox pixels, then rerun both OS. No R10D until C4 accepted. Prior v0.4.15 fallback.
