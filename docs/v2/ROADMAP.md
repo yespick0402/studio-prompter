@@ -110,3 +110,6 @@
 
 ## PHASE05-02B2 candidate
 - B1-R1 both OS 197/197. B2 clipboard default plain/explicit safe rich and background history, core+GUI tests; both OS CI before C independent zoom and input verification. Physical gates unchanged.
+
+## PHASE05-02C candidate
+- B2 both OS 209/209 accepted. C v0.5.6 independent view zoom with exact document/engine invariance and synthetic IME, both OS CI before 05-03 TXT format/compatibility proposal. Physical checks at 05-05 and PHASE09; no performance waiver.

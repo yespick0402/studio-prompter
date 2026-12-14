@@ -29,6 +29,12 @@
 #include <QPixmap>
 #include <QIcon>
 #include <QSplitter>
+#include <QGraphicsView>
+#include <QGraphicsScene>
+#include <QGraphicsProxyWidget>
+#include <QResizeEvent>
+#include <QInputMethodEvent>
+#include <QScopedValueRollback>
 #include <QTabWidget>
 #include <QButtonGroup>
 #include <QStyleFactory>
@@ -102,6 +108,64 @@ protected:
         QTextEdit::keyPressEvent(e);
     }
     void wheelEvent(QWheelEvent *e) override {QTextEdit::wheelEvent(e);if(userScroll)userScroll();}
+};
+// A view-only scale of the existing native editor. The same QTextDocument,
+// native undo stack and widget handle every edit. Never use QTextEdit::zoomIn,
+// which changes document font properties and can affect the prompter engine.
+class EditorZoomView final : public QGraphicsView {
+public:
+    explicit EditorZoomView(ScriptEdit *editor,QWidget *parent=nullptr):QGraphicsView(parent),editor_(editor){
+        auto *s=new QGraphicsScene(this);setScene(s);
+        setFrameShape(QFrame::NoFrame);setAlignment(Qt::AlignLeft|Qt::AlignTop);
+        setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        setTransformationAnchor(QGraphicsView::NoAnchor);setResizeAnchor(QGraphicsView::NoAnchor);
+        setDragMode(QGraphicsView::NoDrag);setFocusPolicy(Qt::StrongFocus);
+        setBackgroundBrush(QColor("#202329"));
+        setViewportUpdateMode(QGraphicsView::MinimalViewportUpdate);
+        proxy_=s->addWidget(editor_);proxy_->setCacheMode(QGraphicsItem::NoCache);
+        proxy_->setPos(0,0);editor_->setMinimumSize(1,1);proxy_->setMinimumSize(1,1);
+        fitEditor();
+    }
+    int percent()const{return percent_;}
+    QGraphicsProxyWidget *proxy()const{return proxy_;}
+    bool editingFocus()const{
+        auto *f=QApplication::focusWidget();
+        return f&&(f==this||f==viewport()||f==editor_||editor_->isAncestorOf(f));
+    }
+    void focusEditor(){
+        setFocus(Qt::OtherFocusReason);proxy_->setFocus(Qt::OtherFocusReason);editor_->setFocus(Qt::OtherFocusReason);
+    }
+    void setPercent(int percent){
+        percent=std::clamp(percent,50,200);
+        if(percent_==percent)return;
+        const QPoint center(editor_->viewport()->width()/2,editor_->viewport()->height()/2);
+        const auto anchor=editor_->cursorForPosition(center);
+        const int previousOffset=editor_->cursorRect(anchor).center().y()-center.y();
+        const double oldScale=percent_/100.0;
+        percent_=percent;fitEditor();
+        // Preserve the visible text near the center, including if the user
+        // is editing away from the reading line with playback-follow off.
+        const int target=editor_->viewport()->height()/2+int(std::lround(previousOffset*oldScale/(percent_/100.0)));
+        auto *bar=editor_->verticalScrollBar();
+        const int delta=editor_->cursorRect(anchor).center().y()-target;
+        bar->setValue(std::clamp(bar->value()+delta,bar->minimum(),bar->maximum()));
+    }
+protected:
+    void resizeEvent(QResizeEvent *event)override{
+        QGraphicsView::resizeEvent(event);fitEditor();
+    }
+private:
+    void fitEditor(){
+        if(!proxy_)return;
+        const double scale=percent_/100.0;
+        const int w=std::max(1,int(std::floor(viewport()->width()/scale)));
+        const int h=std::max(1,int(std::floor(viewport()->height()/scale)));
+        setTransform(QTransform::fromScale(scale,scale));
+        proxy_->resize(w,h);
+        // Do not let Graphics View add a second scrolling layer.
+        setSceneRect(QRectF(0,0,w,h));
+    }
+    ScriptEdit *editor_=nullptr;QGraphicsProxyWidget *proxy_=nullptr;int percent_=100;
 };
 // Qt maps Command to ControlModifier on macOS; physical Control is MetaModifier.
 static constexpr Qt::KeyboardModifier reverseModifier(){
@@ -190,7 +254,7 @@ private:
 class Lab final : public QWidget {
 public:
     Lab(){
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.5"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.6"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *header=new QHBoxLayout;header->setSpacing(7);main->addLayout(header);
@@ -240,7 +304,10 @@ public:
         followEditorToggle_=new QCheckBox(QStringLiteral("재생 중 편집창 따라가기"));
         followEditorToggle_->setObjectName("followEditor");followEditorToggle_->setChecked(true);
         followEditorToggle_->setToolTip(QStringLiteral("끄면 재생 중 편집창을 자유롭게 스크롤할 수 있습니다. 켜면 현재 읽는 줄을 중앙으로 추적합니다. 정지 중 동기화와 송출에는 영향을 주지 않습니다."));
-        editorOptions->addWidget(followEditorToggle_);editorLayout->addLayout(editorOptions);
+        editorOptions->addWidget(followEditorToggle_);
+        auto *zoom=new QComboBox;zoom->setObjectName("editorZoom");zoom->setAccessibleName(QStringLiteral("편집창 확대"));zoom->setToolTip(QStringLiteral("편집창 표시 배율만 변경합니다. 송출 글자 크기와 대본 서식은 변경하지 않습니다."));
+        for(int percent:{50,75,100,125,150,175,200})zoom->addItem(QString::number(percent)+"%",percent);
+        zoom->setCurrentIndex(2);editorOptions->addWidget(zoom);editorLayout->addLayout(editorOptions);
         split_=new QSplitter;split_->setObjectName("workspaceSplit");split_->setChildrenCollapsible(false);split_->setHandleWidth(7);main->addWidget(split_,1);
         editor_=new ScriptEdit;editor_->setAcceptRichText(false);
         QFont start=QApplication::font();start.setPixelSize(45);editor_->document()->setDefaultFont(start);
@@ -273,7 +340,13 @@ public:
         findIgnoreBreaks_->setToolTip(QStringLiteral("Enter 또는 강제 줄바꿈으로 끊긴 단어도 검색합니다. 띄어쓰기는 유지합니다."));
         findOptions->addWidget(findIgnoreBreaks_);
         findResult_=new QLabel;findResult_->setObjectName("findResult");findResult_->setWordWrap(true);findOptions->addWidget(findResult_,1);
-        editorLayout->addWidget(findPanel_);findPanel_->hide();editorLayout->addWidget(editor_,1);
+        editorLayout->addWidget(findPanel_);findPanel_->hide();
+        editorView_=new EditorZoomView(editor_,editorPane);editorView_->setObjectName("editorZoomView");editorLayout->addWidget(editorView_,1);
+        connect(zoom,qOverload<int>(&QComboBox::currentIndexChanged),this,[this,zoom](int index){
+            if(index<0)return;
+            QScopedValueRollback<bool> guard(syncing_,true);
+            editorView_->setPercent(zoom->itemData(index).toInt());
+        });
         findRefresh_.setSingleShot(true);findRefresh_.setInterval(120);
         connect(&findRefresh_,&QTimer::timeout,this,[this]{refreshFindResult();});
         auto queueFind=[this]{if(findPanel_->isVisible())findRefresh_.start();};
@@ -283,7 +356,7 @@ public:
         connect(editor_->document(),&QTextDocument::contentsChanged,this,queueFind);
         connect(editor_,&QTextEdit::selectionChanged,this,queueFind);
         connect(findButton,&QPushButton::clicked,this,[this]{openFind();});
-        connect(closeFind,&QPushButton::clicked,this,[this]{findPanel_->hide();findRefresh_.stop();editor_->setFocus();});
+        connect(closeFind,&QPushButton::clicked,this,[this]{findPanel_->hide();findRefresh_.stop();editorView_->focusEditor();});
         connect(prevMatch,&QPushButton::clicked,this,[this]{navigateFind(true);});
         connect(nextMatch,&QPushButton::clicked,this,[this]{navigateFind(false);});
         connect(findQuery_,&QLineEdit::returnPressed,this,[this]{navigateFind(false);});
@@ -358,7 +431,7 @@ public:
         connect(leftAlign,&QPushButton::clicked,this,[this]{applyAlignment(*editor_->document(),editor_->textCursor(),Qt::AlignLeft);});
         connect(rightAlign,&QPushButton::clicked,this,[this]{applyAlignment(*editor_->document(),editor_->textCursor(),Qt::AlignRight);});
         connect(blank,qOverload<double>(&QDoubleSpinBox::valueChanged),this,[this](double v){setBlankFactor(*editor_->document(),v);});
-        connect(editor_,&QTextEdit::cursorPositionChanged,this,[this]{queueToolbarRefresh();if(!syncing_&&!backgroundHistorySignal_&&editor_->hasFocus())followEditor(editor_->textCursor().position());});
+        connect(editor_,&QTextEdit::cursorPositionChanged,this,[this]{queueToolbarRefresh();if(!syncing_&&!backgroundHistorySignal_&&editorView_->editingFocus())followEditor(editor_->textCursor().position());});
         connect(editor_,&QTextEdit::selectionChanged,this,[this]{queueToolbarRefresh();});
         connect(editor_,&QTextEdit::currentCharFormatChanged,this,[this](const QTextCharFormat &){queueToolbarRefresh();});
         connect(followEditorToggle_,&QCheckBox::toggled,this,[this](bool enabled){
@@ -410,7 +483,12 @@ protected:
         auto *e=static_cast<QKeyEvent*>(event);
         if(event->type()==QEvent::KeyRelease)return false; // signed reverse continues after modifier release
         QWidget *f=QApplication::focusWidget();
-        if(f&&(qobject_cast<QTextEdit*>(f)||qobject_cast<QPlainTextEdit*>(f)||qobject_cast<QLineEdit*>(f)||qobject_cast<QAbstractSpinBox*>(f)||qobject_cast<QComboBox*>(f)||editor_->isAncestorOf(f)||diagnostics_->isAncestorOf(f)))return false;
+        // Proxy forwards editing events to the original widget. Guard both
+        // focus on the outer view and delivery to the embedded text editor.
+        auto *target=qobject_cast<QWidget*>(obj);
+        if(editorView_&&editorView_->editingFocus())return false;
+        if(target&&(target==editor_||editor_->isAncestorOf(target)))return false;
+        if(f&&(qobject_cast<QTextEdit*>(f)||qobject_cast<QPlainTextEdit*>(f)||qobject_cast<QLineEdit*>(f)||qobject_cast<QAbstractSpinBox*>(f)||qobject_cast<QComboBox*>(f)||diagnostics_->isAncestorOf(f)))return false;
         if(QApplication::activeModalWidget())return false;
         const auto shortcut=normalizedShortcut(QKeySequence(e->keyCombination()));
         const auto mods=shortcut[0].keyboardModifiers();
@@ -668,7 +746,7 @@ private:
     void invalidateLayout(){
         finishViewportHold();
         ++revision_;layoutDirty_=true;changeClock_.restart();worker_.cancel();priorityView_.reset();firstViewportMs_=0;firstSceneMs_=0;viewportHoldMs_=0;viewportHolds_=0;
-        if(!syncing_&&editor_->hasFocus()&&playback_.mode()==Playback::Mode::Paused)pendingFollow_=editor_->textCursor().position();
+        if(!syncing_&&editorView_->editingFocus()&&playback_.mode()==Playback::Mode::Paused)pendingFollow_=editor_->textCursor().position();
     }
     void startLayout(){
         if(worker_.busy()||!layoutDirty_)return;
@@ -830,7 +908,7 @@ private:
     QSplitter *split_=nullptr;QWidget *editorPane_=nullptr,*previewPane_=nullptr;QButtonGroup *viewModes_=nullptr;QDialog *diagnostics_=nullptr;
     QList<int> splitSizes_;int workspaceMode_=0;
     LineKeys lineKeys_;QLabel *keyHint_=nullptr;bool syncing_=false;int pendingFollow_=-1;double followElapsed_=0;
-    ScriptEdit *editor_=nullptr;Surface *preview_=nullptr,*outSurface_=nullptr;QPushButton *play_=nullptr;QSpinBox *speed_=nullptr;QSlider *timeline_=nullptr;QLabel *status_=nullptr;QPlainTextEdit *metrics_=nullptr;QQuickWindow *previewWindow_=nullptr;
+    EditorZoomView *editorView_=nullptr;ScriptEdit *editor_=nullptr;Surface *preview_=nullptr,*outSurface_=nullptr;QPushButton *play_=nullptr;QSpinBox *speed_=nullptr;QSlider *timeline_=nullptr;QLabel *status_=nullptr;QPlainTextEdit *metrics_=nullptr;QQuickWindow *previewWindow_=nullptr;
     quint64 outputSession_=0;std::unique_ptr<QQuickWindow> output_;SnapshotPtr snapshot_;Playback playback_;QElapsedTimer clock_;QTimer timer_;
     SnapshotPtr displaySnapshot_,priorityView_;double displayPosition_=0,firstViewportMs_=0,firstSceneMs_=0,viewportHoldMs_=0;
     int viewportHolds_=0;bool holdingViewport_=false;QElapsedTimer holdClock_;
@@ -928,6 +1006,33 @@ int Lab::integration(QTextStream &log){
         log<<"GRAPHICS_API preview="<<int(previewWindow_->rendererInterface()->graphicsApi())<<" output="<<int(output_->rendererInterface()->graphicsApi())<<"\n";
         check(previewWindow_->rendererInterface()->graphicsApi()==QSGRendererInterface::Software&&output_->rendererInterface()->graphicsApi()==QSGRendererInterface::Software,"software scene graph backend");
         check(until([&]{return previewWindow_->isExposed()&&output_->isExposed()&&visibleInk(previewWindow_->grabWindow())&&visibleInk(output_->grabWindow());}),"both actual rendered images contain text pixels");
+        auto *zoomControl=findChild<QComboBox*>("editorZoom");
+        check(zoomControl&&editorView_->percent()==100&&zoomControl->currentData().toInt()==100,"editor zoom defaults to 100 percent");
+        select(0,2);
+        const auto beforeZoom=captureLayout(*editor_->document());
+        const auto zoomSnapshot=snapshot_;const auto zoomRevision=revision_;const auto zoomPosition=playback_.position();
+        const auto zoomDocument=editor_->document();const auto zoomText=editor_->toPlainText();
+        const auto zoomUndo=zoomDocument->availableUndoSteps(),zoomRedo=zoomDocument->availableRedoSteps();
+        const bool zoomModified=zoomDocument->isModified();
+        const auto zoomPreview=previewWindow_->grabWindow(),zoomOutput=output_->grabWindow();
+        zoomControl->setCurrentIndex(zoomControl->findData(150));
+        check(until([&]{return editorView_->percent()==150&&std::abs(editorView_->transform().m11()-1.5)<1e-9;}),"editor 150 percent uses view transform");
+        const auto scaledRect=editorView_->mapFromScene(editorView_->proxy()->mapToScene(QRectF(0,0,100,100))).boundingRect();
+        check(std::abs(scaledRect.width()-151)<=2&&std::abs(scaledRect.height()-151)<=2,"editor coordinate transform scales in both axes");
+        check(std::abs(editor_->width()*1.5-editorView_->viewport()->width())<=3,"editor logical width tracks available scaled viewport");
+        const auto afterZoom=captureLayout(*editor_->document());
+        bool formatSame=beforeZoom.font==afterZoom.font&&beforeZoom.blocks.size()==afterZoom.blocks.size();
+        for(qsizetype i=0;formatSame&&i<beforeZoom.blocks.size();++i)formatSame=beforeZoom.blocks[i].offset==afterZoom.blocks[i].offset&&beforeZoom.blocks[i].sameContent(afterZoom.blocks[i]);
+        check(formatSame&&editor_->document()==zoomDocument&&editor_->toPlainText()==zoomText&&zoomDocument->availableUndoSteps()==zoomUndo&&zoomDocument->availableRedoSteps()==zoomRedo&&zoomDocument->isModified()==zoomModified,"zoom preserves document identity exact formats and undo history");
+        check(editor_->textCursor().selectionStart()==0&&editor_->textCursor().selectionEnd()==2&&revision_==zoomRevision&&snapshot_==zoomSnapshot&&playback_.position()==zoomPosition,"zoom preserves selection and reading position without engine revision");
+        check(!zoomPreview.isNull()&&!zoomOutput.isNull()&&previewWindow_->grabWindow()==zoomPreview&&output_->grabWindow()==zoomOutput,"zoom leaves both rendered canvases pixel-identical");
+        zoomControl->setCurrentIndex(zoomControl->findData(50));
+        check(editorView_->percent()==50&&std::abs(editorView_->transform().m11()-.5)<1e-9,"editor 50 percent scale");
+        zoomControl->setCurrentIndex(zoomControl->findData(200));
+        check(editorView_->percent()==200&&std::abs(editorView_->transform().m11()-2)<1e-9,"editor 200 percent scale");
+        zoomControl->setCurrentIndex(zoomControl->findData(100));
+        check(editorView_->percent()==100&&revision_==zoomRevision&&zoomDocument->availableUndoSteps()==zoomUndo,"zoom restores 100 percent without history");
+        select(0,0);
         auto rect=preview_->canvasRect();
         check(rect.width()>0&&std::abs(rect.width()/rect.height()-960.0/540)<.001,"preview canvas exact 16:9");
         // A near-16:9 container can have a real 0.5-3 pixel letterbox.
@@ -1093,7 +1198,7 @@ int Lab::integration(QTextStream &log){
         // User regression: actual editor Enter event, paused bidirectional navigation, configurable row groups.
         editor_->setPlainText(QStringLiteral("중앙정렬\n두 번째 줄\n세 번째 줄"));
         applyAlignment(*editor_->document(),QTextCursor(editor_->document()),Qt::AlignHCenter);
-        auto c=editor_->textCursor();c.movePosition(QTextCursor::End);editor_->setTextCursor(c);editor_->setFocus();
+        auto c=editor_->textCursor();c.movePosition(QTextCursor::End);editor_->setTextCursor(c);editorView_->focusEditor();
         for(int i=0;i<2;++i){QKeyEvent e(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QCoreApplication::sendEvent(editor_,&e);}
         editor_->insertPlainText(QStringLiteral("새 문단"));
         check(editor_->document()->lastBlock().blockFormat().alignment().testFlag(Qt::AlignHCenter)&&editor_->document()->lastBlock().previous().blockFormat().alignment().testFlag(Qt::AlignHCenter),"two Enter preserve paragraph alignment");
@@ -1126,7 +1231,7 @@ int Lab::integration(QTextStream &log){
         QCoreApplication::sendEvent(previewWindow_,&wheelPlaying);
         check(playback_.position()==beforeWheel,"playing preview wheel locked");
         drag();check(playback_.position()==beforeWheel,"playing preview drag locked");
-        playback_.pause();editor_->clearFocus();setFocus();if(auto *f=QApplication::focusWidget())f->clearFocus();
+        playback_.pause();editor_->clearFocus();editorView_->clearFocus();setFocus();if(auto *f=QApplication::focusWidget())f->clearFocus();
         QString rowTest;for(int i=0;i<24;++i)rowTest+=QStringLiteral("시험 줄 %1\n").arg(i+1);
         editor_->setPlainText(rowTest);check(waitLayout()&&renderReady()&&snapshot_->rows.size()>15,"multirow shortcut fixture");
         lineKeys_=LineKeys{};check(lineKeys_.valid(),"two default line shortcut groups");
@@ -1415,6 +1520,27 @@ int Lab::integration(QTextStream &log){
         button("undoEdit")->click();check(waitLayout()&&editor_->toPlainText()==QStringLiteral("앞XY뒤")&&background_==QColor("#123456"),"text undo leaves prior background command");
         const auto beforeBackgroundUndo=revision_;button("undoEdit")->click();
         check(background_==mixedBg&&revision_==beforeBackgroundUndo&&!button("undoEdit")->isEnabled(),"interleaved background undo preserves layout and order");
+        editor_->setPlainText(QStringLiteral("앞뒤"));editor_->document()->clearUndoRedoStacks();select(1,1);
+        check(waitLayout(),"IME zoom fixture ready");
+        zoomControl->setCurrentIndex(zoomControl->findData(150));
+        activateWindow();raise();editorView_->focusEditor();
+        check(until([&]{return editorView_->editingFocus();}),"zoomed editor receives keyboard focus");
+        const auto imeText=editor_->toPlainText();const auto imeMode=playback_.mode();
+        // Synthetic Qt input method events exercise the proxy delivery path;
+        // real Windows/macOS Korean candidate windows still need physical tests.
+        QInputMethodEvent preedit(QStringLiteral("한"),{});
+        QCoreApplication::sendEvent(editorView_,&preedit);
+        check(editor_->toPlainText()==imeText,"IME preedit does not alter committed text");
+        QInputMethodEvent commit;commit.setCommitString(QStringLiteral("한글"));
+        QCoreApplication::sendEvent(editorView_,&commit);
+        check(editor_->toPlainText()==QStringLiteral("앞한글뒤")&&waitLayout()&&playback_.mode()==imeMode,"IME commit through zoom view inserts Korean once");
+        QKeyEvent spacePress(QEvent::KeyPress,Qt::Key_Space,Qt::NoModifier,QStringLiteral(" "));
+        QCoreApplication::sendEvent(editorView_,&spacePress);
+        check(editor_->toPlainText()==QStringLiteral("앞한글 뒤")&&playback_.mode()==imeMode&&waitLayout(),"zoomed editor Space inserts text instead of toggling playback");
+        QKeyEvent backspacePress(QEvent::KeyPress,Qt::Key_Backspace,Qt::NoModifier);
+        QCoreApplication::sendEvent(editorView_,&backspacePress);
+        check(editor_->toPlainText()==QStringLiteral("앞한글뒤")&&playback_.mode()==imeMode&&waitLayout(),"zoomed editor Backspace edits text not prompter reset");
+        zoomControl->setCurrentIndex(zoomControl->findData(100));editorView_->clearFocus();setFocus();
         // Destructor cancels and joins in-flight worker; CI process exit is the final check.
         editor_->setPlainText(text+" FINAL");startLayout();
         log<<"INTEGRATION_PASS checks="<<checks<<"\n";log.flush();return 0;

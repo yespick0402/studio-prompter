@@ -38,3 +38,6 @@ Inspect professional dark style, toolbar order, editor/preview split, bottom pla
 
 ## PHASE05-02B2 candidate
 - v0.5.4 accepted. v0.5.5 safe clipboard insertion (plain default; separate rich allowlisted character properties only; destination paragraph settings, exact text comparison, fallback, limits and one undo) and background history without rebuild. No new paste shortcuts, physical clipboard and IME pending. Next C after CI.
+
+## PHASE05-02C candidate
+- v0.5.5 accepted 209/209 both OS. v0.5.6 view-only 50–200% existing editor scale, default 100%, no persisted zoom yet. Native QGraphicsProxyWidget, no format/history/engine mutation, focus forwarding, synthetic IME. Proxy physical candidate windows and DPI/interaction/performance pending. CI required before TXT compatibility. STATUS details.

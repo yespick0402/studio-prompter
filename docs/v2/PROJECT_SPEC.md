@@ -257,3 +257,6 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 
 ## PHASE05-02B1-R1 accepted / B2 candidate
 - v0.5.4 both OS 197/197. B2 v0.5.5 default plain paste, separate allowlisted rich character paste with authoritative text validation, no rich objects or external resource loading, one undo, destination paragraph settings, bounded input and fallback notice. Background undo separate command retains no-layout-rebuild contract. CI pending, physical clipboard/IME/zoom open. STATUS evidence.
+
+## PHASE05-02B2 accepted / C candidate
+- v0.5.5 both OS 209/209. v0.5.6 independent editor 50–200% view-only scale using existing editor/document within Qt graphics proxy, no document or renderer mutations, focus guards and synthetic IME/editor regressions. Actual OS IME/DPI/long-run performance still open; CI pending. STATUS details.
