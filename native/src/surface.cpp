@@ -34,7 +34,7 @@ struct Root:QSGNode{
                 &&identity->rows[i].rasterHeight==next->rows[i].rasterHeight
                 &&!next->rows[i].raster.isEmpty()&&identity->rows[i].raster==next->rows[i].raster;
             if(same){
-                const auto &r=next->rows[i];it->second->setRect(QRectF(0,r.y,next->width,r.rasterHeight));++reused;++it;
+                const auto &r=next->rows[i];auto rect=it->second->rect();rect.translate(0,r.y-identity->rows[i].y);it->second->setRect(rect);++reused;++it;
             }else{track->removeChildNode(it->second);delete it->second;it=images.erase(it);}
         }
         for(auto &entry:marks){track->removeChildNode(entry.second);delete entry.second;}marks.clear();
@@ -99,7 +99,7 @@ QSGNode *Surface::updatePaintNode(QSGNode *old,UpdatePaintNodeData*){
     discardOutside(root->images,root->track,lo,hi);
     discardOutside(root->marks,root->track,enter_?lo:0,enter_?hi:0);
     for(int i=lo;i<hi;++i){const auto &r=s.rows[i];
-        if(!r.raster.isEmpty()&&!root->images.count(i)){auto image=r.image(s.width);if(!image.isNull()){auto *n=makeTexture(window(),root->track,image,QRectF(0,r.y,image.width(),image.height()));if(n)root->images.emplace(i,n);}}
+        if(!r.raster.isEmpty()&&!root->images.count(i)){QPoint origin;auto image=r.textureImage(s.width,origin);if(!image.isNull()){auto *n=makeTexture(window(),root->track,image,QRectF(origin.x(),r.y+origin.y(),image.width(),image.height()));if(n)root->images.emplace(i,n);}}
         if(enter_&&r.enter&&!root->marks.count(i)){auto *n=makeTexture(window(),root->track,s.enterImage,QRectF(r.enterX,r.y,24,24));if(n)root->marks.emplace(i,n);}
     }
     reusedTextures_.store(root->reused,std::memory_order_release);

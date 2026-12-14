@@ -67,7 +67,56 @@ QByteArray packRowImage(const QImage &image,bool compact){
     if(packed.isEmpty())throw std::runtime_error("row compression failed");
     packed.prepend('R');return packed;
 }
+// Crop only fully transparent margins. Keep two transparent pixels where
+// available so linear texture filtering at glyph edges remains unchanged.
+// C wraps the existing exact A/R codec, with big-endian x,y,width,height.
+QByteArray packLayoutRowImage(const QImage &image,bool compact,bool crop){
+    if(!compact||!crop||image.isNull()||image.format()!=QImage::Format_ARGB32_Premultiplied||image.sizeInBytes()>32ll*1024*1024)
+        return packRowImage(image,compact);
+    int left=image.width(),right=-1,top=image.height(),bottom=-1;
+    for(int y=0;y<image.height();++y){
+        const auto *p=reinterpret_cast<const QRgb*>(image.constScanLine(y));
+        int lo=0;while(lo<image.width()&&p[lo]==0)++lo;
+        if(lo==image.width())continue;
+        int hi=image.width()-1;while(hi>lo&&p[hi]==0)--hi;
+        left=std::min(left,lo);right=std::max(right,hi);top=std::min(top,y);bottom=y;
+    }
+    if(right<left||bottom<top)return packRowImage(image,compact);
+    left=std::max(0,left-2);top=std::max(0,top-2);
+    right=std::min(image.width()-1,right+2);bottom=std::min(image.height()-1,bottom+2);
+    const int w=right-left+1,h=bottom-top+1;
+    if(qint64(w)*h*4>qint64(image.width())*image.height()*3)return packRowImage(image,compact);
+    auto inner=packRowImage(image.copy(left,top,w,h),compact);
+    QByteArray packed(17,Qt::Uninitialized);packed[0]='C';
+    auto *dst=reinterpret_cast<uchar*>(packed.data()+1);
+    qToBigEndian<quint32>(quint32(left),dst);qToBigEndian<quint32>(quint32(top),dst+4);
+    qToBigEndian<quint32>(quint32(w),dst+8);qToBigEndian<quint32>(quint32(h),dst+12);
+    packed.append(inner);return packed;
+}
+QImage Row::textureImage(int width,QPoint &origin) const{
+    origin=QPoint();
+    if(raster.size()>=22&&raster[0]=='C'){
+        if(width<=0||width>4096||rasterHeight<=0||qint64(width)*rasterHeight*4>32ll*1024*1024)return {};
+        const auto *header=reinterpret_cast<const uchar*>(raster.constData()+1);
+        const quint32 x=qFromBigEndian<quint32>(header),y=qFromBigEndian<quint32>(header+4),
+            w=qFromBigEndian<quint32>(header+8),h=qFromBigEndian<quint32>(header+12);
+        if(!w||!h||quint64(x)+w>quint64(width)||quint64(y)+h>quint64(rasterHeight)||(raster[17]!='A'&&raster[17]!='R'))return {};
+        Row inner;inner.rasterHeight=int(h);inner.raster=raster.mid(17);
+        auto image=inner.image(int(w));if(image.isNull())return {};
+        origin=QPoint(int(x),int(y));return image;
+    }
+    return image(width);
+}
 QImage Row::image(int width) const{
+    if(!raster.isEmpty()&&raster[0]=='C'){
+        if(raster.size()<22)return {};
+        QPoint origin;const auto cropped=textureImage(width,origin);if(cropped.isNull())return {};
+        QImage result(width,rasterHeight,QImage::Format_ARGB32_Premultiplied);if(result.isNull())return {};
+        result.fill(Qt::transparent);
+        // Raw copy: no conversion, blending or rounding.
+        for(int y=0;y<cropped.height();++y)std::memcpy(result.scanLine(origin.y()+y)+origin.x()*4,cropped.constScanLine(y),size_t(cropped.width())*4);
+        return result;
+    }
     if(raster.size()<5||rasterHeight<=0||width<=0||width>4096)return {};
     const qint64 pixels=qint64(width)*rasterHeight;
     if(pixels<=0||pixels*4>32ll*1024*1024)return {};
@@ -129,15 +178,15 @@ double remapPosition(const Snapshot &old,const Snapshot &next,double current,con
     const double fraction=oldHeight>0?std::clamp((current-old.positionFor(oldAnchor))/oldHeight,0.0,1.0):0;
     return std::clamp(next.positionFor(anchor)+fraction*next.rowHeightFor(anchor),0.0,next.end);
 }
-SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width,int height,int margin,SnapshotPtr previous,const std::atomic_bool *cancel,bool compactRaster,bool parallelRaster){
+SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width,int height,int margin,SnapshotPtr previous,const std::atomic_bool *cancel,bool compactRaster,bool parallelRaster,bool croppedRaster){
     if(width<320||width>4096||height<180||height>2160||margin<0||margin*2>=width)throw std::runtime_error("invalid canvas");
     auto checkCancel=[&]{if(cancel&&cancel->load(std::memory_order_relaxed))throw LayoutCancelled();};
     checkCancel();
-    auto out=std::make_shared<Snapshot>();out->width=width;out->height=height;out->margin=margin;out->generation=generation;out->compactRaster=compactRaster;
+    auto out=std::make_shared<Snapshot>();out->width=width;out->height=height;out->margin=margin;out->generation=generation;out->compactRaster=compactRaster;out->croppedRaster=croppedRaster;
     QFont base=input.font;if(base.pixelSize()<=0&&base.pointSizeF()<=0)base.setPixelSize(45);
     out->input=std::move(input);
     double y=0;const double avail=width-2*margin;
-    const bool reusable=previous&&previous->compactRaster==compactRaster&&previous->width==width&&previous->height==height&&previous->margin==margin&&previous->input.font==out->input.font&&previous->spans.size()==previous->input.blocks.size();
+    const bool reusable=previous&&previous->compactRaster==compactRaster&&previous->croppedRaster==croppedRaster&&previous->width==width&&previous->height==height&&previous->margin==margin&&previous->input.font==out->input.font&&previous->spans.size()==previous->input.blocks.size();
     const int n=int(out->input.blocks.size()),m=reusable?int(previous->input.blocks.size()):0;
     int prefix=0,suffix=0;
     if(reusable){
@@ -145,7 +194,7 @@ SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width,int heigh
         while(suffix<std::min(n,m)-prefix&&out->input.blocks[n-1-suffix].sameContent(previous->input.blocks[m-1-suffix])){checkCancel();++suffix;}
     }
     auto append=[&](Row r){
-        if(!r.raster.isEmpty()){if(r.raster[0]=='A')++out->compactRows;else ++out->rawRows;}
+        if(!r.raster.isEmpty()){const bool cropped=r.raster[0]=='C';if(cropped)++out->croppedRows;const char mode=cropped?r.raster[17]:r.raster[0];if(mode=='A')++out->compactRows;else ++out->rawRows;}
         out->compressedBytes+=r.raster.size();out->rawBytes+=qsizetype(width)*r.rasterHeight*4;
         out->maxRasterHeight=std::max(out->maxRasterHeight,double(r.rasterHeight));
         if(out->compressedBytes>128ll*1024*1024||out->rows.size()>=250000)throw std::runtime_error("engine lab cache/row limit; previous layout retained");
@@ -164,7 +213,7 @@ SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width,int heigh
             for(int i=lo;i<hi;++i)part.blocks.append(blocks[i]);
             return part;
         };
-        auto buildPart=[=](LayoutInput part){return buildLayout(std::move(part),generation,width,height,margin,{},cancel,compactRaster,false);};
+        auto buildPart=[=](LayoutInput part){return buildLayout(std::move(part),generation,width,height,margin,{},cancel,compactRaster,false,croppedRaster);};
         auto merge=[&](const Snapshot &part){
             for(const auto &span:part.spans){
                 checkCancel();const int first=int(out->rows.size());const double startY=y;
@@ -238,7 +287,7 @@ SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width,int heigh
                 if(image.isNull())throw std::runtime_error("row image allocation failed");
                 image.fill(Qt::transparent);
                 QPainter p(&image);p.setRenderHint(QPainter::TextAntialiasing);p.setPen(Qt::white);line.draw(&p,QPointF(0,0));p.end();
-                auto packed=packRowImage(image,compactRaster);
+                auto packed=packLayoutRowImage(image,compactRaster,croppedRaster);
                 const double h=std::max(1.0,line.height()*b.rowFactor);
                 const bool last=line.textStart()+line.textLength()>=b.text.size();
                 append(Row{b.offset+line.textStart(),line.textLength(),y,h,std::clamp(x+natural+3,0.0,double(width-24)),false,last&&b.enter,imageH,std::move(packed),line.height()});

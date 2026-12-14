@@ -104,6 +104,20 @@ int main(int argc,char **argv){
         check(exact.raster[0]=='R'&&exact.image(256)==alphaFixture,"reference full raster lossless");
         exact.raster[1]=char(0x7f);check(exact.image(256).isNull(),"invalid raster size header rejected");
         exact.raster=QByteArray("Xbad!");check(exact.image(256).isNull(),"invalid raster mode rejected");
+        QImage sparse(320,80,QImage::Format_ARGB32_Premultiplied);sparse.fill(Qt::transparent);
+        for(int y=20;y<32;++y)for(int x=100;x<118;++x)sparse.setPixel(x,y,qPremultiply(qRgba(222,17,91,(x+y)%255)));
+        Row cropFixture;cropFixture.rasterHeight=sparse.height();cropFixture.raster=packLayoutRowImage(sparse);
+        QPoint cropOrigin;const auto smallTexture=cropFixture.textureImage(sparse.width(),cropOrigin);
+        check(cropFixture.raster[0]=='C'&&cropFixture.image(sparse.width())==sparse&&cropOrigin==QPoint(98,18)&&smallTexture.size()==QSize(22,16),"cropped alpha texture exact full reconstruction and transparent guard");
+        sparse.setPixel(105,25,qRgb(255,0,0));sparse.setPixel(106,25,qRgb(0,255,0));
+        cropFixture.raster=packLayoutRowImage(sparse);
+        check(cropFixture.raster[0]=='C'&&cropFixture.raster[17]=='R'&&cropFixture.image(sparse.width())==sparse,"cropped mixed color raster lossless fallback");
+        auto validCrop=cropFixture.raster;cropFixture.raster[1]=char(0xff);
+        check(cropFixture.image(sparse.width()).isNull(),"malformed crop bounds rejected");
+        cropFixture.raster=validCrop;cropFixture.raster[17]='C';
+        check(cropFixture.image(sparse.width()).isNull(),"nested crop rejected");
+        cropFixture.raster=validCrop.left(16);
+        check(cropFixture.image(sparse.width()).isNull(),"truncated crop rejected");
         auto original=s;auto unchanged=buildLayout(captureLayout(d),3,960,540,60,original);
         check(unchanged->reusedBlocks==d.blockCount()&&unchanged->compressedBytes==original->compressedBytes,"all unchanged blocks reuse compressed rows");
         auto raster=unchanged->rows.front().image(unchanged->width);
@@ -197,7 +211,22 @@ int main(int argc,char **argv){
         }
         check(lanesEqual,"parallel all row geometry, compressed pixels and paragraph spans identical");
         std::cout<<"LANE_METRICS serial_ms="<<serialMs<<" parallel_ms="<<parallelMs<<" parallel_batches="<<parallelCompact->parallelBatches<<" bytes="<<parallelCompact->compressedBytes<<"\n";
-        serialCompact.reset();parallelCompact.reset();
+        // Same compact encoder, same sequential lane policy, only crop differs.
+        auto cropInput=captureLayout(large);QElapsedTimer cropTimer;cropTimer.start();
+        auto uncropped=buildLayout(cropInput,31,960,540,60,{},nullptr,true,false,false);
+        const double uncroppedMs=cropTimer.nsecsElapsed()/1e6;
+        cropTimer.restart();auto cropped=buildLayout(std::move(cropInput),32,960,540,60,{},nullptr,true,false,true);
+        const double croppedMs=cropTimer.nsecsElapsed()/1e6;
+        bool cropEqual=uncropped->rows.size()==cropped->rows.size()&&uncropped->end==cropped->end&&uncropped->spans.size()==cropped->spans.size();
+        qsizetype textureFull=0,textureCrop=0;
+        for(qsizetype i=0;i<cropped->rows.size()&&cropEqual;++i){
+            const auto &x=uncropped->rows[i],&y=cropped->rows[i];
+            cropEqual=x.offset==y.offset&&x.length==y.length&&x.y==y.y&&x.height==y.height&&x.enterX==y.enterX&&x.blank==y.blank&&x.enter==y.enter&&x.rasterHeight==y.rasterHeight&&x.naturalHeight==y.naturalHeight;
+            if(!y.raster.isEmpty()){QPoint origin;auto texture=y.textureImage(cropped->width,origin);textureFull+=qsizetype(cropped->width)*y.rasterHeight*4;textureCrop+=texture.sizeInBytes();cropEqual=cropEqual&&!texture.isNull()&&x.image(uncropped->width)==y.image(cropped->width);}
+        }
+        check(cropEqual&&cropped->croppedRows>0&&textureCrop<textureFull,"100k all row pixel equality and reduced texture upload area");
+        std::cout<<"CROP_METRICS uncropped_ms="<<uncroppedMs<<" cropped_ms="<<croppedMs<<" uncropped_bytes="<<uncropped->compressedBytes<<" cropped_bytes="<<cropped->compressedBytes<<" full_texture_bytes="<<textureFull<<" cropped_texture_bytes="<<textureCrop<<" cropped_rows="<<cropped->croppedRows<<"\n";
+        serialCompact.reset();parallelCompact.reset();uncropped.reset();cropped.reset();
         QTextCursor lc(&large);lc.setPosition(1);lc.insertText(QStringLiteral("가"));
         worker.start(captureLayout(large),12,full.snapshot);auto incremental=waitResult();
         check(incremental.snapshot&&incremental.snapshot->reusedBlocks>=large.blockCount()-2&&incremental.snapshot->parallelBatches==0,"100k incremental paragraph reuse stays serial");

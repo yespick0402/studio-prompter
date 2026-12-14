@@ -1,11 +1,11 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-14 KST
-현재 단계: PHASE 04 — R10A 속성별 계산·래스터/GPU 텍스처 재사용 및 CI 검증
+현재 단계: PHASE 04 — R10B 투명 여백 제거·이미지 압축/GPU 업로드 최적화 및 CI 검증
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
 정식 2.0 배포: 없음
-신규 C++/Qt: Qt 6.12.1; v0.4.9 양 OS 125/125 PASS, v0.4.10 R10A 후보
+신규 C++/Qt: Qt 6.12.1; v0.4.10 양 OS 129/129 PASS, 전체 행간 26.3/45.9ms; v0.4.11 후보
 
 ## 확정된 사항
 - 기존 기능은 참고하고 UI/내부 엔진은 새로 설계한다. C++ + Qt 6 + CMake 방향, 웹 브라우저 엔진 미사용.
@@ -19,7 +19,7 @@
 | 01 기능 기획 | 완료 | 사용자 R1 기능 범위 승인 및 R2 A안 확정; PHASE01_FEATURE_PLAN.md |
 | 02 UI·UX | 기획 완료 | R2 이후 사용자 다음 진행 지시, R2 구현 기준 채택; 개별 사용자 실검증 미보고 |
 | 03 핵심 엔진 | 완료 | 03A–D 양 OS CI, 패키지 및 통합 검사 36/36 PASS; run 48750682947 |
-| 04 핵심 엔진 실사용 검증 | R10A 최적화 | 사용자 6가지 최적화 승인, 속성별 계산 및 GPU 텍스처 재사용 CI, 화면 우선/병렬 확대 후속 |
+| 04 핵심 엔진 실사용 검증 | R10B 최적화 | R10A 129/129 PASS, 행간 목표 자동검사 달성; 정확한 여백 제거·GPU 업로드 CI, 색상/화면 우선/병렬 확대 미완료 |
 | 05 편집 | 미착수 | |
 | 06 송출 | 미착수 | |
 | 07 부가 기능 | 미착수 | |
@@ -28,9 +28,9 @@
 | 10 정식 배포 | 미착수 | |
 
 ## 다음 작업 (순서)
-1. R10A v0.4.10 양 OS CI, 동일 입력 전체 결과 동등성, 실제 픽셀 및 GPU 텍스처 재사용 검사. 성능 로그/패키지 기록.
-2. 승인된 R10B–D 최적화(속성별 색상/압축, 화면 우선·선행 계산, GPU 경로, 적응 병렬) 작은 단위 구현/검증. 실제 효과 없는 후보는 되돌리고 기록.
-3. Windows 실제 전체 서식 반영 및 재생 성능 최종 검사. Mac 실장비 PHASE 09 이관, 양 OS CI 유지. PHASE 04 통과 또는 명시 예외 후 PHASE 05 제품 UI 시안 및 편집/대본 관리. 기존 main 보존.
+1. R10B v0.4.11 양 OS CI, CROP_METRICS, 전체 행 픽셀 및 기존 GPU 텍스처 재사용 회귀 확인. 실제 속도/용량 기록, 실패 시 수정.
+2. R10B 안전한 색상 처리 추가 검토, R10C 화면 우선·선행 계산/GPU, R10D 적응 병렬 순차 검증. 효과 없는 후보 제외 근거 기록.
+3. 최종 Windows 실사용 집중 성능 검사. Mac 실장비 PHASE 09, 양 OS CI 유지. PHASE 04 통과 또는 명시 예외 후 PHASE 05 제품 UI 시안 및 편집/대본 관리. 기존 main 보존.
 
 ## 결정·변경 기록
 - 2026-12-11: 기존 프로그램은 기능 만족도가 높지만 설정 복잡성, 송출 끊김 및 부분 서식 오류가 있어 신규 엔진/화면 재개발 방향을 합의했다. 최종 목표와 단계별 검증 계획을 GitHub에 저장하도록 요청받았다.
@@ -306,3 +306,10 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 - R10A implementation: store exact natural line height in Row; separate raster-equivalent comparison from full content. For compatible previous canvas/font/codec, same number of blocks and otherwise identical block content/style, changes to rowFactor/blankFactor reuse existing raster (blank rows remain raster-free). Recompute heights from original naturalHeight and accumulate y in original row order; preserve offsets/line breaks/Enter placement, logical anchor and complete latest-generation publication. Ordinary unchanged reuse remains; font/color/character/align changes fall back to normal path. No persistent new cache, GPU node references prior snapshot until next generation is applied; transient old/new references may coexist, validate memory in later stress tests.
 - Added 100k geometry-only vs full fresh serial reference exact all row offsets/heights/y/spans/raster bytes and cache extent checks, mixed formatting and zero blank reuse check, extracted GUI full row and blank setting with actual pixel and both-window texture reuse assertions. GEOMETRY_METRICS same-input benchmark; no claim of speedup before CI. Prior 125 integration checks retained. Diagnostics include geometry-only block count and texture reuse per window. No actual viewport-first publishing yet; no additional lanes beyond R9 yet.
 - Targets remain proposed visible response 100–200ms, full 100k build <1s, single edit/eligible color <50ms, row spacing <100ms, near refresh cadence and no playing long gaps. R10A addresses vertical spacing, not yet global tracking latency. CI pending. Mac actual deferred PHASE 09 per explicit request, both OS CI always required. Windows prior successes remain. Keep PHASE 04 until validated performance or explicit exception, no main change.
+
+## PHASE 04 R10A accepted / R10B sparse exact texture candidate (2026-12-14)
+- User reports success and asks next. Interpreted as CI success, independently verified; no new physical performance evidence claimed. R10A source 92a3c564f46ed65fdb15bbd02f4d71d8772c4211 run https://github.com/yespick0402/studio-prompter/actions/runs/49234209275 completed success; both OS CTest, exact geometry comparisons, extracted-app 129/129 and package integrity PASS. Windows job 151465399030 artifact 16726921940 inner SHA256 23c88e44964240ba93e057d6d3414385ee110f0da2193022fe007f2c4d47c4f3 evidence 16726617673 core 16726637476; Mac job 151465399120 artifact 16726855810 inner SHA256 a7d7bbac0a45d85d56e998235e5099ea78d2cd79763a2e89c8ba47617d338750 evidence 16726970628 core 16726826354; Qt source 16726845944/notices 16726162606. R10A accepted sample-only fallback.
+- Same captured input GEOMETRY_METRICS geometry reuse / fresh serial: Windows 3.7857/1100.12 ms, Mac 30.2468/2359.47 ms, 4305 blocks reused each. Exact all rows/spans/encoded raster bytes; mixed/zero blank test PASS. Actual extracted GUI row-spacing publication Windows 26.2753ms (worker15.8325), Mac45.86ms (worker26.4012); 4305 geometry blocks; same-index textures reused 3/3 and 4/4. Both satisfy proposed 100ms row-spacing target in this hosted test, not physical proof. Whole tracking publication still 1713.54/2715.12ms, incremental34.499/95.7269ms, initial3288.72/4026.44ms; cross-run variation, no claim tracking improvement in R10A. Active/idle long gaps 0/1 and 0/2. Physical Windows final performance pending; Mac physical deferred PHASE 09.
+- R10B v0.4.11 candidate: exact sparse row codec C wrapping existing A/R compressed payload, big-endian validated crop origin and dimensions. Only omit pixels whose original premultiplied ARGB is exactly zero, preserve two-pixel transparent border where available, use crop when area <=75% of full row; noncompact reference/large or entirely transparent rows unchanged. No color precision reduction, original full image reconstructs by byte copy, invalid bounds/short/nested crop rejected. QSG uploads only cropped texture at correct original x/y; prior exact texture reuse keeps crop rectangle and adjusts y, not full width. Full logical row geometry/anchor/visible range unchanged. Existing compact palette and complex multicolor raw fallback both supported. Report count of cropped rows. No persisted script format change.
+- Tests: exact synthetic alpha and mixed-color crop reconstruction/guard, malformed/nested/truncated rejection; same captured 100k input single-lane compact uncropped vs cropped benchmark and every row decoded pixel equality, unchanged geometry, reduced cumulative texture upload area. Preserve R10A geometry/texture and all prior actual GUI regression/pixel tests. CROP_METRICS compares worker time, compressed cache bytes and theoretical sum of texture pixel bytes (not actual peak GPU memory or bandwidth). CI pending; reject performance regression or correctness failures.
+- Foreground-only recoloring shortcut intentionally not enabled: exact raster equivalence across Qt platform font antialiasing and decorated/color-glyph combinations not established. Keep normal exact recolor path until eligible mask handling can be proven, no claim <50ms color target. R10B remains open for further safe color optimization. R10C viewport-first coherent publication and ahead/behind worker prefetch, R10D adaptive lanes still pending. User approved all six optimizations previously; preserve goals without repeated intermediate physical tests. Qt6.12.1, main unchanged, PHASE 04 active. Next verify new CI, record evidence, continue approved optimizations only after gate.
