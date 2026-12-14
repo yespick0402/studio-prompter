@@ -1,6 +1,9 @@
 #include "document.hpp"
 #include <QTextBlock>
 #include <QVariant>
+#include <QTextFrame>
+#include <QColor>
+#include <QUrl>
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -117,6 +120,96 @@ bool setBlankFactor(QTextDocument &doc,double value){
     return true;
 }
 double rowFactor(const QTextBlock &b){auto f=b.blockFormat();return f.hasProperty(RowFactor)?f.doubleProperty(RowFactor):DefaultRowFactor;}
+namespace {
+class ClipboardDocument final : public QTextDocument {
+protected:
+    QVariant loadResource(int,const QUrl &) override {return {};}
+};
+QString normalizePaste(QString text){
+    text.replace(QStringLiteral("\r\n"),QStringLiteral("\n"));
+    text.replace(QLatin1Char('\r'),QLatin1Char('\n'));
+    text.replace(QChar(QChar::ParagraphSeparator),QLatin1Char('\n'));
+    text.replace(QChar(QChar::LineSeparator),QLatin1Char('\n'));
+    return text;
+}
+bool supportedPasteText(const QString &text){
+    if(text.contains(QChar(QChar::ObjectReplacementCharacter))||text.contains(QChar(u'\0')))return false;
+    return !text.isEmpty()&&text.size()<=1000000;
+}
+QTextCharFormat supportedPasteFormat(const QTextCharFormat &source,const QTextCharFormat &base){
+    QTextCharFormat out=base;
+    // Copy supported character properties only, not links, objects,
+    // arbitrary CSS, vertical alignment, or paragraph layout.
+    if(source.hasProperty(QTextFormat::FontFamilies))out.setProperty(QTextFormat::FontFamilies,source.property(QTextFormat::FontFamilies));
+    if(source.hasProperty(QTextFormat::FontWeight))out.setFontWeight(std::clamp(source.fontWeight(),100,900));
+    if(source.hasProperty(QTextFormat::FontItalic))out.setFontItalic(source.fontItalic());
+    if(source.hasProperty(QTextFormat::FontUnderline)||source.hasProperty(QTextFormat::TextUnderlineStyle))out.setFontUnderline(source.fontUnderline());
+    if(source.hasProperty(QTextFormat::FontStrikeOut))out.setFontStrikeOut(source.fontStrikeOut());
+    double pixels=source.doubleProperty(QTextFormat::FontPixelSize);
+    if(!(pixels>0)&&source.fontPointSize()>0)pixels=source.fontPointSize()*96.0/72.0;
+    if(std::isfinite(pixels)&&pixels>0)out.setProperty(QTextFormat::FontPixelSize,int(std::lround(std::clamp(pixels,12.0,160.0))));
+    if(source.hasProperty(QTextFormat::FontLetterSpacing)&&source.fontLetterSpacingType()==QFont::AbsoluteSpacing&&std::isfinite(source.fontLetterSpacing())){
+        out.setFontLetterSpacingType(QFont::AbsoluteSpacing);out.setFontLetterSpacing(std::clamp(source.fontLetterSpacing(),-10.0,40.0));
+    }
+    if(source.hasProperty(QTextFormat::ForegroundBrush)&&(source.foreground().style()==Qt::SolidPattern||source.foreground().style()==Qt::NoBrush))out.setForeground(source.foreground());
+    if(source.hasProperty(QTextFormat::BackgroundBrush)&&(source.background().style()==Qt::SolidPattern||source.background().style()==Qt::NoBrush))out.setBackground(source.background());
+    return out;
+}
+struct PasteRun {QString text;QTextCharFormat format;};
+}
+PasteResult pasteScript(QTextCursor &cursor,const QMimeData &source,bool keepFormatting){
+    if(cursor.isNull()||!cursor.document()||!source.hasText())return PasteResult::Rejected;
+    const auto plain=normalizePaste(source.text());
+    const qint64 resultLength=qint64(cursor.document()->characterCount()-1)-(cursor.selectionEnd()-cursor.selectionStart())+plain.size();
+    if(!supportedPasteText(plain)||resultLength>1000000)return PasteResult::Rejected;
+    auto first=cursor;
+    if(cursor.hasSelection()){
+        first.setPosition(cursor.selectionStart());first.setPosition(cursor.selectionStart()+1,QTextCursor::KeepAnchor);
+    }
+    const auto base=first.charFormat();
+    QVector<PasteRun> runs;
+    bool rich=false;
+    if(keepFormatting&&source.hasHtml()){
+        const auto html=source.html();
+        if(!html.isEmpty()&&html.size()<=2000000){
+            ClipboardDocument parsed;parsed.setUndoRedoEnabled(false);parsed.setHtml(html);
+            // The original plain clipboard text is authoritative. Do not
+            // silently lose list/table/object text through a rich conversion.
+            if(parsed.rootFrame()->childFrames().isEmpty()&&parsed.characterCount()<=1000001&&normalizePaste(parsed.toRawText())==plain){
+                QString reconstructed;reconstructed.reserve(plain.size());bool valid=true;
+                for(auto b=parsed.begin();b.isValid()&&valid;b=b.next()){
+                    if(b.textList()){valid=false;break;}
+                    for(auto it=b.begin();!it.atEnd();++it){
+                        const auto fragment=it.fragment();if(!fragment.isValid())continue;
+                        if(fragment.charFormat().objectType()!=QTextFormat::NoObject||runs.size()>=10000){valid=false;break;}
+                        auto text=normalizePaste(fragment.text());reconstructed+=text;
+                        runs.append(PasteRun{std::move(text),supportedPasteFormat(fragment.charFormat(),base)});
+                    }
+                    if(b.next().isValid()){if(runs.size()>=10000){valid=false;break;}reconstructed+=QLatin1Char('\n');runs.append(PasteRun{QStringLiteral("\n"),base});}
+                }
+                rich=valid&&reconstructed==plain;
+            }
+        }
+    }
+    // One undo command, even with many formatted runs. Retain destination
+    // paragraph alignment/spacing and do not import external block properties.
+    cursor.beginEditBlock();
+    if(cursor.hasSelection())cursor.removeSelectedText();
+    const auto paragraph=cursor.blockFormat();
+    auto insert=[&](const QString &text,const QTextCharFormat &format){
+        qsizetype from=0;
+        for(;;){
+            const auto newline=text.indexOf(QLatin1Char('\n'),from);
+            if(newline<0){if(from<text.size())cursor.insertText(text.mid(from),format);break;}
+            if(newline>from)cursor.insertText(text.mid(from,newline-from),format);
+            cursor.insertBlock(paragraph,format);from=newline+1;
+        }
+    };
+    if(rich){for(const auto &run:runs)insert(run.text,run.format);}
+    else insert(plain,base);
+    cursor.endEditBlock();
+    return rich?PasteResult::Rich:(keepFormatting&&source.hasHtml()?PasteResult::PlainFallback:PasteResult::Plain);
+}
 QString decodeSearchField(const QString &value){
     QString out;out.reserve(value.size());
     for(qsizetype i=0;i<value.size();++i){

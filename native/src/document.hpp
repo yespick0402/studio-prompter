@@ -4,6 +4,7 @@
 #include <QTextCharFormat>
 #include <QTextBlockFormat>
 #include <QVector>
+#include <QMimeData>
 
 namespace prompter {
 constexpr int RowFactor = QTextFormat::UserProperty+2;
@@ -16,6 +17,10 @@ void applyAlignment(QTextDocument &doc,QTextCursor cursor,Qt::Alignment value);
 bool setBlankFactor(QTextDocument &doc,double value);
 double blankFactor(const QTextDocument &doc);
 double rowFactor(const QTextBlock &block);
+// Clipboard insertion is atomic, bounded, and never inserts rich objects.
+// PlainFallback means rich content was unsupported and its plain text used.
+enum class PasteResult { Rejected, Plain, Rich, PlainFallback };
+PasteResult pasteScript(QTextCursor &cursor,const QMimeData &source,bool keepFormatting);
 // Literal, nonoverlapping UTF-16 matches. Explicit LF requires exact
 // line separators; otherwise ignoreLineBreaks permits bridging them.
 // Match ranges always refer to original document coordinates.

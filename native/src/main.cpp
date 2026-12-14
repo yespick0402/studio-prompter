@@ -55,6 +55,8 @@
 #include <QShortcut>
 #include <array>
 #include <QClipboard>
+#include <QMimeData>
+#include <QToolTip>
 #include <QFile>
 #include <QTextStream>
 #include <QThread>
@@ -74,7 +76,21 @@ class ScriptEdit final : public QTextEdit {
 public:
     using QTextEdit::QTextEdit;
     std::function<void()> userScroll;
+    PasteResult pasteClipboard(bool rich){
+        const auto *mime=QApplication::clipboard()->mimeData();
+        return applyPaste(mime,rich);
+    }
+    PasteResult applyPaste(const QMimeData *mime,bool rich){
+        auto c=textCursor();
+        const auto result=(!mime||isReadOnly())?PasteResult::Rejected:pasteScript(c,*mime,rich);
+        if(result!=PasteResult::Rejected){setTextCursor(c);ensureCursorVisible();}
+        if(result==PasteResult::Rejected)QToolTip::showText(mapToGlobal(QPoint(12,12)),QStringLiteral("붙여넣기 취소: 지원하는 텍스트가 없거나 문서 한도를 초과했습니다."),this);
+        else if(result==PasteResult::PlainFallback)QToolTip::showText(mapToGlobal(QPoint(12,12)),QStringLiteral("지원하지 않는 서식이 있어 순수 텍스트로 붙여넣었습니다."),this);
+        return result;
+    }
 protected:
+    bool canInsertFromMimeData(const QMimeData *source)const override{return source&&source->hasText()&&!isReadOnly();}
+    void insertFromMimeData(const QMimeData *source) override{applyPaste(source,false);}
     void keyPressEvent(QKeyEvent *e) override {
         const auto mods=e->modifiers() & ~Qt::KeypadModifier;
         if(!isReadOnly()&&(e->key()==Qt::Key_Return||e->key()==Qt::Key_Enter)&&mods==Qt::NoModifier){
@@ -162,10 +178,19 @@ static QStringList mixedFieldNames(const MixedFields &mixed){
     for(size_t i=0;i<mixed.size();++i)if(mixed[i])result.append(names[i]);
     return result;
 }
+class BackgroundUndo final : public QAbstractUndoItem {
+public:
+    BackgroundUndo(std::function<void(QColor)> apply,QColor before,QColor after)
+        : apply_(std::move(apply)),before_(before),after_(after){}
+    void undo() override{apply_(before_);}
+    void redo() override{apply_(after_);}
+private:
+    std::function<void(QColor)> apply_;QColor before_,after_;
+};
 class Lab final : public QWidget {
 public:
     Lab(){
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.4"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.5"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *header=new QHBoxLayout;header->setSpacing(7);main->addLayout(header);
@@ -196,6 +221,10 @@ public:
         auto *shade=new QPushButton(QStringLiteral("글자 음영"));shade->setObjectName("shade");extra->addWidget(shade);
         auto *clearShade=new QPushButton(QStringLiteral("음영 없음"));clearShade->setObjectName("clearShade");extra->addWidget(clearShade);
         auto *background=new QPushButton(QStringLiteral("프롬프터 배경"));background->setObjectName("background");extra->addWidget(background);
+        auto *pastePlain=new QPushButton(QStringLiteral("텍스트 붙여넣기"));pastePlain->setObjectName("pastePlain");extra->addWidget(pastePlain);
+        auto *pasteRich=new QPushButton(QStringLiteral("서식 유지"));pasteRich->setObjectName("pasteRich");pasteRich->setToolTip(QStringLiteral("지원하는 문자 서식만 가져옵니다. 표·이미지·링크·외부 문단 설정은 가져오지 않습니다."));extra->addWidget(pasteRich);
+        connect(pastePlain,&QPushButton::clicked,this,[this]{if(workspaceMode_==2)setWorkspaceMode(0);editor_->pasteClipboard(false);});
+        connect(pasteRich,&QPushButton::clicked,this,[this]{if(workspaceMode_==2)setWorkspaceMode(0);editor_->pasteClipboard(true);});
         extra->addStretch();
         // Dedicated full-width status row; no competition with color buttons.
         auto *mixed=new QLabel;mixed->setObjectName("mixedFormat");mixed->setTextFormat(Qt::PlainText);
@@ -329,7 +358,7 @@ public:
         connect(leftAlign,&QPushButton::clicked,this,[this]{applyAlignment(*editor_->document(),editor_->textCursor(),Qt::AlignLeft);});
         connect(rightAlign,&QPushButton::clicked,this,[this]{applyAlignment(*editor_->document(),editor_->textCursor(),Qt::AlignRight);});
         connect(blank,qOverload<double>(&QDoubleSpinBox::valueChanged),this,[this](double v){setBlankFactor(*editor_->document(),v);});
-        connect(editor_,&QTextEdit::cursorPositionChanged,this,[this]{queueToolbarRefresh();if(!syncing_&&editor_->hasFocus())followEditor(editor_->textCursor().position());});
+        connect(editor_,&QTextEdit::cursorPositionChanged,this,[this]{queueToolbarRefresh();if(!syncing_&&!backgroundHistorySignal_&&editor_->hasFocus())followEditor(editor_->textCursor().position());});
         connect(editor_,&QTextEdit::selectionChanged,this,[this]{queueToolbarRefresh();});
         connect(editor_,&QTextEdit::currentCharFormatChanged,this,[this](const QTextCharFormat &){queueToolbarRefresh();});
         connect(followEditorToggle_,&QCheckBox::toggled,this,[this](bool enabled){
@@ -339,7 +368,13 @@ public:
         editor_->userScroll=[this]{followEditorScroll();};
         connect(editor_->verticalScrollBar(),&QScrollBar::sliderMoved,this,[this](int){followEditorScroll();});
         connect(editor_->document(),&QTextDocument::contentsChange,this,[this](int at,int removed,int added){if(snapshot_&&removed!=added)edits_.append(TextEdit{at,removed,added});});
-        connect(editor_->document(),&QTextDocument::contentsChanged,this,[this]{invalidateLayout();queueToolbarRefresh();});
+        connect(editor_->document(),&QTextDocument::contentsChanged,this,[this]{
+            // A standalone native custom background command changes only
+            // canvas options. All real text/format edits keep the usual path.
+            if(backgroundHistorySignal_)backgroundHistorySignal_=false;
+            else invalidateLayout();
+            queueToolbarRefresh();
+        });
         connect(play_,&QPushButton::clicked,this,[this]{pendingFollow_=-1;playback_.toggle();refreshControls();setFocus();});
         connect(zero,&QPushButton::clicked,this,[this]{goStart();setFocus();});
         connect(speed_,qOverload<int>(&QSpinBox::valueChanged),this,[this](int v){playback_.setSpeed(v);refreshControls();});
@@ -360,7 +395,7 @@ public:
             options();outSurface_->setPosition(displayPosition_);output_->show();
         });
         connect(timeline_,&QSlider::valueChanged,this,[this](int v){pendingFollow_=-1;playback_.seek(playback_.end()*v/10000.0);syncEditorFromPreview();refreshDisplay();});
-        refreshToolbar();setPromptBackground(Qt::black);
+        refreshToolbar();applyPromptBackground(Qt::black);
         setFocusPolicy(Qt::StrongFocus);qApp->installEventFilter(this);
         changeClock_.start();startLayout();clock_.start();timer_.setTimerType(Qt::PreciseTimer);timer_.setInterval(8);
         connect(&timer_,&QTimer::timeout,this,[this]{tick();});timer_.start();
@@ -598,11 +633,22 @@ private:
         }
         timing_.observeToolbar(measureToolbar.nsecsElapsed()/1e6);
     }
-    void setPromptBackground(const QColor &value){
+    void applyPromptBackground(QColor value){
         if(!value.isValid())return;
-        background_=value; background_.setAlpha(255);
+        value.setAlpha(255);background_=value;
         showSwatch(findChild<QPushButton*>("background"),QStringLiteral("프롬프터 배경"),background_);
         options();
+    }
+    void setPromptBackground(QColor value){
+        if(!value.isValid())return;
+        value.setAlpha(255);if(value==background_)return;
+        auto &doc=*editor_->document();const auto before=background_;
+        if(!doc.isUndoRedoEnabled()){applyPromptBackground(value);return;}
+        // Separate custom command: no native glyph or paragraph changes.
+        QTextCursor cursor(&doc);cursor.beginEditBlock();
+        backgroundHistorySignal_=true;applyPromptBackground(value);
+        doc.appendUndoItem(new BackgroundUndo([this](QColor c){backgroundHistorySignal_=true;applyPromptBackground(c);},before,value));
+        cursor.endEditBlock();backgroundHistorySignal_=false;
     }
     void options(){preview_->setOptions(enter_,lead_);preview_->setBackground(background_);if(outSurface_){outSurface_->setOptions(false,lead_,mirror_,mirrorY_);outSurface_->setBackground(background_);}}
     void refreshControls(){
@@ -778,7 +824,7 @@ private:
         measure(4);timing_.observeStages(stages);
     }
     TickTiming timing_;double statusElapsed_=.10,metricsElapsed_=.25;
-    QColor background_=Qt::black;bool toolbarRefreshQueued_=false;
+    QColor background_=Qt::black;bool toolbarRefreshQueued_=false,backgroundHistorySignal_=false;
     QCheckBox *followEditorToggle_=nullptr;
     QWidget *findPanel_=nullptr;QLineEdit *findQuery_=nullptr,*findReplacement_=nullptr;QCheckBox *findCase_=nullptr,*findIgnoreBreaks_=nullptr;QLabel *findResult_=nullptr;QTimer findRefresh_;
     QSplitter *split_=nullptr;QWidget *editorPane_=nullptr,*previewPane_=nullptr;QButtonGroup *viewModes_=nullptr;QDialog *diagnostics_=nullptr;
@@ -1261,6 +1307,13 @@ int Lab::integration(QTextStream &log){
         check(until([&]{return canvasColor(previewWindow_,preview_,QColor("#224466"))&&canvasColor(output_.get(),outSurface_,QColor("#224466"));}),"prompt background actual pixels in both canvases");
         setPromptBackground(Qt::black);
         check(until([&]{return canvasColor(previewWindow_,preview_,Qt::black)&&canvasColor(output_.get(),outSurface_,Qt::black);}),"prompt background restores black");
+        const auto bgUndoRevision=revision_;const auto bgUndoPosition=playback_.position();
+        button("undoEdit")->click();
+        check(background_==QColor("#224466")&&revision_==bgUndoRevision&&playback_.position()==bgUndoPosition,"background undo does not rebuild or seek");
+        check(until([&]{return canvasColor(previewWindow_,preview_,QColor("#224466"))&&canvasColor(output_.get(),outSurface_,QColor("#224466"));}),"background undo restores both actual canvases");
+        button("redoEdit")->click();
+        check(background_==QColor(Qt::black)&&revision_==bgUndoRevision&&playback_.position()==bgUndoPosition,"background redo does not rebuild or seek");
+        check(until([&]{return canvasColor(previewWindow_,preview_,Qt::black)&&canvasColor(output_.get(),outSurface_,Qt::black);}),"background redo restores both actual canvases");
         // Use real slider mouse events, not a direct seek call.
         auto clickTimeline=[&](double fraction){
             const QPointF pt(timeline_->width()*fraction,timeline_->height()/2.0);
@@ -1344,6 +1397,24 @@ int Lab::integration(QTextStream &log){
         button("undoEdit")->click();check(waitLayout(),"undo before branching");
         QTextCursor branch(editor_->document());branch.movePosition(QTextCursor::End);branch.insertText(QStringLiteral(" 추가"));
         check(waitLayout()&&!button("redoEdit")->isEnabled()&&blankFactor(*editor_->document())==oldBlank,"new edit discards redo including custom settings");
+        editor_->setPlainText(QStringLiteral("앞뒤"));editor_->document()->clearUndoRedoStacks();select(1,1);
+        auto *clip=new QMimeData;clip->setText(QStringLiteral("A\n\nB"));clip->setHtml(QStringLiteral("<p><span style='color:#ff0000;font-weight:700'>A</span></p><p></p><p>B</p>"));
+        QApplication::clipboard()->setMimeData(clip);
+        button("pastePlain")->click();
+        check(editor_->toPlainText()==QStringLiteral("앞A\n\nB뒤")&&waitLayout(),"plain paste toolbar preserves text and blank paragraphs");
+        button("undoEdit")->click();check(editor_->toPlainText()==QStringLiteral("앞뒤")&&waitLayout(),"plain paste one undo");
+        select(1,1);clip=new QMimeData;clip->setText(QStringLiteral("XY"));clip->setHtml(QStringLiteral("<span style='color:#ff0000;font-weight:700'>X</span><span style='color:#00ff00;font-style:italic'>Y</span>"));QApplication::clipboard()->setMimeData(clip);
+        button("pasteRich")->click();
+        check(editor_->toPlainText()==QStringLiteral("앞XY뒤")&&fmtAt(1).foreground().color()==QColor("#ff0000")&&fmtAt(1).fontWeight()==QFont::Bold&&fmtAt(2).foreground().color()==QColor("#00ff00")&&fmtAt(2).fontItalic()&&waitLayout(),"rich paste toolbar preserves supported distinct character formats");
+        button("undoEdit")->click();check(editor_->toPlainText()==QStringLiteral("앞뒤")&&waitLayout(),"rich paste one undo");
+        button("redoEdit")->click();check(editor_->toPlainText()==QStringLiteral("앞XY뒤")&&waitLayout(),"rich paste redo");
+        editor_->document()->clearUndoRedoStacks();const auto mixedBg=background_;
+        setPromptBackground(QColor("#123456"));
+        QTextCursor afterBackground(editor_->document());afterBackground.movePosition(QTextCursor::End);afterBackground.insertText("Z");
+        check(waitLayout()&&editor_->toPlainText()==QStringLiteral("앞XY뒤Z"),"ordinary edit after background still publishes");
+        button("undoEdit")->click();check(waitLayout()&&editor_->toPlainText()==QStringLiteral("앞XY뒤")&&background_==QColor("#123456"),"text undo leaves prior background command");
+        const auto beforeBackgroundUndo=revision_;button("undoEdit")->click();
+        check(background_==mixedBg&&revision_==beforeBackgroundUndo&&!button("undoEdit")->isEnabled(),"interleaved background undo preserves layout and order");
         // Destructor cancels and joins in-flight worker; CI process exit is the final check.
         editor_->setPlainText(text+" FINAL");startLayout();
         log<<"INTEGRATION_PASS checks="<<checks<<"\n";log.flush();return 0;

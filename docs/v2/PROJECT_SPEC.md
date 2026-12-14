@@ -254,3 +254,6 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 
 ## PHASE05-02B1-R1
 - v0.5.3 both OS failed exact whole-format undo core check; no package tests. R1 v0.5.4 records first paragraph initial format along with default font in same native undo command, retains exact tests and adds focused diagnostics/empty/color cases. Likely Qt first-format special slot; verify actual Qt6.12.1. STATUS details.
+
+## PHASE05-02B1-R1 accepted / B2 candidate
+- v0.5.4 both OS 197/197. B2 v0.5.5 default plain paste, separate allowlisted rich character paste with authoritative text validation, no rich objects or external resource loading, one undo, destination paragraph settings, bounded input and fallback notice. Background undo separate command retains no-layout-rebuild contract. CI pending, physical clipboard/IME/zoom open. STATUS evidence.

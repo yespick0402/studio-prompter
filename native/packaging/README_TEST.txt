@@ -1,4 +1,4 @@
-Studio Prompter PRO 2.0 — ENGINE LAB v0.5.4 (PHASE 05-02B1-R1)
+Studio Prompter PRO 2.0 — ENGINE LAB v0.5.5 (PHASE 05-02B2)
 핵심 엔진 시험 전용. 실제 방송 및 업무 대본 사용 금지. 정식 배포 아님.
 Windows x64: ZIP 전체를 풀고 PrompterEngineLab.exe 실행. DLL과 platforms 폴더를 분리하지 마십시오. Qt/개발 환경 설치 불필요. Microsoft Visual C++ v14 x64 런타임이 없는 PC는 Microsoft 공식 재배포 패키지 설치 필요: https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist
 macOS: Apple Silicon, macOS 14.4 이상. ZIP 전체를 풀고 PrompterEngineLab.app 실행. ad-hoc 서명(Developer ID/공증 없음). Gatekeeper 경고가 발생할 수 있으며 시스템 보안 기능 전체 해제 금지.
@@ -55,3 +55,5 @@ PHASE 05-02A-R1: 줄바꿈 무시 기본 ON. Enter/강제 줄바꿈을 건너 �
 PHASE 05-02B1: 실행 취소/다시 실행 버튼, Qt native history에 전체 기본 글꼴과 전역 빈 줄 설정 포함, 기존 문자/문단 변경·검색 일괄 변경과 동일 기록 사용. 배경색 및 송출 환경설정 history와 안전 붙여넣기/독립 확대는 후속. 실제 방송 금지.
 
 PHASE 05-02B1-R1: Qt 첫 문단 초기 문자 서식도 전체 글꼴과 함께 native undo 기록에 포함. 빈 문서/글자색만 변경/기존 첫 문단 서식 보존 회귀 검사 추가. 기존 실패 검사는 유지.
+
+PHASE 05-02B2: 기본 텍스트 붙여넣기, 별도 서식 유지 버튼(지원 문자 속성만), 원본 텍스트 일치 검증 및 불가 시 순수 텍스트, 이미지 단독 및 과다 입력 거부, 배경색 native undo/redo 및 레이아웃 미재계산. 실제 방송 금지.

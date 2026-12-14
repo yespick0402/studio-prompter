@@ -35,3 +35,6 @@ Inspect professional dark style, toolbar order, editor/preview split, bottom pla
 
 ## PHASE05-02B1-R1 candidate
 - v0.5.3 core failed on both OS exact whole-format undo. v0.5.4 stores first initial block char format and default font together; original equality retained, extra focused diagnostics and empty/color cases. CI pending; B2 blocked.
+
+## PHASE05-02B2 candidate
+- v0.5.4 accepted. v0.5.5 safe clipboard insertion (plain default; separate rich allowlisted character properties only; destination paragraph settings, exact text comparison, fallback, limits and one undo) and background history without rebuild. No new paste shortcuts, physical clipboard and IME pending. Next C after CI.

@@ -107,3 +107,6 @@
 
 ## PHASE05-02B1-R1 gate
 - B1 core failure both OS; R1 fix special first paragraph format restoration, dual OS core and all GUI/package regression required before B2. Last accepted v0.5.2. No bypass.
+
+## PHASE05-02B2 candidate
+- B1-R1 both OS 197/197. B2 clipboard default plain/explicit safe rich and background history, core+GUI tests; both OS CI before C independent zoom and input verification. Physical gates unchanged.
