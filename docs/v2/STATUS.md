@@ -1,11 +1,11 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-14 KST
-현재 단계: PHASE 04 — R8 성능 진단 보강 및 상태 갱신 최적화
+현재 단계: PHASE 04 — R8 자동검사 완료 / 실장비 성능 검증 대기
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
 정식 2.0 배포: 없음
-신규 C++/Qt: Qt 6.12.1; v0.4.7 양 OS 122/122 PASS, Windows 혼합 검출 성공; v0.4.8 후보
+신규 C++/Qt: Qt 6.12.1; v0.4.8 양 OS 125/125 PASS, Windows 기존 기능 통과; 실장비 성능 검증 대기
 
 ## 확정된 사항
 - 기존 기능은 참고하고 UI/내부 엔진은 새로 설계한다. C++ + Qt 6 + CMake 방향, 웹 브라우저 엔진 미사용.
@@ -19,7 +19,7 @@
 | 01 기능 기획 | 완료 | 사용자 R1 기능 범위 승인 및 R2 A안 확정; PHASE01_FEATURE_PLAN.md |
 | 02 UI·UX | 기획 완료 | R2 이후 사용자 다음 진행 지시, R2 구현 기준 채택; 개별 사용자 실검증 미보고 |
 | 03 핵심 엔진 | 완료 | 03A–D 양 OS CI, 패키지 및 통합 검사 36/36 PASS; run 48750682947 |
-| 04 핵심 엔진 실사용 검증 | R8 성능 검증 | Windows 기능 검사 완료(보고 범위), R7 122/122 PASS; 긴 간격 진단, Mac 실사용 및 성능 검증 남음 |
+| 04 핵심 엔진 실사용 검증 | R8 사용자 성능 검사 대기 | 양 OS 125/125 PASS, run 49213250689; Windows 기능 통과, 실장비 성능 및 Mac 미검증 |
 | 05 편집 | 미착수 | |
 | 06 송출 | 미착수 | |
 | 07 부가 기능 | 미착수 | |
@@ -28,9 +28,9 @@
 | 10 정식 배포 | 미착수 | |
 
 ## 다음 작업 (순서)
-1. R8 v0.4.8 양 OS CI/진단 회귀 및 패키지 무결성 확인. 실제 검사 결과와 체크섬 기록.
-2. Windows/Mac 동일 조건 재생 진단(따라가기 ON/OFF, 부분/전체 수정, 긴 간격 재생/정지 구분) 및 성능 확인. 이전 통과 기능 반복 검사 불필요. Mac OS 단축키 충돌만 PHASE 07 이관.
-3. PHASE 04 통과 또는 명시 예외 승인 후 PHASE 05 편집/대본 관리 및 제품 UI 기초. 시안 검토 및 디자인 품질 기준 유지. 기존 main 보존.
+1. 확정 v0.4.8 패키지(run 49213250689)로 실제 Windows/Mac 동일 조건 재생 진단(따라가기 OFF/ON, 부분/전체 수정, 긴 간격 구분). Windows 기존 통과 기능 반복 불필요. Mac OS Ctrl+← 충돌만 PHASE 07 이관.
+2. 실측 결과로 남은 성능 결함 분석 및 필요 재검증. PHASE 04 통과 또는 명시 예외 승인 후 PHASE 05 편집/대본 관리 및 제품 UI 기초.
+3. 제품 UI 시안 검토 및 디자인 품질 기준 유지. 기존 main 보존.
 
 ## 결정·변경 기록
 - 2026-12-11: 기존 프로그램은 기능 만족도가 높지만 설정 복잡성, 송출 끊김 및 부분 서식 오류가 있어 신규 엔진/화면 재개발 방향을 합의했다. 최종 목표와 단계별 검증 계획을 GitHub에 저장하도록 요청받았다.
@@ -271,3 +271,11 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 - User reiterated professional, premium UI, current Lab appears 1998-era; asks whether UI improvement after functionality. Confirm current Engine Lab only functional verification, not product appearance. Implementation direction: PHASE 05 introduce native professional UI foundation alongside editing/file features, PHASE 06–07 maintain cohesive styling, PHASE 08 concentrated final visual polish and user approval. Proposed aesthetic reference professional editing workstation (e.g. Resolve / Final Cut), not copying brands or implying final design approved. Consistent typography, spacing, icons, compact toolbars, panels, coherent settings dialogs, contrast, high-DPI scaling, accessible focus/keyboard states. Do not sacrifice readability, input responsiveness or performance for visual effects. Keep Qt native/no HTML. Preserve approved Phase02 workflow and later user changes. Before product UI changes show concrete design and seek visual approval; no redesign committed in R8.
 - Remaining PHASE 04 gate: actual Mac tests, long timer gap source and sustained cadence/global restyle performance. R7 CI long style publish Windows 3407.01ms Mac 2765.08ms; incremental 32.5833ms/120.605ms, hosted runner variation; not physical GPU proof. User requested next step but did not expressly waive these criteria. Do not silently mark phase complete.
 - R8 v0.4.8: reduce diagnostic/status label repaints (100ms status, 250ms metrics; fresh snapshot on copy, immediate refresh on >250ms timer gap). Avoid redundant setValue/setText/minimum calls; leave actual 8ms playback/render request timer, 32ms follow interval, safety stop, direction/speed/seek/format policy unchanged. Fixed-size GUI-thread TickTiming measures session maxima of timer gap, measured GUI stages, toolbar refresh and document capture; distinguish >250ms gap according to playing vs paused mode when next tick enters, record last gap and preceding tick stage durations. Existing cumulative long-stop counter retained. This is diagnostic context, not causality or exact time spent in GPU render; other GUI events and scheduling may contribute. No script content, no persistent telemetry. Copy current diagnostic fields. Core deterministic tests for threshold/classification/maxima; extracted integration checks live stage measurements and diagnostic copy. Retain R7 regression. CI pending.
+
+## PHASE 04 R8 — accepted automated gate (2026-12-14 KST)
+- Source 16001c33916bf455cf136bccb09ac0dee69b43ac; run https://github.com/yespick0402/studio-prompter/actions/runs/49213250689 completed success. Qt 6.12.1, Engine Lab v0.4.8. Windows/macOS core CTest PASS including timing threshold, classification and bounded maxima, package manifests before/after extraction PASS, extracted app integration 125/125 PASS and process exit. R8 accepted for sample-only physical tests, not production.
+- Windows job 151397861793 artifact 16717762944 (21514206 bytes outer ZIP), manifest 333 entries, inner ZIP SHA256 bb2b04e763874f2008132a1032c83176ce2947fcfe6a8ca0ee6f85b8df522799; integration evidence 16717148746 core logs 16717533925.
+- Mac job 151397861765 artifact 16717444340 (34195068 bytes outer ZIP), manifest 393 entries, inner ZIP SHA256 948a0edf26e084936617c380712691cd1d5ef640ea1ed978c63f7a5589167509; integration evidence 16717703259 core logs 16717632148. Qt source 16717473451/notices 16717073839; 30-day retention.
+- R8 hosted GUI 100k publish Windows initial 3355.13 ms, incremental 34.0747 ms, whole style 3302.15 ms; Mac 3488.49/220.702/3277.51 ms. 4304 reused blocks in incremental each. Short software frame callback samples Windows 56.9704/86.158 FPS, Mac 12.3315/33.9886 FPS; not physical screen FPS. Mac incremental latency still a concern; no claim R8 faster than R7 across different runners.
+- Live diagnostics exercised: Windows max timer gap 3053.14 ms, max measured tick 28.4842 ms, playing gaps 0, paused gaps 1, max toolbar .7765 ms, max capture 5.0212 ms; Mac 653.818 ms /22.6455 ms /0/1 /5.63438 ms /9.34525 ms. Gaps classified by mode when next tick begins, not proof of mode for entire gap or causal attribution. Integration does not constitute sustained physical test; cumulative maxima can include test setup, idle, dialogs and other event handling. Prior safety behavior unchanged. New copy diagnostic assertions PASS; script text excluded in tested path.
+- User's R7 mixed detection SUCCESS and all previously reported Windows functional successes retained. No repeated functional checklist for Windows. Next use R8 actual package, sample 100k, same speed/monitor/format, 5min forward playback follow OFF and ON from fresh process each, output visible, copy diagnostics immediately during playback; separately measure part/global edit, report perceived interruption and playing/paused gaps. Mac physical basic functionality/IME/preview-output and same performance checks required; Mac OS Ctrl+Left conflict alone deferred. Actual Mac results and global-style target remain unverified/unmet, no approved performance exception. PHASE 04 still open. Product UI direction already recorded; concrete design review before PHASE 05 product implementation. Main verified unchanged 65b6b95e92f4c5094dcdb32f22959ffa83f81365. Documentation-only acceptance checkpoint.
