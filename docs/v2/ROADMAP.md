@@ -98,3 +98,6 @@
 
 ## PHASE05-01 accepted / PHASE05-02A candidate
 - Both OS 167/167. Split 05-02 into A find/replace, B complete undo/redo and editing/clipboard safety, C independent zoom and further IME/editor regression as needed. Each requires dual OS CI. File/TXT and recovery remain 05-03/04. Windows consolidated physical later; Mac PHASE09. No performance waiver.
+
+## PHASE05-02A-R1 candidate
+- Requested same-phase enhancement: default ignore line breaks in search; exact LF remains supported, protect replacement unless intentional. Both OS full CI required before 05-02B. Clickable Success/Failure user controls in CI guidance, independently verify actual state. STATUS details.

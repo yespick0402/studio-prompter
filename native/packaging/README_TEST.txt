@@ -1,4 +1,4 @@
-Studio Prompter PRO 2.0 — ENGINE LAB v0.5.1 (PHASE 05-02A)
+Studio Prompter PRO 2.0 — ENGINE LAB v0.5.2 (PHASE 05-02A-R1)
 핵심 엔진 시험 전용. 실제 방송 및 업무 대본 사용 금지. 정식 배포 아님.
 Windows x64: ZIP 전체를 풀고 PrompterEngineLab.exe 실행. DLL과 platforms 폴더를 분리하지 마십시오. Qt/개발 환경 설치 불필요. Microsoft Visual C++ v14 x64 런타임이 없는 PC는 Microsoft 공식 재배포 패키지 설치 필요: https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist
 macOS: Apple Silicon, macOS 14.4 이상. ZIP 전체를 풀고 PrompterEngineLab.app 실행. ad-hoc 서명(Developer ID/공증 없음). Gatekeeper 경고가 발생할 수 있으며 시스템 보안 기능 전체 해제 금지.
@@ -49,3 +49,5 @@ R10D2: 글자색만 변경되고 텍스트·글꼴·서식 구간·문단 속성
 PHASE 05-01: 정식 UI 기초 개발용. 다크 테마, 상단 파일·설정·송출, 편집/프리뷰 전용/분할, 진단 별도 창, 좌우 정렬 추가. 파일 버튼/찾기 비활성(후속 구현). 기존 엔진 및 앱 시험용 식별자 유지. 10만 자 시험 대본 및 진단 복사는 진단 창 안에 있음. 실제 방송 금지.
 
 PHASE 05-02A: 찾기/바꾸기 편집 패널, 대소문자, 이전/다음 순환, 줄바꿈 검색(\n), 역슬래시(\\), 선택한 검색 결과만 변경 또는 모두 바꾸기. 일괄 변경은 한 번 Undo/Redo, 10,000건/100만 UTF-16 한계 초과 시 전체 변경 취소. 전체 서식 Undo 및 독립 확대/붙여넣기는 후속. 실제 방송 금지.
+
+PHASE 05-02A-R1: 줄바꿈 무시 기본 ON. Enter/강제 줄바꿈을 건너 단어 검색, 원본 범위 선택, 띄어쓰기 유지. 정확한 줄바꿈 검색은 \n. 암묵적으로 줄바꿈을 건넌 결과의 바꾸기/모두 바꾸기는 변경 전 전체 취소; 명시적으로 \n을 검색할 경우 변경 가능. 일반 결과 개별 변경은 기존 지원.

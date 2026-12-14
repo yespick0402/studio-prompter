@@ -245,3 +245,6 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 
 ## PHASE05-01 accepted / PHASE05-02A candidate
 - v0.5.0 both OS 167/167 accepted. v0.5.1 native literal find/replace, newline escape and case/wrap, one edit block for replace-all, limits and exact selection. No changes to core renderer; full style history, independent zoom and paste follow. CI pending. STATUS evidence.
+
+## PHASE05-02A-R1
+- User requires default search across Enter breaks. Ignore paragraph/soft line breaks without ignoring spaces; original range selection, optional exact search and explicit LF; protect implicit cross-line replacement from accidental deletion. v0.5.2 candidate. User CI response UI uses Success/Failure buttons. STATUS evidence; no core rendering changes.

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <utility>
 
 namespace prompter {
 static void eachBlock(QTextDocument &doc,const QTextCursor &cursor,const std::function<void(QTextBlock)> &fn) {
@@ -69,22 +70,36 @@ QString decodeSearchField(const QString &value){
     }
     return out;
 }
-QVector<LiteralMatch> findLiteralMatches(const QTextDocument &doc,const QString &needle,Qt::CaseSensitivity sensitivity){
+QVector<LiteralMatch> findLiteralMatches(const QTextDocument &doc,const QString &needle,Qt::CaseSensitivity sensitivity,bool ignoreLineBreaks){
     QVector<LiteralMatch> matches;
     if(needle.isEmpty()||needle.size()>1000000||doc.characterCount()>1000001)return matches;
     QString raw=doc.toRawText();
     raw.replace(QChar(QChar::ParagraphSeparator),QLatin1Char('\n'));
     raw.replace(QChar(QChar::LineSeparator),QLatin1Char('\n'));
+    // Explicit newline queries retain exact matching, even with the
+    // default ignore option enabled. No whitespace other than LF is removed.
+    const bool bridge=ignoreLineBreaks&&!needle.contains(QLatin1Char('\n'))&&raw.contains(QLatin1Char('\n'));
+    QVector<int> original;
+    QString searchable;
+    if(bridge){
+        searchable.reserve(raw.size());original.reserve(raw.size());
+        for(qsizetype i=0;i<raw.size();++i){
+            if(raw[i]==QLatin1Char('\n'))continue;
+            searchable+=raw[i];original.append(int(i));
+        }
+    }else searchable=std::move(raw);
     for(qsizetype at=0;;){
-        const auto found=raw.indexOf(needle,at,sensitivity);
+        const auto found=searchable.indexOf(needle,at,sensitivity);
         if(found<0)break;
-        matches.append(LiteralMatch{int(found),int(needle.size())});at=found+needle.size();
+        const int start=bridge?original[found]:int(found);
+        const int end=bridge?original[found+needle.size()-1]+1:int(found+needle.size());
+        matches.append(LiteralMatch{start,end-start});at=found+needle.size();
     }
     return matches;
 }
-int replaceLiteralMatches(QTextDocument &doc,const QString &needle,const QString &replacement,Qt::CaseSensitivity sensitivity,int onlyStart){
+int replaceLiteralMatches(QTextDocument &doc,const QString &needle,const QString &replacement,Qt::CaseSensitivity sensitivity,int onlyStart,bool ignoreLineBreaks){
     if(doc.characterCount()>1000001||replacement.size()>1000000)return -1;
-    auto matches=findLiteralMatches(doc,needle,sensitivity);
+    auto matches=findLiteralMatches(doc,needle,sensitivity,ignoreLineBreaks);
     if(onlyStart>=0){
         const auto it=std::lower_bound(matches.cbegin(),matches.cend(),onlyStart,[](const LiteralMatch &a,int pos){return a.start<pos;});
         if(it==matches.cend()||it->start!=onlyStart)return 0;
@@ -92,7 +107,13 @@ int replaceLiteralMatches(QTextDocument &doc,const QString &needle,const QString
     }
     if(matches.isEmpty())return 0;
     // Avoid an unbounded synchronous GUI edit or expansion. All-or-nothing.
-    const qint64 newLength=qint64(doc.characterCount()-1)+qint64(matches.size())*(qint64(replacement.size())-needle.size());
+    // A search may bridge one or more line breaks. Never silently remove
+    // them on replace: explicit newline syntax is required for such edits.
+    qint64 newLength=doc.characterCount()-1;
+    for(const auto &match:matches){
+        if(match.length!=needle.size())return -2;
+        newLength+=qint64(replacement.size())-match.length;
+    }
     if(matches.size()>10000||newLength>1000000||newLength<0)return -1;
     QTextCursor cursor(&doc);cursor.beginEditBlock();
     // Work backwards so every original match offset stays valid.

@@ -26,3 +26,6 @@ Inspect professional dark style, toolbar order, editor/preview split, bottom pla
 
 ## PHASE05-02A candidate
 - v0.5.0 accepted both OS 167/167; v0.5.1 implements E03 literal find/replace with exact UTF16 offsets and one undoable batch, max 10000 matches/1M result. Ctrl/Cmd+F, inline panel, previous/next, case and newline search. No fake file/zoom functions; follow B/C for whole-format history, clipboard/IME and independent zoom. CI pending; see STATUS.
+
+## PHASE05-02A-R1
+- Default line-break-ignoring literal search, original UTF16 selection, optional exact search, explicit LF exact and permitted replacement. Implicit cross-line replacements atomically rejected as safety default, no silent paragraph deletion. User requested CI result buttons; AGENTS records workflow. v0.5.2 CI pending.

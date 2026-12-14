@@ -165,7 +165,7 @@ static QStringList mixedFieldNames(const MixedFields &mixed){
 class Lab final : public QWidget {
 public:
     Lab(){
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.1"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.2"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *header=new QHBoxLayout;header->setSpacing(7);main->addLayout(header);
@@ -220,7 +220,7 @@ public:
         auto *findLayout=new QVBoxLayout(findPanel_);findLayout->setContentsMargins(6,2,6,2);findLayout->setSpacing(4);
         auto *queryRow=new QHBoxLayout;findLayout->addLayout(queryRow);
         findQuery_=new QLineEdit;findQuery_->setObjectName("findQuery");findQuery_->setMaxLength(4096);findQuery_->setMinimumWidth(70);
-        findQuery_->setPlaceholderText(QStringLiteral("찾을 내용"));findQuery_->setToolTip(QStringLiteral("줄바꿈: \\n · 역슬래시: \\\\ · 일반 문자열 검색"));
+        findQuery_->setPlaceholderText(QStringLiteral("찾을 내용"));findQuery_->setToolTip(QStringLiteral("줄바꿈 무시 기본 ON · 정확한 줄바꿈은 \\n · 역슬래시는 \\\\"));
         queryRow->addWidget(findQuery_,1);
         auto *prevMatch=new QPushButton(QStringLiteral("이전"));prevMatch->setObjectName("findPrevious");queryRow->addWidget(prevMatch);
         auto *nextMatch=new QPushButton(QStringLiteral("다음"));nextMatch->setObjectName("findNext");queryRow->addWidget(nextMatch);
@@ -231,13 +231,18 @@ public:
         findReplacement_->setPlaceholderText(QStringLiteral("바꿀 내용 (빈칸: 삭제)"));findReplacement_->setToolTip(findQuery_->toolTip());replaceRow->addWidget(findReplacement_,1);
         auto *replaceOne=new QPushButton(QStringLiteral("바꾸기"));replaceOne->setObjectName("replaceOne");replaceRow->addWidget(replaceOne);
         auto *replaceAll=new QPushButton(QStringLiteral("모두 바꾸기"));replaceAll->setObjectName("replaceAll");replaceRow->addWidget(replaceAll);
-        findResult_=new QLabel;findResult_->setObjectName("findResult");findResult_->setWordWrap(true);findLayout->addWidget(findResult_);
+        auto *findOptions=new QHBoxLayout;findLayout->addLayout(findOptions);
+        findIgnoreBreaks_=new QCheckBox(QStringLiteral("줄바꿈 무시"));findIgnoreBreaks_->setObjectName("findIgnoreBreaks");findIgnoreBreaks_->setChecked(true);
+        findIgnoreBreaks_->setToolTip(QStringLiteral("Enter 또는 강제 줄바꿈으로 끊긴 단어도 검색합니다. 띄어쓰기는 유지합니다."));
+        findOptions->addWidget(findIgnoreBreaks_);
+        findResult_=new QLabel;findResult_->setObjectName("findResult");findResult_->setWordWrap(true);findOptions->addWidget(findResult_,1);
         editorLayout->addWidget(findPanel_);findPanel_->hide();editorLayout->addWidget(editor_,1);
         findRefresh_.setSingleShot(true);findRefresh_.setInterval(120);
         connect(&findRefresh_,&QTimer::timeout,this,[this]{refreshFindResult();});
         auto queueFind=[this]{if(findPanel_->isVisible())findRefresh_.start();};
         connect(findQuery_,&QLineEdit::textChanged,this,queueFind);
         connect(findCase_,&QCheckBox::toggled,this,queueFind);
+        connect(findIgnoreBreaks_,&QCheckBox::toggled,this,queueFind);
         connect(editor_->document(),&QTextDocument::contentsChanged,this,queueFind);
         connect(editor_,&QTextEdit::selectionChanged,this,queueFind);
         connect(findButton,&QPushButton::clicked,this,[this]{openFind();});
@@ -378,7 +383,7 @@ protected:
 private:
     Qt::CaseSensitivity findSensitivity()const{return findCase_->isChecked()?Qt::CaseSensitive:Qt::CaseInsensitive;}
     QString findNeedle()const{return decodeSearchField(findQuery_->text());}
-    QVector<LiteralMatch> currentMatches()const{return findLiteralMatches(*editor_->document(),findNeedle(),findSensitivity());}
+    QVector<LiteralMatch> currentMatches()const{return findLiteralMatches(*editor_->document(),findNeedle(),findSensitivity(),findIgnoreBreaks_->isChecked());}
     int selectedMatch(const QVector<LiteralMatch> &matches)const{
         const auto cursor=editor_->textCursor();if(!cursor.hasSelection())return -1;
         auto it=std::lower_bound(matches.cbegin(),matches.cend(),cursor.selectionStart(),[](const LiteralMatch &a,int pos){return a.start<pos;});
@@ -387,7 +392,7 @@ private:
     }
     void refreshFindResult(){
         if(!findPanel_->isVisible())return;
-        if(findNeedle().isEmpty()){findResult_->setText(QStringLiteral("일반 문자열 검색 · 줄바꿈 \\n · 역슬래시 \\\\"));return;}
+        if(findNeedle().isEmpty()){findResult_->setText(QStringLiteral("정확한 줄바꿈 \\n · 역슬래시 \\\\"));return;}
         const auto matches=currentMatches();const int index=selectedMatch(matches);
         findResult_->setText(matches.isEmpty()?QStringLiteral("검색 결과 없음"):QStringLiteral("%1 / %2개").arg(index<0?QStringLiteral("—"):QString::number(index+1)).arg(matches.size()));
     }
@@ -415,8 +420,9 @@ private:
         if(!all){const auto matches=currentMatches();const int index=selectedMatch(matches);
             if(index<0){navigateFind(false);return;}only=matches[index].start;
         }
-        const int count=replaceLiteralMatches(*editor_->document(),findNeedle(),decodeSearchField(findReplacement_->text()),findSensitivity(),only);
+        const int count=replaceLiteralMatches(*editor_->document(),findNeedle(),decodeSearchField(findReplacement_->text()),findSensitivity(),only,findIgnoreBreaks_->isChecked());
         findRefresh_.stop();
+        if(count==-2){findResult_->setText(QStringLiteral("변경 취소: 줄바꿈 포함 결과는 \\n을 명시하여 검색한 뒤 바꾸세요."));return;}
         if(count<0){findResult_->setText(QStringLiteral("변경 취소: 최대 10,000건 / 문서 100만 UTF-16 단위"));return;}
         const auto remaining=currentMatches();
         findResult_->setText(QStringLiteral("%1개 변경 · 남은 검색 결과 %2개").arg(count).arg(remaining.size()));
@@ -764,7 +770,7 @@ private:
     TickTiming timing_;double statusElapsed_=.10,metricsElapsed_=.25;
     QColor background_=Qt::black;bool toolbarRefreshQueued_=false;
     QCheckBox *followEditorToggle_=nullptr;
-    QWidget *findPanel_=nullptr;QLineEdit *findQuery_=nullptr,*findReplacement_=nullptr;QCheckBox *findCase_=nullptr;QLabel *findResult_=nullptr;QTimer findRefresh_;
+    QWidget *findPanel_=nullptr;QLineEdit *findQuery_=nullptr,*findReplacement_=nullptr;QCheckBox *findCase_=nullptr,*findIgnoreBreaks_=nullptr;QLabel *findResult_=nullptr;QTimer findRefresh_;
     QSplitter *split_=nullptr;QWidget *editorPane_=nullptr,*previewPane_=nullptr;QButtonGroup *viewModes_=nullptr;QDialog *diagnostics_=nullptr;
     QList<int> splitSizes_;int workspaceMode_=0;
     LineKeys lineKeys_;QLabel *keyHint_=nullptr;bool syncing_=false;int pendingFollow_=-1;double followElapsed_=0;
@@ -1288,6 +1294,20 @@ int Lab::integration(QTextStream &log){
         query->setText(QStringLiteral("가"));replacement->setText(QStringLiteral("나"));select(0,0);
         button("replaceOne")->click();check(editor_->toPlainText()==QStringLiteral("가나다 가\n가\n끝")&&selectedMatch(currentMatches())==0,"replace one without selected match only navigates");
         button("replaceOne")->click();check(editor_->toPlainText()==QStringLiteral("나나다 가\n가\n끝"),"replace selected match only");
+        editor_->setPlainText(QStringLiteral("여러\n분 여러분 여러 분 여\n러\n분"));
+        check(waitLayout(),"cross-line find fixture layout ready");
+        query->setText(QStringLiteral("여러분"));replacement->setText(QStringLiteral("참석자"));
+        select(0,0);button("findNext")->click();
+        check(findIgnoreBreaks_->isChecked()&&currentMatches().size()==3&&editor_->textCursor().selectionStart()==0&&editor_->textCursor().selectionEnd()==4,"default find bridges Enter and selects original span");
+        const auto bridgedText=editor_->toPlainText();button("replaceOne")->click();
+        check(editor_->toPlainText()==bridgedText&&findResult_->text().contains(QStringLiteral("변경 취소")),"implicit cross-line replace protects line break");
+        button("replaceAll")->click();check(editor_->toPlainText()==bridgedText,"implicit cross-line batch rejects all changes");
+        findIgnoreBreaks_->setChecked(false);check(currentMatches().size()==1,"exact option excludes split words");
+        findIgnoreBreaks_->setChecked(true);query->setText(QStringLiteral("여러\\n분"));
+        check(currentMatches().size()==1,"explicit newline remains exact");
+        select(0,0);button("findNext")->click();button("replaceOne")->click();
+        check(editor_->toPlainText()==QStringLiteral("참석자 여러분 여러 분 여\n러\n분")&&waitLayout(),"explicit newline replacement is intentional");
+        editor_->undo();check(editor_->toPlainText()==bridgedText,"explicit newline replacement undo");
         button("closeFind")->click();check(!findPanel_->isVisible(),"find panel closes");
         // Destructor cancels and joins in-flight worker; CI process exit is the final check.
         editor_->setPlainText(text+" FINAL");startLayout();
