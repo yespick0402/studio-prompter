@@ -89,3 +89,6 @@
 
 ## R10D2 accepted / R10 consolidated physical gate
 - Both OS 160/160, v0.4.19 accepted sample-only package. Perform focused Windows 100k real-device tests (follow ON/OFF, live styles, navigation/rapid changes, reopen, actual cadence, diagnostics and resource observations), review remaining goals including full <1s, correct any issues or obtain explicit exception. No PHASE 05 implementation before PHASE 04 gate and UI design approval. Mac real device PHASE 09. No source change for this evidence-only checkpoint.
+
+## PHASE05 design entry (2026-12-14)
+- R10 user overall performance satisfaction and next request; subjective acceptance only. Enter PHASE05 design review; do not represent PHASE04 quantitative physical gate as passed or waived. Carry unresolved actual performance evidence to final gate, revisit on regression. PHASE05_PRODUCT_PLAN.md R1 proposal/HTML layout only. Native implementation awaits UI approval; then shell, editor, TXT compatibility and atomic lifecycle/recovery, focused tests. Mac actual PHASE09. Main unchanged.

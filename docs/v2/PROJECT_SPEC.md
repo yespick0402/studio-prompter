@@ -236,3 +236,6 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 
 ## R10D2 accepted / R10 physical gate
 - Both OS 160/160 PASS, strict foreground geometry reuse actual 4305 blocks each, Windows/Mac first software pixel 25.68/84.64ms. Windows hosted single/eligible color/row/visible tracking goals observed; full build 1086.25ms still above <1s. Mac physical PHASE 09; targets remain open. Focused Windows physical v0.4.19 sample-only validation before further optimization or phase completion. No performance waiver, new GPU text rasterization, or formal release. STATUS and PHASE04_USER_TEST_PLAN contain current evidence and procedure.
+
+## PHASE04 subjective satisfaction / PHASE05 design R1
+- User reports overall performance satisfaction and asks next. Begin PHASE05 design review on v0.4.19 accepted CI baseline. No individual R10 physical metrics/checklist results or explicit numerical waiver, final outstanding checks remain open through PHASE09. New proposed product UI plan PHASE05_PRODUCT_PLAN.md, prior R5/R6/R7 rules retained. Native implementation after design approval.
