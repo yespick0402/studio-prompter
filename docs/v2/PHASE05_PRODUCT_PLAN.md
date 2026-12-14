@@ -56,3 +56,6 @@ Inspect professional dark style, toolbar order, editor/preview split, bottom pla
 
 ## PHASE05-03C2 candidate
 - C1 accepted both OS 52 native TXT/28 legacy/225 integration. v0.5.9 inert legacy HTML subset converter and additional tests; no executable import, exact text check, unsupported format warnings. Actual browser-derived fixtures, explicit Korean legacy encoding review, and native document capture/restore still pending. File lifecycle remains 05-04. CI pending.
+
+## PHASE05-03C3 candidate
+- C2 accepted both OS 52 TXT/51 legacy/225 integration. v0.5.10 explicit CP949/standard two-byte EUC-KR input, runtime no new dependencies, real Chromium DOM fixture generation from pinned actual writer functions and both OS native verification. No full legacy Electron execution or exact visual equivalence claim. CI pending, 05-03D native document integration next after gate.

@@ -1,4 +1,4 @@
-Studio Prompter PRO 2.0 — ENGINE LAB v0.5.9 (PHASE 05-03C2)
+Studio Prompter PRO 2.0 — ENGINE LAB v0.5.10 (PHASE 05-03C3)
 핵심 엔진 시험 전용. 실제 방송 및 업무 대본 사용 금지. 정식 배포 아님.
 Windows x64: ZIP 전체를 풀고 PrompterEngineLab.exe 실행. DLL과 platforms 폴더를 분리하지 마십시오. Qt/개발 환경 설치 불필요. Microsoft Visual C++ v14 x64 런타임이 없는 PC는 Microsoft 공식 재배포 패키지 설치 필요: https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist
 macOS: Apple Silicon, macOS 14.4 이상. ZIP 전체를 풀고 PrompterEngineLab.app 실행. ad-hoc 서명(Developer ID/공증 없음). Gatekeeper 경고가 발생할 수 있으며 시스템 보안 기능 전체 해제 금지.
@@ -65,3 +65,5 @@ PHASE 05-03B: 독립 TXT 코덱 자동 검사 후보. 실제 열기/저장 UI는
 PHASE 05-03C1: 기존 TXT 전체 설정 변환 자동 검사 후보. HTML 부분 서식 변환과 파일 UI 미구현. 기존 원본에 쓰지 않음. 사용자 테스트 불필요.
 
 PHASE 05-03C2: 기존 HTML 부분 서식을 허용 목록 파서로 해석하는 자동 검사 후보. 실제 편집기 및 파일 UI 미연결. 기존 원본에 쓰지 않음. 사용자 테스트 불필요.
+
+PHASE 05-03C3: 명시적 CP949/EUC-KR 읽기와 실제 Chromium DOM 기반 기존 저장 코드 검증. 앱 실행에 Python/Chrome 추가 설치 불필요. 실제 파일 UI는 아직 비활성화.

@@ -40,8 +40,34 @@ jobs:
           path: qt-notices/
           retention-days: 30
           if-no-files-found: error
+  legacy-dom-fixtures:
+    if: github.ref == 'refs/heads/v2-development'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 65b6b95e92f4c5094dcdb32f22959ffa83f81365
+          path: legacy-source
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+      - name: Generate real Chromium DOM legacy writer fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C legacy-source rev-parse HEAD)" = 65b6b95e92f4c5094dcdb32f22959ffa83f81365
+          python native/tools/generate_legacy_dom_fixtures.py legacy-source/index.html legacy-dom-fixtures/fixtures.json
+          sha256sum legacy-dom-fixtures/fixtures.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: legacy-dom-fixtures
+          path: legacy-dom-fixtures/
+          if-no-files-found: error
+          retention-days: 30
   build:
-    needs: source-notices
+    needs: [source-notices, legacy-dom-fixtures]
     if: github.ref == 'refs/heads/v2-development'
     strategy:
       fail-fast: false
@@ -57,6 +83,13 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+      - uses: actions/download-artifact@v4
+        with:
+          name: legacy-dom-fixtures
+          path: native-build/legacy-dom-fixtures
       - name: Install pinned Qt
         uses: jurplel/install-qt-action@v4
         with:
@@ -107,7 +140,7 @@ jobs:
       - name: Upload verified test package
         uses: actions/upload-artifact@v4
         with:
-          name: StudioPrompter-EngineLab-0.5.9-${{ matrix.target }}
+          name: StudioPrompter-EngineLab-0.5.10-${{ matrix.target }}
           path: package-out/
           if-no-files-found: error
           compression-level: 0

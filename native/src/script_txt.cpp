@@ -1,4 +1,5 @@
 #include "script_txt.hpp"
+#include "korean_codec.hpp"
 #include <QCryptographicHash>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -36,8 +37,13 @@ bool bodyValid(const QString &s){
     }
     return true;
 }
-bool readUnicode(const QByteArray &in,QString &out){
+bool readUnicode(const QByteArray &in,QString &out,TextEncoding encoding){
     if(in.size()>MaxFileBytes)return false;
+    if(encoding!=TextEncoding::Unicode){
+        if(!decodeKorean(in,out,encoding))return false;
+        if(!validUnicode(out))return false;
+        out=normalize(out);return true;
+    }
     if(in.startsWith(QByteArray::fromHex("fffe0000"))||in.startsWith(QByteArray::fromHex("0000feff")))return false;
     if(in.startsWith(QByteArray::fromHex("fffe"))||in.startsWith(QByteArray::fromHex("feff"))){
         const bool le=static_cast<unsigned char>(in.at(0))==0xff;
@@ -575,8 +581,8 @@ QJsonObject defaultSettings(){
     QJsonObject f{{"fontFamilies",QJsonArray{QStringLiteral("sans-serif")}},{"fontSize",45},{"sizeUnit","px"},{"weight",400},{"spacing",0},{"spacingType","absolute"},{"italic",false},{"underline",false},{"strike",false},{"foreground","#FFFFFFFF"},{"highlight",QJsonValue(QJsonValue::Null)}};
     return {{"defaultStyle",f},{"rowFactor",1.5},{"blankFactor",.3},{"alignment","center"},{"background","#FF000000"}};
 }
-DecodeResult decode(const QByteArray &bytes,bool forcePlain){
-    QString s;if(!readUnicode(bytes,s))return failure(QStringLiteral("invalid or unsupported encoding / file size"));
+DecodeResult decode(const QByteArray &bytes,bool forcePlain,TextEncoding encoding){
+    QString s;if(!readUnicode(bytes,s,encoding))return failure(QStringLiteral("invalid or unsupported encoding / file size"));
     if(forcePlain)return plain(s);
     // The last exact header is the only possible complete suffix: JSON strings
     // cannot contain literal LF and therefore cannot contain another header.
@@ -601,8 +607,8 @@ DecodeResult decode(const QByteArray &bytes,bool forcePlain){
     if(s.contains(End))return failure(QStringLiteral("orphan metadata footer; explicit plain import required"));
     return plain(s);
 }
-DecodeResult importLegacy(const QByteArray &bytes){
-    QString text;if(!readUnicode(bytes,text))return failure(QStringLiteral("invalid or unsupported legacy encoding / file size"));
+DecodeResult importLegacy(const QByteArray &bytes,TextEncoding encoding){
+    QString text;if(!readUnicode(bytes,text,encoding))return failure(QStringLiteral("invalid or unsupported legacy encoding / file size"));
     const auto compact=text.lastIndexOf(Compact),old=text.lastIndexOf(Old);
     const auto pos=std::max(compact,old);
     if(pos<0)return failure(QStringLiteral("legacy metadata marker not found"));
@@ -627,7 +633,7 @@ DecodeResult importLegacy(const QByteArray &bytes){
     DecodeResult d;d.kind=Kind::LegacyConverted;d.script.text=body;d.script.settings=settings;
     if(meta.contains("h")){
         if(!isCompact)warnings.append(QStringLiteral("older delimiter does not restore HTML; positional styles not imported"));
-        else if(meta.value("p").toString()!=body)warnings.append(QStringLiteral("legacy body changed; positional styles not imported"));
+        else if(normalize(meta.value("p").toString())!=body)warnings.append(QStringLiteral("legacy body changed; positional styles not imported"));
         else {
             double width=1920,raw=0;
             if(legacyScalar(config.toObject().value("canvasWidth"),raw)&&raw>=1&&raw<=16384)width=raw;

@@ -28,3 +28,6 @@ Direct GitHub connector analysis, source changes, tests, docs, version consisten
 
 ## PHASE05-03C2 candidate
 - C1 accepted v0.5.8 source 63f0713ced697c16812fd70c8c9c5904609bf3e0 run 49303744976 both OS CTest 3/3, TXT52, legacy28, integration225. C2 v0.5.9 adds inert bounded legacy HTML subset conversion, exact body comparison and atomic fallback; dual OS CI pending. Next after verified pass: remaining encoding compatibility (CP949/EUC-KR explicit choice, no guessing), actual writer/DOM fixture gate, then 05-03D native document integration. No original writes, no actual file UI, no physical test or performance waiver.
+
+## PHASE05-03C3 candidate
+- C2 accepted v0.5.9 source e717de8e2c8836a011a660c5f4209354f7d5d07f run 49305625508 both OS CTest 3/3, TXT52, legacy51, integration225. v0.5.10 candidate explicit Korean legacy decoding with build-time Python-generated strict mapping, no runtime Python; required real Chromium DOM writer fixture job pinned legacy source + native fixture CTest both OS. EUC-KR two-byte subset only, no auto guessing. Full Electron/user files, exact native screen fidelity and physical gates remain open. Next 05-03D native capture/restore after all CI evidence pass, then 05-04 safe file lifecycle. Main unchanged, no release.

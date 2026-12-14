@@ -83,6 +83,25 @@ int main(int argc,char **argv){
         }
         Script huge;huge.text=QString(MaxTextUnits+1,u'x');check(!encode(huge,false).ok()&&!decode(huge.text.toUtf8()).ok(),"document limit");
         check(!decode(QByteArray(MaxFileBytes+1,'x')).ok(),"file byte limit");
+
+        const auto kr=QByteArray::fromHex("c7d1b1db0d0a8141");
+        check(!decode(kr).ok(),"Korean bytes never guessed as Unicode");
+        auto cp=decode(kr,false,TextEncoding::CP949);
+        check(cp.kind==Kind::Plain&&cp.script.text==QStringLiteral("한글\n갂"),"explicit CP949 common and extended Hangul");
+        check(!decode(kr,false,TextEncoding::EUCKR).ok(),"EUC-KR rejects CP949 extension");
+        const auto eu=QByteArray::fromHex("c7d1b1db0d0ab0a1");
+        auto ek=decode(eu,false,TextEncoding::EUCKR);
+        check(ek.kind==Kind::Plain&&ek.script.text==QStringLiteral("한글\n가"),"explicit EUC-KR standard Hangul");
+        check(decode(eu,false,TextEncoding::CP949).script.text==ek.script.text,"shared Korean repertoire");
+        for(auto b:{QByteArray::fromHex("81"),QByteArray::fromHex("8130"),QByteArray::fromHex("ff"),QByteArray::fromHex("a1ff"),QByteArray::fromHex("efbbbf"),QByteArray::fromHex("fffe"),QByteArray("x\0y",3)})
+            check(!decode(b,false,TextEncoding::CP949).ok(),"invalid Korean bytes or Unicode BOM rejected");
+        check(!decode(QByteArray::fromHex("a1"),false,TextEncoding::EUCKR).ok(),"truncated EUC-KR");
+        check(encode(cp.script,false).bytes==QStringLiteral("한글\n갂").toUtf8(),"Korean import always exports canonical UTF8");
+        const auto legacy=QByteArray::fromHex("c7d1b1db0a0a2d2d2d205bc7c1b7d2c7c1c5cd20bcb3c1a4b0aa5d202d2d2d0a")+"{\"c\":{}}";
+        check(decode(legacy,false,TextEncoding::CP949).kind==Kind::LegacyNeedsConversion,"Korean legacy marker routed");
+        auto kl=importLegacy(legacy,TextEncoding::EUCKR);
+        check(kl.kind==Kind::LegacyConverted&&kl.script.text==QStringLiteral("한글")&&encode(kl.script,true).ok(),"EUC-KR legacy envelope converted");
+
         std::cout<<"TXT_CODEC_TESTS_PASS checks="<<checks<<"\n";return 0;
     }catch(const std::exception &e){std::cerr<<"TXT_CODEC_FAIL "<<e.what()<<"\n";return 1;}
 }

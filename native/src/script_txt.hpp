@@ -18,6 +18,8 @@ struct Script {
     QVector<CharacterRun> characterRuns;
     QVector<Paragraph> paragraphs;
 };
+// Never guess a Korean encoding from invalid UTF-8; caller selects explicitly.
+enum class TextEncoding { Unicode, CP949, EUCKR };
 enum class Kind { Error, Plain, Native, EditedBody, LegacyNeedsConversion, LegacyConverted };
 struct DecodeResult {
     Kind kind=Kind::Error;
@@ -33,8 +35,8 @@ struct EncodeResult {
 QString header();
 QString footer();
 QJsonObject defaultSettings();
-DecodeResult decode(const QByteArray &bytes,bool forcePlain=false);
+DecodeResult decode(const QByteArray &bytes,bool forcePlain=false,TextEncoding encoding=TextEncoding::Unicode);
 // Explicit legacy conversion, separate from native routing. Does not mutate files.
-DecodeResult importLegacy(const QByteArray &bytes);
+DecodeResult importLegacy(const QByteArray &bytes,TextEncoding encoding=TextEncoding::Unicode);
 EncodeResult encode(const Script &script,bool includeSettings);
 }

@@ -125,3 +125,6 @@
 
 ## PHASE05-03C2 candidate
 - C1 accepted v0.5.8 52/28/225 both OS. C2 v0.5.9 inert HTML subset conversion and regression tests; after dual OS pass finish remaining encoding/actual DOM fixture evidence before 05-03D. File lifecycle 05-04, physical gates unchanged.
+
+## PHASE05-03C3 candidate
+- C2 accepted v0.5.9 both OS 52/51/225. C3 v0.5.10 explicit Korean encoding and required real legacy writer DOM fixture gate, both OS CTest. After verified pass proceed 05-03D document integration, then 05-04 lifecycle. No main changes/performance waiver.
