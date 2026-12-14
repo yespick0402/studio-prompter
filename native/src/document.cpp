@@ -58,4 +58,53 @@ bool setBlankFactor(QTextDocument &doc,double value){
     doc.setProperty(GlobalBlankKey,QVariant(value));return true;
 }
 double rowFactor(const QTextBlock &b){auto f=b.blockFormat();return f.hasProperty(RowFactor)?f.doubleProperty(RowFactor):DefaultRowFactor;}
+QString decodeSearchField(const QString &value){
+    QString out;out.reserve(value.size());
+    for(qsizetype i=0;i<value.size();++i){
+        if(value[i]==QLatin1Char('\\')&&i+1<value.size()){
+            if(value[i+1]==QLatin1Char('n')){out+=QLatin1Char('\n');++i;continue;}
+            if(value[i+1]==QLatin1Char('\\')){out+=QLatin1Char('\\');++i;continue;}
+        }
+        out+=value[i];
+    }
+    return out;
+}
+QVector<LiteralMatch> findLiteralMatches(const QTextDocument &doc,const QString &needle,Qt::CaseSensitivity sensitivity){
+    QVector<LiteralMatch> matches;
+    if(needle.isEmpty()||needle.size()>1000000||doc.characterCount()>1000001)return matches;
+    QString raw=doc.toRawText();
+    raw.replace(QChar(QChar::ParagraphSeparator),QLatin1Char('\n'));
+    raw.replace(QChar(QChar::LineSeparator),QLatin1Char('\n'));
+    for(qsizetype at=0;;){
+        const auto found=raw.indexOf(needle,at,sensitivity);
+        if(found<0)break;
+        matches.append(LiteralMatch{int(found),int(needle.size())});at=found+needle.size();
+    }
+    return matches;
+}
+int replaceLiteralMatches(QTextDocument &doc,const QString &needle,const QString &replacement,Qt::CaseSensitivity sensitivity,int onlyStart){
+    if(doc.characterCount()>1000001||replacement.size()>1000000)return -1;
+    auto matches=findLiteralMatches(doc,needle,sensitivity);
+    if(onlyStart>=0){
+        const auto it=std::lower_bound(matches.cbegin(),matches.cend(),onlyStart,[](const LiteralMatch &a,int pos){return a.start<pos;});
+        if(it==matches.cend()||it->start!=onlyStart)return 0;
+        const auto selected=*it;matches={selected};
+    }
+    if(matches.isEmpty())return 0;
+    // Avoid an unbounded synchronous GUI edit or expansion. All-or-nothing.
+    const qint64 newLength=qint64(doc.characterCount()-1)+qint64(matches.size())*(qint64(replacement.size())-needle.size());
+    if(matches.size()>10000||newLength>1000000||newLength<0)return -1;
+    QTextCursor cursor(&doc);cursor.beginEditBlock();
+    // Work backwards so every original match offset stays valid.
+    for(auto it=matches.crbegin();it!=matches.crend();++it){
+        cursor.setPosition(it->start);
+        cursor.setPosition(it->start+1,QTextCursor::KeepAnchor);
+        const auto firstFormat=cursor.charFormat();
+        cursor.setPosition(it->start);cursor.setPosition(it->start+it->length,QTextCursor::KeepAnchor);
+        if(replacement.isEmpty())cursor.removeSelectedText();
+        else cursor.insertText(replacement,firstFormat);
+    }
+    cursor.endEditBlock();
+    return int(matches.size());
+}
 }

@@ -27,6 +27,25 @@ int main(int argc,char **argv){
         bool waveBound=true;
         for(unsigned cpu=0;cpu<=64;++cpu){auto p=chooseRasterPolicy(4305,cpu);waveBound=waveBound&&p.lanes*p.batchBlocks<=64&&p.lanes>=1&&p.lanes<=4;}
         check(waveBound,"adaptive batch waves never exceed 64 paragraphs");
+        QTextDocument searchDoc;searchDoc.setPlainText(QStringLiteral("가나다 ABC\nABC\n끝😀"));
+        check(decodeSearchField(QStringLiteral("ABC\\nABC"))==QStringLiteral("ABC\nABC")&&decodeSearchField(QStringLiteral("\\\\n"))==QStringLiteral("\\n"),"literal search escape syntax");
+        const auto match=findLiteralMatches(searchDoc,QStringLiteral("abc\nABC"));
+        check(match.size()==1&&match.front().start==4&&match.front().length==7,"literal newline search preserves UTF-16 positions");
+        check(findLiteralMatches(searchDoc,QStringLiteral("abc"),Qt::CaseSensitive).isEmpty()&&findLiteralMatches(searchDoc,QStringLiteral("abc")).size()==2,"literal case sensitivity");
+        check(findLiteralMatches(searchDoc,QStringLiteral("😀")).size()==1&&findLiteralMatches(searchDoc,QStringLiteral("😀")).front().length==2,"literal surrogate pair search");
+        QTextCharFormat red;red.setForeground(QColor(Qt::red));applyCharacter(searchDoc,select(searchDoc,4,5),red);
+        QTextCharFormat blue;blue.setForeground(QColor(Qt::blue));applyCharacter(searchDoc,select(searchDoc,8,9),blue);
+        searchDoc.clearUndoRedoStacks();const auto searchOriginal=searchDoc.toPlainText();
+        check(replaceLiteralMatches(searchDoc,QStringLiteral("ABC"),QStringLiteral("한"))==2&&searchDoc.toPlainText()==QStringLiteral("가나다 한\n한\n끝😀"),"replace literal all");
+        check(charAt(searchDoc,4).foreground().color()==QColor(Qt::red)&&charAt(searchDoc,6).foreground().color()==QColor(Qt::blue),"replacement inherits first match character format");
+        searchDoc.undo();check(searchDoc.toPlainText()==searchOriginal&&!searchDoc.isUndoAvailable()&&charAt(searchDoc,4).foreground().color()==QColor(Qt::red),"replace all one undo including formatting");
+        searchDoc.redo();check(searchDoc.toPlainText()==QStringLiteral("가나다 한\n한\n끝😀"),"replace all redo");
+        check(replaceLiteralMatches(searchDoc,QStringLiteral("한"),QStringLiteral("X"),Qt::CaseSensitive,5)==0,"reject stale replace-one offset");
+        check(replaceLiteralMatches(searchDoc,QStringLiteral("한\n한"),QStringLiteral("새\n줄"),Qt::CaseSensitive)==1&&searchDoc.toPlainText()==QStringLiteral("가나다 새\n줄\n끝😀"),"replace across newline");
+        QTextDocument repetitive;repetitive.setPlainText(QString(10001,QLatin1Char('a')));
+        check(replaceLiteralMatches(repetitive,QStringLiteral("a"),QStringLiteral("b"))==-1&&repetitive.toPlainText()==QString(10001,QLatin1Char('a')),"replace safety limit is all or nothing");
+        QTextDocument expansion;expansion.setPlainText(QStringLiteral("aa"));
+        check(replaceLiteralMatches(expansion,QStringLiteral("a"),QString(500001,QLatin1Char('b')))==-1&&expansion.toPlainText()==QStringLiteral("aa"),"replace rejects oversized result");
         TickTiming timing;timing.observeStages({1,2,3,4,5});timing.observeGap(8,true);timing.observeGap(250,true);
         check(timing.playingGaps==0&&timing.pausedGaps==0&&timing.maxTick==15,"timing normal and threshold gaps");
         timing.observeGap(251,false);timing.observeStages({2,3,4,5,6});timing.observeGap(350,true);

@@ -52,6 +52,7 @@
 #include <QScrollBar>
 #include <QWheelEvent>
 #include <QKeySequence>
+#include <QShortcut>
 #include <array>
 #include <QClipboard>
 #include <QFile>
@@ -164,7 +165,7 @@ static QStringList mixedFieldNames(const MixedFields &mixed){
 class Lab final : public QWidget {
 public:
     Lab(){
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.0"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.1"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *header=new QHBoxLayout;header->setSpacing(7);main->addLayout(header);
@@ -204,7 +205,7 @@ public:
         auto *editorLayout=new QVBoxLayout(editorPane);editorLayout->setContentsMargins(0,0,0,0);editorLayout->setSpacing(4);
         auto *editorOptions=new QHBoxLayout;editorOptions->setContentsMargins(8,3,8,3);
         auto *editorTitle=new QLabel(QStringLiteral("대본 편집"));editorTitle->setObjectName("paneTitle");editorOptions->addWidget(editorTitle);editorOptions->addStretch();
-        auto *findButton=new QPushButton(QStringLiteral("찾기 / 바꾸기"));findButton->setEnabled(false);findButton->setToolTip(QStringLiteral("PHASE 05-02에서 구현"));editorOptions->addWidget(findButton);
+        auto *findButton=new QPushButton(QStringLiteral("찾기 / 바꾸기"));findButton->setObjectName("showFind");editorOptions->addWidget(findButton);
         followEditorToggle_=new QCheckBox(QStringLiteral("재생 중 편집창 따라가기"));
         followEditorToggle_->setObjectName("followEditor");followEditorToggle_->setChecked(true);
         followEditorToggle_->setToolTip(QStringLiteral("끄면 재생 중 편집창을 자유롭게 스크롤할 수 있습니다. 켜면 현재 읽는 줄을 중앙으로 추적합니다. 정지 중 동기화와 송출에는 영향을 주지 않습니다."));
@@ -214,7 +215,41 @@ public:
         QFont start=QApplication::font();start.setPixelSize(45);editor_->document()->setDefaultFont(start);
         editor_->setPlainText(QStringLiteral("안녕하세요. 여러분.\n오늘 방송을 시작하겠습니다.\n\n이 문장은 글자별 서식을 시험하는 문장입니다.\n\n여러분과 함께하는 시간을 소개합니다.\n한글과 English 123을 함께 확인합니다.\n마지막 문장입니다."));
         applyAlignment(*editor_->document(),QTextCursor(editor_->document()),Qt::AlignHCenter);
-        editor_->setObjectName("scriptEditor");editorLayout->addWidget(editor_,1);
+        editor_->setObjectName("scriptEditor");
+        findPanel_=new QWidget;findPanel_->setObjectName("findPanel");
+        auto *findLayout=new QVBoxLayout(findPanel_);findLayout->setContentsMargins(6,2,6,2);findLayout->setSpacing(4);
+        auto *queryRow=new QHBoxLayout;findLayout->addLayout(queryRow);
+        findQuery_=new QLineEdit;findQuery_->setObjectName("findQuery");findQuery_->setMaxLength(4096);findQuery_->setMinimumWidth(70);
+        findQuery_->setPlaceholderText(QStringLiteral("찾을 내용"));findQuery_->setToolTip(QStringLiteral("줄바꿈: \\n · 역슬래시: \\\\ · 일반 문자열 검색"));
+        queryRow->addWidget(findQuery_,1);
+        auto *prevMatch=new QPushButton(QStringLiteral("이전"));prevMatch->setObjectName("findPrevious");queryRow->addWidget(prevMatch);
+        auto *nextMatch=new QPushButton(QStringLiteral("다음"));nextMatch->setObjectName("findNext");queryRow->addWidget(nextMatch);
+        findCase_=new QCheckBox(QStringLiteral("대소문자"));findCase_->setObjectName("findCase");queryRow->addWidget(findCase_);
+        auto *closeFind=new QPushButton(QStringLiteral("닫기"));closeFind->setObjectName("closeFind");queryRow->addWidget(closeFind);
+        auto *replaceRow=new QHBoxLayout;findLayout->addLayout(replaceRow);
+        findReplacement_=new QLineEdit;findReplacement_->setObjectName("findReplacement");findReplacement_->setMaxLength(4096);findReplacement_->setMinimumWidth(70);
+        findReplacement_->setPlaceholderText(QStringLiteral("바꿀 내용 (빈칸: 삭제)"));findReplacement_->setToolTip(findQuery_->toolTip());replaceRow->addWidget(findReplacement_,1);
+        auto *replaceOne=new QPushButton(QStringLiteral("바꾸기"));replaceOne->setObjectName("replaceOne");replaceRow->addWidget(replaceOne);
+        auto *replaceAll=new QPushButton(QStringLiteral("모두 바꾸기"));replaceAll->setObjectName("replaceAll");replaceRow->addWidget(replaceAll);
+        findResult_=new QLabel;findResult_->setObjectName("findResult");findResult_->setWordWrap(true);findLayout->addWidget(findResult_);
+        editorLayout->addWidget(findPanel_);findPanel_->hide();editorLayout->addWidget(editor_,1);
+        findRefresh_.setSingleShot(true);findRefresh_.setInterval(120);
+        connect(&findRefresh_,&QTimer::timeout,this,[this]{refreshFindResult();});
+        auto queueFind=[this]{if(findPanel_->isVisible())findRefresh_.start();};
+        connect(findQuery_,&QLineEdit::textChanged,this,queueFind);
+        connect(findCase_,&QCheckBox::toggled,this,queueFind);
+        connect(editor_->document(),&QTextDocument::contentsChanged,this,queueFind);
+        connect(editor_,&QTextEdit::selectionChanged,this,queueFind);
+        connect(findButton,&QPushButton::clicked,this,[this]{openFind();});
+        connect(closeFind,&QPushButton::clicked,this,[this]{findPanel_->hide();findRefresh_.stop();editor_->setFocus();});
+        connect(prevMatch,&QPushButton::clicked,this,[this]{navigateFind(true);});
+        connect(nextMatch,&QPushButton::clicked,this,[this]{navigateFind(false);});
+        connect(findQuery_,&QLineEdit::returnPressed,this,[this]{navigateFind(false);});
+        auto *previousKey=new QShortcut(QKeySequence(Qt::SHIFT|Qt::Key_Return),findQuery_);previousKey->setContext(Qt::WidgetShortcut);
+        connect(previousKey,&QShortcut::activated,this,[this]{navigateFind(true);});
+        connect(replaceOne,&QPushButton::clicked,this,[this]{replaceFind(false);});
+        connect(replaceAll,&QPushButton::clicked,this,[this]{replaceFind(true);});
+        auto *findKey=new QShortcut(QKeySequence(QKeySequence::Find),this);connect(findKey,&QShortcut::activated,this,[this]{if(!QApplication::activeModalWidget())openFind();});
         editorPane_=editorPane;split_->addWidget(editorPane_);
         previewPane_=new QWidget;previewPane_->setObjectName("previewPane");auto *previewLayout=new QVBoxLayout(previewPane_);
         previewLayout->setContentsMargins(0,0,0,0);previewLayout->setSpacing(4);
@@ -341,6 +376,51 @@ protected:
         return false;
     }
 private:
+    Qt::CaseSensitivity findSensitivity()const{return findCase_->isChecked()?Qt::CaseSensitive:Qt::CaseInsensitive;}
+    QString findNeedle()const{return decodeSearchField(findQuery_->text());}
+    QVector<LiteralMatch> currentMatches()const{return findLiteralMatches(*editor_->document(),findNeedle(),findSensitivity());}
+    int selectedMatch(const QVector<LiteralMatch> &matches)const{
+        const auto cursor=editor_->textCursor();if(!cursor.hasSelection())return -1;
+        auto it=std::lower_bound(matches.cbegin(),matches.cend(),cursor.selectionStart(),[](const LiteralMatch &a,int pos){return a.start<pos;});
+        if(it==matches.cend()||it->start!=cursor.selectionStart()||it->length!=cursor.selectionEnd()-cursor.selectionStart())return -1;
+        return int(it-matches.cbegin());
+    }
+    void refreshFindResult(){
+        if(!findPanel_->isVisible())return;
+        if(findNeedle().isEmpty()){findResult_->setText(QStringLiteral("일반 문자열 검색 · 줄바꿈 \\n · 역슬래시 \\\\"));return;}
+        const auto matches=currentMatches();const int index=selectedMatch(matches);
+        findResult_->setText(matches.isEmpty()?QStringLiteral("검색 결과 없음"):QStringLiteral("%1 / %2개").arg(index<0?QStringLiteral("—"):QString::number(index+1)).arg(matches.size()));
+    }
+    void openFind(){
+        if(workspaceMode_==2)setWorkspaceMode(0);
+        findPanel_->show();findQuery_->setFocus();findQuery_->selectAll();refreshFindResult();
+    }
+    void navigateFind(bool backwards){
+        const auto matches=currentMatches();
+        if(matches.isEmpty()){refreshFindResult();return;}
+        const auto cursor=editor_->textCursor();
+        const int pos=backwards?cursor.selectionStart():cursor.selectionEnd();
+        auto it=std::lower_bound(matches.cbegin(),matches.cend(),pos,[](const LiteralMatch &a,int offset){return a.start<offset;});
+        if(backwards){if(it==matches.cbegin())it=matches.cend();--it;}
+        else if(it==matches.cend())it=matches.cbegin();
+        QTextCursor selected(editor_->document());selected.setPosition(it->start);selected.setPosition(it->start+it->length,QTextCursor::KeepAnchor);
+        // Don't move the reading anchor during playback. Paused navigation
+        // explicitly follows the selected match, even when the find bar has focus.
+        editor_->setTextCursor(selected);editor_->ensureCursorVisible();
+        followEditor(it->start);refreshDisplay();refreshFindResult();
+    }
+    void replaceFind(bool all){
+        if(findNeedle().isEmpty()){refreshFindResult();return;}
+        int only=-1;
+        if(!all){const auto matches=currentMatches();const int index=selectedMatch(matches);
+            if(index<0){navigateFind(false);return;}only=matches[index].start;
+        }
+        const int count=replaceLiteralMatches(*editor_->document(),findNeedle(),decodeSearchField(findReplacement_->text()),findSensitivity(),only);
+        findRefresh_.stop();
+        if(count<0){findResult_->setText(QStringLiteral("변경 취소: 최대 10,000건 / 문서 100만 UTF-16 단위"));return;}
+        const auto remaining=currentMatches();
+        findResult_->setText(QStringLiteral("%1개 변경 · 남은 검색 결과 %2개").arg(count).arg(remaining.size()));
+    }
     void setWorkspaceMode(int mode){
         if(mode<0||mode>2)return;
         if(workspaceMode_==0&&mode!=0)splitSizes_=split_->sizes();
@@ -684,6 +764,7 @@ private:
     TickTiming timing_;double statusElapsed_=.10,metricsElapsed_=.25;
     QColor background_=Qt::black;bool toolbarRefreshQueued_=false;
     QCheckBox *followEditorToggle_=nullptr;
+    QWidget *findPanel_=nullptr;QLineEdit *findQuery_=nullptr,*findReplacement_=nullptr;QCheckBox *findCase_=nullptr;QLabel *findResult_=nullptr;QTimer findRefresh_;
     QSplitter *split_=nullptr;QWidget *editorPane_=nullptr,*previewPane_=nullptr;QButtonGroup *viewModes_=nullptr;QDialog *diagnostics_=nullptr;
     QList<int> splitSizes_;int workspaceMode_=0;
     LineKeys lineKeys_;QLabel *keyHint_=nullptr;bool syncing_=false;int pendingFollow_=-1;double followElapsed_=0;
@@ -1188,6 +1269,26 @@ int Lab::integration(QTextStream &log){
         check(!diagnostic.contains(editor_->toPlainText()),"diagnostics excludes script text");
         log<<"METRIC gui_max_gap_ms="<<timing_.maxGap<<" gui_max_tick_ms="<<timing_.maxTick<<" playing_gaps="<<timing_.playingGaps<<" paused_gaps="<<timing_.pausedGaps<<" max_toolbar_ms="<<timing_.maxToolbar<<" max_capture_ms="<<timing_.maxCapture<<"\n";
         playback_.pause();output_->close();
+        editor_->setPlainText(QStringLiteral("가나다 ABC\nABC\n끝"));
+        check(waitLayout(),"find fixture layout ready");
+        select(0,0);button("showFind")->click();
+        auto *query=findChild<QLineEdit*>("findQuery");auto *replacement=findChild<QLineEdit*>("findReplacement");
+        query->setText(QStringLiteral("abc"));button("findNext")->click();
+        check(findPanel_->isVisible()&&editor_->textCursor().selectionStart()==4&&selectedMatch(currentMatches())==0,"find case-insensitive first match");
+        button("findNext")->click();check(editor_->textCursor().selectionStart()==8&&selectedMatch(currentMatches())==1,"find next match");
+        button("findNext")->click();check(editor_->textCursor().selectionStart()==4,"find wraps forward");
+        button("findPrevious")->click();check(editor_->textCursor().selectionStart()==8,"find wraps backward");
+        query->setText(QStringLiteral("ABC\\nABC"));select(0,0);button("findNext")->click();
+        check(editor_->textCursor().selectionStart()==4&&editor_->textCursor().selectionEnd()==11,"find across paragraph boundary");
+        query->setText(QStringLiteral("ABC"));replacement->setText(QStringLiteral("가"));
+        const auto oldFindText=editor_->toPlainText();button("replaceAll")->click();
+        check(editor_->toPlainText()==QStringLiteral("가나다 가\n가\n끝")&&waitLayout(),"replace all publishes new document");
+        editor_->undo();check(editor_->toPlainText()==oldFindText&&waitLayout(),"replace all one undo restores document");
+        editor_->redo();check(editor_->toPlainText()==QStringLiteral("가나다 가\n가\n끝")&&waitLayout(),"replace all redo publishes again");
+        query->setText(QStringLiteral("가"));replacement->setText(QStringLiteral("나"));select(0,0);
+        button("replaceOne")->click();check(editor_->toPlainText()==QStringLiteral("가나다 가\n가\n끝")&&selectedMatch(currentMatches())==0,"replace one without selected match only navigates");
+        button("replaceOne")->click();check(editor_->toPlainText()==QStringLiteral("나나다 가\n가\n끝"),"replace selected match only");
+        button("closeFind")->click();check(!findPanel_->isVisible(),"find panel closes");
         // Destructor cancels and joins in-flight worker; CI process exit is the final check.
         editor_->setPlainText(text+" FINAL");startLayout();
         log<<"INTEGRATION_PASS checks="<<checks<<"\n";log.flush();return 0;

@@ -23,3 +23,6 @@ Inspect professional dark style, toolbar order, editor/preview split, bottom pla
 
 ## R1 direction accepted / PHASE05-01 candidate
 - User next instruction accepted direction. v0.5.0 shell implemented, two toolbar rows for fit, no dummy time readouts, file/search disabled, settings category placeholders, diagnostic dialog, three workspace modes. Detailed visual polish, true editor/file/timing/monitor functionality remain in scheduled phases. CI pending, no final visual or numeric performance acceptance.
+
+## PHASE05-02A candidate
+- v0.5.0 accepted both OS 167/167; v0.5.1 implements E03 literal find/replace with exact UTF16 offsets and one undoable batch, max 10000 matches/1M result. Ctrl/Cmd+F, inline panel, previous/next, case and newline search. No fake file/zoom functions; follow B/C for whole-format history, clipboard/IME and independent zoom. CI pending; see STATUS.

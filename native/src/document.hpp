@@ -3,6 +3,7 @@
 #include <QTextCursor>
 #include <QTextCharFormat>
 #include <QTextBlockFormat>
+#include <QVector>
 
 namespace prompter {
 constexpr int RowFactor = QTextFormat::UserProperty+2;
@@ -15,4 +16,12 @@ void applyAlignment(QTextDocument &doc,QTextCursor cursor,Qt::Alignment value);
 bool setBlankFactor(QTextDocument &doc,double value);
 double blankFactor(const QTextDocument &doc);
 double rowFactor(const QTextBlock &block);
+// Literal, nonoverlapping UTF-16 matches. Paragraph/soft line separators
+// map to LF without changing cursor offsets. No regex or rich markup.
+QString decodeSearchField(const QString &value);
+struct LiteralMatch {int start=0,length=0;};
+QVector<LiteralMatch> findLiteralMatches(const QTextDocument &doc,const QString &needle,Qt::CaseSensitivity sensitivity=Qt::CaseInsensitive);
+// -1: safety limit, no mutation; 0: no match; positive: replacements.
+// onlyStart >= 0 requires an exact current match at that position.
+int replaceLiteralMatches(QTextDocument &doc,const QString &needle,const QString &replacement,Qt::CaseSensitivity sensitivity=Qt::CaseInsensitive,int onlyStart=-1);
 }

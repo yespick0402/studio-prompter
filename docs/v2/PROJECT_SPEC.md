@@ -242,3 +242,6 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 
 ## PHASE05-01 candidate
 - User next instruction accepts R1 direction. v0.5.0 native product shell, existing core unchanged, dark theme, split/view modes, compact diagnostic dialog/settings categories, left/right alignment. Unimplemented file/search actions disabled, later phase features clearly marked. No final UI approval or release. CI pending. STATUS details.
+
+## PHASE05-01 accepted / PHASE05-02A candidate
+- v0.5.0 both OS 167/167 accepted. v0.5.1 native literal find/replace, newline escape and case/wrap, one edit block for replace-all, limits and exact selection. No changes to core renderer; full style history, independent zoom and paste follow. CI pending. STATUS evidence.

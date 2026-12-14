@@ -95,3 +95,6 @@
 
 ## PHASE05-01 candidate
 - R1 design direction accepted by next instruction. Implement native shell on v0.4.19 verified core, v0.5.0 candidate, both OS CI plus existing engine regressions. Following 05-02 editor functions, 05-03 TXT, 05-04 lifecycle/recovery, 05-05 Windows physical. Mac physical PHASE09, quantitative R10 still tracked.
+
+## PHASE05-01 accepted / PHASE05-02A candidate
+- Both OS 167/167. Split 05-02 into A find/replace, B complete undo/redo and editing/clipboard safety, C independent zoom and further IME/editor regression as needed. Each requires dual OS CI. File/TXT and recovery remain 05-03/04. Windows consolidated physical later; Mac PHASE09. No performance waiver.
