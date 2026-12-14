@@ -298,3 +298,6 @@ Engine Lab 0.4.4 · Qt 6.12.1 · windows
 9. 반전 중 프리뷰 정상 방향 유지
 10. 10만 자 전체 자간 변경 계산 중 메인 프로그램 X 종료 및 다시 실행
 11. 5분 재생 후 진단 및 체감 끊김
+
+## R5 CI checkpoint (2026-12-14)
+- Source 137a2de78d049422ecc482de325f4d3e0ffa3d53; run https://github.com/yespick0402/studio-prompter/actions/runs/49192056820. Observed source-notices completed/success; build (macos-15, clang_64, mac-arm64) in_progress/pending; build (windows-2022, win64_msvc2022_64, windows-x64) in_progress/pending. Qt source verified, main verified unchanged. No R5 package accepted until both native extracted-app integration and core regression and integrity checks pass. R4 remains last verified sample test package. Next inspect actual new policy assertions, especially global blank/new Enter, signed pause/resume and all flip pixel probes; record hashes and artifacts before providing R5 test. R4 Windows successes are retained, 25 exit test clarification and changed behavior only require focused retesting, actual Mac/performance still open.
