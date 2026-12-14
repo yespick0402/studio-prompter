@@ -1,4 +1,4 @@
-Studio Prompter PRO 2.0 — ENGINE LAB v0.5.12 (PHASE 05-03D1)
+Studio Prompter PRO 2.0 — ENGINE LAB v0.5.13 (PHASE 05-03D1)
 핵심 엔진 시험 전용. 실제 방송 및 업무 대본 사용 금지. 정식 배포 아님.
 Windows x64: ZIP 전체를 풀고 PrompterEngineLab.exe 실행. DLL과 platforms 폴더를 분리하지 마십시오. Qt/개발 환경 설치 불필요. Microsoft Visual C++ v14 x64 런타임이 없는 PC는 Microsoft 공식 재배포 패키지 설치 필요: https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist
 macOS: Apple Silicon, macOS 14.4 이상. ZIP 전체를 풀고 PrompterEngineLab.app 실행. ad-hoc 서명(Developer ID/공증 없음). Gatekeeper 경고가 발생할 수 있으며 시스템 보안 기능 전체 해제 금지.
@@ -71,3 +71,5 @@ PHASE 05-03C3: 명시적 CP949/EUC-KR 읽기와 실제 Chromium DOM 기반 기�
 PHASE 05-03D1: 실제 QTextDocument 읽기 전용 캡처와 분리 문서 복원 자동 검사 후보. 실제 편집창 교체 및 저장/열기 버튼은 아직 연결하지 않음.
 
 PHASE 05-03D2: live editor memory-only capture/validated replacement, undo-aware global baseline and signal rebinding. File actions remain disabled until 05-04; no user test required.
+
+PHASE 05-03D3: canonical native recapture, independent full row geometry/pixel comparison, actual preview/output pixel comparison, pure UTF8 export contract. File buttons remain disabled until 05-04.

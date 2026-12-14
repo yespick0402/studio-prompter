@@ -7,6 +7,9 @@
 #include <QJsonArray>
 #include <QLinearGradient>
 #include <QElapsedTimer>
+#include <QFile>
+#include <QJsonDocument>
+#include <cmath>
 #include <iostream>
 #include <stdexcept>
 using namespace prompter;
@@ -82,6 +85,63 @@ int main(int argc,char **argv){
             Script s;s.text=t;s.settings=base.settings;auto staged=stageDocument(s,base);
             check(staged.ok()&&captureDocument(*staged.document,{staged.settings},staged.background).script.text==t,"empty whitespace and terminal paragraphs");
         }
+
+        const auto plainBytes=exportPlainDocument(live);
+        check(plainBytes.ok()&&plainBytes.bytes==text.toUtf8()&&live.toRawText()==raw&&live.revision()==before&&live.isModified()==dirty&&live.isUndoAvailable()==undo&&live.isRedoAvailable()==redo,"plain export exact raw UTF8 and read-only");
+        check(exportPlainDocument(unsupported).ok()&&exportPlainDocument(unsupported).bytes=="x","plain export independent of unsupported character style");
+        // Compare independent full builds, not cache identity or reused rows.
+        auto compareRaster=[&](const QTextDocument &a,const QTextDocument &b){
+            const auto x=buildLayout(a,101),y=buildLayout(b,102);
+            check(x->rasterComplete&&y->rasterComplete&&x->rows.size()==y->rows.size()&&std::abs(x->end-y->end)<1e-7,"fresh layout total geometry");
+            int ink=0;
+            for(qsizetype i=0;i<x->rows.size();++i){
+                const auto &p=x->rows[i],&q=y->rows[i];
+                if(p.offset!=q.offset||p.length!=q.length||p.blank!=q.blank||p.enter!=q.enter||
+                    std::abs(p.y-q.y)>1e-7||std::abs(p.height-q.height)>1e-7||std::abs(p.naturalHeight-q.naturalHeight)>1e-7||
+                    std::abs(p.enterX-q.enterX)>1e-7||p.rasterHeight!=q.rasterHeight){
+                    std::cerr<<"ROW_GEOMETRY_DIFF index="<<i<<" offsets="<<p.offset<<","<<q.offset<<" heights="<<p.height<<","<<q.height<<"\n";
+                    throw std::runtime_error("fresh row geometry mismatch");
+                }
+                const auto pi=p.image(x->width),qi=q.image(y->width);
+                if(pi!=qi){std::cerr<<"ROW_PIXEL_DIFF index="<<i<<"\n";throw std::runtime_error("fresh row raster mismatch");}
+                if(!pi.isNull())++ink;
+            }
+            check(ink>0,"fresh row rasters exactly equal and nonempty");
+            std::cout<<"DOCUMENT_RENDER_MATCH rows="<<x->rows.size()<<" ink_rows="<<ink<<"\n";
+        };
+        compareRaster(live,d);
+        Script styled;styled.settings=defaultSettings();styled.text=QStringLiteral("첫 줄 ABC 123 😀\n\n두 번째 줄 ");
+        styled.text+=QStringLiteral("긴 문장 한글 English 123 ").repeated(8);styled.text+=QStringLiteral("\n마지막\n");
+        auto styledFont=styled.settings->value("defaultStyle").toObject();styledFont.insert("foreground","#FF20D040");styledFont.insert("fontSize",45);styledFont.insert("weight",700);styled.settings->insert("defaultStyle",styledFont);
+        styled.settings->insert("background","#FF123456");
+        styled.characterRuns={{0,2,QJsonObject{{"foreground","#FFFF3333"},{"fontSize",56},{"sizeUnit","px"},{"weight",400},{"italic",true}}},
+            {3,3,QJsonObject{{"highlight","#802080FF"},{"underline",true},{"strike",true},{"spacing",3},{"spacingType","absolute"}}},
+            {7,3,QJsonObject{{"foreground",QJsonValue(QJsonValue::Null)}}}};
+        styled.paragraphs={{0,QJsonObject{{"alignment","right"},{"rowFactor",2.1}}},{1,QJsonObject{{"rowFactor",2.5},{"initialStyle",QJsonObject{{"fontSize",63},{"sizeUnit","px"}}}}}};
+        auto sd=stageDocument(styled,base);check(sd.ok(),"mixed long wrapping fixture staged");
+        auto canonical=captureDocument(*sd.document,liveBaseline(*sd.document,sd.background),sd.background);
+        check(canonical.ok(),"mixed fixture canonical capture");
+        auto bytes=encode(canonical.script,true);auto rd=stageDocument(decode(bytes.bytes).script,base);
+        check(bytes.ok()&&rd.ok(),"mixed fixture native restoration");
+        auto canonical2=captureDocument(*rd.document,liveBaseline(*rd.document,rd.background),rd.background);
+        check(canonical2.ok()&&encode(canonical2.script,true).bytes==bytes.bytes,"solid global sparse overrides canonical roundtrip");
+        compareRaster(*sd.document,*rd.document);
+        check(argc==2,"actual DOM fixtures supplied to document tests");
+        QFile fixtures(app.arguments().at(1));check(fixtures.open(QIODevice::ReadOnly),"actual DOM fixture file opened");
+        auto fixtureDoc=QJsonDocument::fromJson(fixtures.readAll());
+        check(fixtureDoc.isArray()&&fixtureDoc.array().size()==5,"five actual legacy writer fixtures for Qt stage");
+        for(auto entry:fixtureDoc.array()){
+            auto e=entry.toObject();auto old=importLegacy(e.value("txt").toString().toUtf8());
+            auto first=stageDocument(old.script,base);
+            check(old.ok()&&first.ok(),"actual legacy writer converted to real Qt document");
+            auto cc=captureDocument(*first.document,liveBaseline(*first.document,first.background),first.background);
+            auto bb=encode(cc.script,true);auto second=stageDocument(decode(bb.bytes).script,base);
+            check(cc.ok()&&bb.ok()&&second.ok()&&cc.script.text==old.script.text,"actual legacy writer native roundtrip through Qt");
+            auto rr=captureDocument(*second.document,liveBaseline(*second.document,second.background),second.background);
+            check(rr.ok()&&encode(rr.script,true).bytes==bb.bytes,"actual legacy writer canonical recapture");
+            compareRaster(*first.document,*second.document);
+        }
+
         Script large;large.text=QString(100000,u'가');large.settings=base.settings;
         QElapsedTimer timer;timer.start();auto largeDoc=stageDocument(large,base);auto largeCap=largeDoc.ok()?captureDocument(*largeDoc.document,{largeDoc.settings},largeDoc.background):CaptureResult{};
         check(largeDoc.ok()&&largeCap.ok()&&largeCap.script.text==large.text,"100k detached document roundtrip");

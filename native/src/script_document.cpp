@@ -77,7 +77,10 @@ bool charValue(const QTextCharFormat &f,const QJsonObject &base,const QFont &def
     for(const auto &entry:{std::pair<const char *,int>{"foreground",QTextFormat::ForegroundBrush},{"highlight",QTextFormat::BackgroundBrush}}){
         const auto b=entry.second==QTextFormat::ForegroundBrush?f.foreground():f.background();
         auto v=brushValue(b);if(v.isUndefined())return false;
-        if(f.hasProperty(entry.second)||v!=base.value(entry.first))out.insert(entry.first,v);
+        // Canonical sparse brushes: an explicit same-as-global brush has
+        // identical supported semantics to the inherited one after restore.
+        // Missing/NoBrush against a solid global is an explicit override.
+        if(v!=base.value(entry.first))out.insert(entry.first,v);
     }
     return true;
 }
@@ -122,8 +125,9 @@ DocumentBaseline liveBaseline(const QTextDocument &doc,const QColor &background)
     auto s=defaultSettings();auto f=fontValue(doc.defaultFont());
     const auto brushes=globalBrushFormat(doc);
     const auto fg=brushValue(brushes.foreground()),bg=brushValue(brushes.background());
-    if(!fg.isUndefined())f.insert("foreground",fg);
-    if(!bg.isUndefined())f.insert("highlight",bg);
+    // Inserting Undefined removes the key; schema validation then refuses
+    // an unsupported global brush instead of silently using synthetic defaults.
+    f.insert("foreground",fg);f.insert("highlight",bg);
     s.insert("defaultStyle",f);s.insert("rowFactor",globalRowFactor(doc));s.insert("alignment",alignValue(globalAlignment(doc)));
     s.insert("blankFactor",blankFactor(doc));s.insert("background",background.name(QColor::HexArgb).toUpper());
     return {s};
@@ -174,6 +178,22 @@ CaptureResult captureDocument(const QTextDocument &doc,const DocumentBaseline &b
     if(s.text!=raw)return capError(QStringLiteral("raw document text mismatch"));
     const auto check=encode(s,true);if(!check.ok())return capError(check.diagnostic);
     CaptureResult result;result.script=std::move(s);return result;
+}
+EncodeResult exportPlainDocument(const QTextDocument &doc){
+    if(doc.characterCount()>MaxTextUnits+1||!doc.rootFrame()->childFrames().isEmpty())
+        return {{},QStringLiteral("unsupported document structure or size")};
+    Script s;s.text.reserve(doc.characterCount()-1);
+    for(auto b=doc.begin();b.isValid();b=b.next()){
+        if(b.textList()||b.position()!=s.text.size())
+            return {{},QStringLiteral("unsupported document structure or offsets")};
+        const auto text=b.text();
+        if(text.contains(QChar(0x2028))||text.contains(QChar(0x2029)))
+            return {{},QStringLiteral("unsupported soft line separator")};
+        s.text+=text;if(b.next().isValid())s.text+=u'\n';
+    }
+    auto raw=doc.toRawText();raw.replace(QChar(0x2029),u'\n');
+    if(s.text!=raw)return {{},QStringLiteral("raw document text mismatch")};
+    return encode(s,false);
 }
 StagedDocument stageDocument(const Script &input,const DocumentBaseline &plainBaseline){
     Script s=input;

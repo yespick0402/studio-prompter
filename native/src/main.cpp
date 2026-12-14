@@ -255,7 +255,7 @@ private:
 class Lab final : public QWidget {
 public:
     Lab(){
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.12"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.13"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *header=new QHBoxLayout;header->setSpacing(7);main->addLayout(header);
@@ -1626,6 +1626,56 @@ int Lab::integration(QTextStream &log){
         openFind();findQuery_->setText(QStringLiteral("새 대본"));refreshFindResult();
         check(currentMatches().size()==1,"search reads replacement document");
         findPanel_->hide();findRefresh_.stop();zoomControl->setCurrentIndex(zoomControl->findData(100));
+
+
+        // D3: compare real displayed pixels on the same OS and windows.
+        // Fresh worker generation, no old cached rows or scene identity.
+        txt::Script picture;picture.settings=txt::defaultSettings();
+        picture.text=QStringLiteral("한글 ABC 123 😀\n\n두 번째 문단 English\n마지막 문장");
+        auto pictureStyle=picture.settings->value("defaultStyle").toObject();
+        pictureStyle.insert("foreground","#FF20D040");pictureStyle.insert("fontSize",45);
+        picture.settings->insert("defaultStyle",pictureStyle);picture.settings->insert("background","#FF123456");
+        picture.characterRuns={{0,2,QJsonObject{{"foreground","#FFFF3333"},{"weight",700},{"fontSize",60},{"sizeUnit","px"}}},
+            {3,3,QJsonObject{{"highlight","#FF204080"},{"underline",true},{"strike",true},{"spacing",2},{"spacingType","absolute"}}}};
+        picture.paragraphs={{0,QJsonObject{{"rowFactor",1.7},{"alignment","right"}}},{1,QJsonObject{{"rowFactor",2.5}}}};
+        check(installScript(picture,why)&&waitLayout()&&renderReady(),"render roundtrip mixed fixture installed");
+        const auto sourceGeneration=revision_;
+        auto beforePicture=captureCurrentScript();auto savedPicture=txt::encode(beforePicture.script,true);
+        check(beforePicture.ok()&&savedPicture.ok(),"render roundtrip actual editor captured");
+        const auto oldSnapshot=snapshot_;
+        const auto oldDocument=editor_->document();const int oldSteps=oldDocument->availableUndoSteps();const bool oldModified=oldDocument->isModified();
+        select(0,2);
+        const auto plainExport=txt::exportPlainDocument(*oldDocument);
+        check(plainExport.ok()&&plainExport.bytes==picture.text.toUtf8()&&editor_->document()==oldDocument&&oldDocument->availableUndoSteps()==oldSteps&&oldDocument->isModified()==oldModified&&revision_==sourceGeneration&&editor_->textCursor().selectionStart()==0&&editor_->textCursor().selectionEnd()==2,"pure TXT export preserves actual editor selection history and engine");
+        // Use fixed viewport positions, and require real matching ink on both
+        // windows before taking reference images. No screenshot tolerance.
+        select(0,0);playback_.pause();
+        const auto capturePair=[&](double pos,QImage &p,QImage &o){
+            playback_.seek(pos);refreshDisplay();
+            if(!until([&]{return renderReady()&&probe(previewWindow_,preview_,pos).ok()&&probe(output_.get(),outSurface_,pos).ok();},5000))return false;
+            p=previewWindow_->grabWindow();o=output_->grabWindow();return !p.isNull()&&!o.isNull();
+        };
+        const double samplePos=oldSnapshot->positionFor(oldSnapshot->input.blocks[2].offset);
+        QImage p0,o0,p1,o1;
+        check(capturePair(0,p0,o0)&&capturePair(samplePos,p1,o1),"reference preview and output images at two positions");
+        auto pictureDecoded=txt::decode(savedPicture.bytes);
+        check(pictureDecoded.kind==txt::Kind::Native&&installScript(pictureDecoded.script,why)&&waitLayout()&&renderReady()&&revision_>sourceGeneration&&snapshot_!=oldSnapshot,"fresh restored generation rendered");
+        auto afterPicture=captureCurrentScript();
+        check(afterPicture.ok()&&txt::encode(afterPicture.script,true).bytes==savedPicture.bytes,"actual editor canonical TXT bytes identical after restoration");
+        check(snapshot_->rows.size()==oldSnapshot->rows.size()&&std::abs(snapshot_->end-oldSnapshot->end)<1e-7,"actual restored total geometry identical");
+        bool rowsEqual=true;
+        for(qsizetype i=0;i<snapshot_->rows.size();++i){
+            const auto &a=oldSnapshot->rows[i],&b=snapshot_->rows[i];
+            if(a.offset!=b.offset||a.length!=b.length||std::abs(a.y-b.y)>1e-7||std::abs(a.height-b.height)>1e-7||a.image(oldSnapshot->width)!=b.image(snapshot_->width)){rowsEqual=false;break;}
+        }
+        check(rowsEqual,"actual restored all row offsets heights and rasters identical");
+        const auto verifyPair=[&](double pos,const QImage &p,const QImage &o){
+            playback_.seek(pos);refreshDisplay();
+            return until([&]{return previewWindow_->grabWindow()==p&&output_->grabWindow()==o;},5000);
+        };
+        check(verifyPair(0,p0,o0),"actual preview and output exact pixels at start");
+        check(verifyPair(samplePos,p1,o1),"actual preview and output exact pixels at later paragraph");
+        log<<"TXT_RENDER_MATCH rows="<<snapshot_->rows.size()<<" samples=2 surfaces=2 exact=1\n";log.flush();
 
         // Destructor cancels and joins in-flight worker; CI process exit is the final check.
         editor_->setPlainText(text+" FINAL");startLayout();
