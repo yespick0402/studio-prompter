@@ -59,6 +59,7 @@ void Surface::wheelEvent(QWheelEvent *e){
 void Surface::setSnapshot(SnapshotPtr s){snapshot_=std::move(s);update();}
 void Surface::setPosition(double v){if(position_!=v){position_=v;update();}}
 void Surface::setOptions(bool e,bool l,bool x,bool y){enter_=e;lead_=l;flipX_=x;flipY_=y;update();}
+void Surface::setBackground(const QColor &color){if(background_!=color){background_=color;update();}}
 void Surface::geometryChange(const QRectF &now,const QRectF &before){QQuickItem::geometryChange(now,before);update();}
 QSGNode *Surface::updatePaintNode(QSGNode *old,UpdatePaintNodeData*){
     auto *root=static_cast<Root*>(old);if(!root)root=new Root;
@@ -70,7 +71,7 @@ QSGNode *Surface::updatePaintNode(QSGNode *old,UpdatePaintNodeData*){
     canvas.scale(scale);if(flipX_){canvas.translate(s.width,0);canvas.scale(-1,1);}if(flipY_){canvas.translate(0,s.height);canvas.scale(1,-1);}root->canvas->setMatrix(canvas);
     const QRectF bounds(0,0,s.width,s.height);
     if(root->clip->clipRect()!=bounds){QSGGeometry::updateRectGeometry(root->clip->geometry(),bounds);root->clip->setClipRect(bounds);root->clip->markDirty(QSGNode::DirtyGeometry);}
-    root->background->setRect(QRectF(0,0,s.width,s.height));
+    root->background->setRect(QRectF(0,0,s.width,s.height));root->background->setColor(background_);
     const double shift=s.height/2.0-position_;
     QMatrix4x4 track;track.translate(0,shift);root->track->setMatrix(track);
     root->lead->setColor(lead_?QColor("#d94841"):QColor(Qt::transparent));

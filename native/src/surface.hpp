@@ -12,6 +12,7 @@ public:
     void setSnapshot(SnapshotPtr value);
     void setPosition(double value);
     void setOptions(bool enter,bool lead,bool flipX=false,bool flipY=false);
+    void setBackground(const QColor &color);
     void setNavigation(std::function<void(double)> move,std::function<bool()> allowed);
     QRectF canvasRect() const;
     quint64 renderedGeneration() const {return renderedGeneration_.load(std::memory_order_acquire);}
@@ -33,5 +34,6 @@ private:
     SnapshotPtr snapshot_;
     double position_=0;
     bool enter_=false,lead_=true,flipX_=false,flipY_=false;
+    QColor background_=Qt::black;
 };
 }

@@ -48,6 +48,16 @@ int main(int argc,char **argv){
         check(setBlankFactor(d,.5)&&blankFactor(d)==.5&&!setBlankFactor(d,.5),"document wide blank factor");
         applyRowFactor(d,select(d,blank.position(),blank.position()+1),2.5);
         applyRowFactor(d,select(d,0,2),2);check(rowFactor(d.begin())==2&&rowFactor(blank.next())==DefaultRowFactor,"selected paragraph row factor");
+        QTextDocument styled;styled.setDefaultFont(font);styled.setPlainText(QStringLiteral("ABCDEF"));
+        auto unstyled=buildLayout(styled,81);
+        QTextCharFormat deco;deco.setFontItalic(true);deco.setFontUnderline(true);deco.setFontStrikeOut(true);deco.setBackground(QColor("#20D040"));
+        applyCharacter(styled,select(styled,0,3),deco);
+        auto decorated=buildLayout(styled,82);auto decoratedImage=decorated->rows.front().image(decorated->width);
+        check(charAt(styled,0).fontItalic()&&charAt(styled,0).fontUnderline()&&charAt(styled,0).fontStrikeOut()&&charAt(styled,0).background().color()==QColor("#20D040")&&!charAt(styled,4).fontItalic()&&charAt(styled,4).background().style()==Qt::NoBrush,"new decorations and background selected only");
+        int greenPixels=0;for(int y=0;y<decoratedImage.height();++y)for(int x=0;x<decoratedImage.width();++x)if(decoratedImage.pixelColor(x,y)==QColor("#20D040"))++greenPixels;
+        check(greenPixels>30&&decoratedImage!=unstyled->rows.front().image(unstyled->width),"actual text highlight raster and decorations");
+        QTextCharFormat clear;clear.setBackground(QBrush(Qt::NoBrush));applyCharacter(styled,select(styled,0,3),clear);
+        check(charAt(styled,0).background().style()==Qt::NoBrush&&charAt(styled,0).fontUnderline(),"clear highlight retains other decorations");
         auto s=buildLayout(d,1);check(s->rows.size()>=5&&s->end>0,"native layout");
         int count=0;for(auto &r:s->rows)if(r.blank)++count;
         check(count==2,"explicit blank rows preserved");

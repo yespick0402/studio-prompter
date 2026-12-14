@@ -18,6 +18,12 @@
 #include <QColorDialog>
 #include <QCheckBox>
 #include <QSlider>
+#include <QProxyStyle>
+#include <QStyleOptionSlider>
+#include <QFontInfo>
+#include <QStringList>
+#include <QPixmap>
+#include <QIcon>
 #include <QSplitter>
 #include <QQuickWindow>
 #include <QElapsedTimer>
@@ -99,21 +105,58 @@ struct LineKeys {
     }
     int delta(const QKeySequence &k)const{for(int i=0;i<4;++i)if(normalizedShortcut(keys[i])==normalizedShortcut(k))return (i%2?1:-1)*counts[i/2];return 0;}
 };
+// Absolute seek on track clicks; keep the native slider handle/drag behavior.
+class TimelineStyle final : public QProxyStyle {
+public:
+    int styleHint(QStyle::StyleHint hint,const QStyleOption *option=nullptr,const QWidget *widget=nullptr,QStyleHintReturn *data=nullptr) const override {
+        if(hint==QStyle::SH_Slider_AbsoluteSetButtons)return int(Qt::LeftButton);
+        if(hint==QStyle::SH_Slider_PageSetButtons)return int(Qt::NoButton);
+        return QProxyStyle::styleHint(hint,option,widget,data);
+    }
+};
+struct ToolbarFormat {
+    QFont font;
+    QColor foreground,background;
+    double spacing=0,row=DefaultRowFactor;
+    int size=45;
+    bool bold=false,italic=false,underline=false,strike=false;
+};
+static ToolbarFormat toolbarFormat(const QTextDocument &doc,const QTextCharFormat &format,double row){
+    ToolbarFormat f;f.font=format.font().resolve(doc.defaultFont());
+    f.size=f.font.pixelSize()>0?f.font.pixelSize():QFontInfo(f.font).pixelSize();
+    f.spacing=f.font.letterSpacingType()==QFont::AbsoluteSpacing?f.font.letterSpacing():0;
+    f.row=row;f.bold=f.font.weight()>=QFont::Bold;f.italic=f.font.italic();f.underline=f.font.underline();f.strike=f.font.strikeOut();
+    f.foreground=format.foreground().style()==Qt::NoBrush?QColor(Qt::white):format.foreground().color();
+    if(format.background().style()!=Qt::NoBrush&&format.background().color().alpha()>0)f.background=format.background().color();
+    return f;
+}
+static std::array<QString,9> formatKeys(const ToolbarFormat &f){
+    return {f.font.family(),QString::number(f.size),QString::number(f.spacing,'g',12),QString::number(f.row,'g',12),
+        QString::number(f.bold),QString::number(f.italic),QString::number(f.underline),QString::number(f.strike),f.foreground.name(QColor::HexArgb)+"/"+(f.background.isValid()?f.background.name(QColor::HexArgb):QStringLiteral("none"))};
+}
 class Lab final : public QWidget {
 public:
     Lab(){
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — ENGINE LAB (PHASE 04 R5 · v0.4.5)"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — ENGINE LAB (PHASE 04 R6 · v0.4.6)"));resize(1280,760);
         auto *main=new QVBoxLayout(this);auto *top=new QHBoxLayout;
         main->addWidget(new QLabel(QStringLiteral("핵심 엔진 검증용 · 실제 방송 사용 금지 · 저장 기능 미구현")));
         main->addLayout(top);
         auto *font=new QFontComboBox;font->setObjectName("font");top->addWidget(font);
         auto *size=new QSpinBox;size->setObjectName("size");size->setRange(12,160);size->setValue(45);top->addWidget(new QLabel(QStringLiteral("크기")));top->addWidget(size);
         auto *bold=new QCheckBox(QStringLiteral("굵게"));bold->setObjectName("bold");top->addWidget(bold);
-        auto *color=new QPushButton(QStringLiteral("색상"));color->setObjectName("color");top->addWidget(color);
+        auto *color=new QPushButton(QStringLiteral("글자색"));color->setObjectName("color");top->addWidget(color);
         auto *spacing=new QDoubleSpinBox;spacing->setObjectName("spacing");spacing->setRange(-10,40);spacing->setSingleStep(.5);top->addWidget(new QLabel(QStringLiteral("자간")));top->addWidget(spacing);
         auto *row=new QDoubleSpinBox;row->setObjectName("row");row->setRange(.5,5);row->setValue(1.5);row->setSingleStep(.1);top->addWidget(new QLabel(QStringLiteral("행간")));top->addWidget(row);
         auto *blank=new QDoubleSpinBox;blank->setObjectName("blank");blank->setRange(0,10);blank->setValue(DefaultBlankFactor);blank->setSingleStep(.1);blank->setToolTip(QStringLiteral("모든 빈 줄에 적용합니다. 특정 빈 줄은 해당 줄의 줄바꿈을 선택한 뒤 행간으로 조절하세요."));top->addWidget(new QLabel(QStringLiteral("전체 빈 줄")));top->addWidget(blank);
         auto *center=new QPushButton(QStringLiteral("중앙 정렬"));top->addWidget(center);
+        auto *extra=new QHBoxLayout;main->addLayout(extra);
+        auto *italic=new QCheckBox(QStringLiteral("기울임"));italic->setObjectName("italic");extra->addWidget(italic);
+        auto *underline=new QCheckBox(QStringLiteral("밑줄"));underline->setObjectName("underline");extra->addWidget(underline);
+        auto *strike=new QCheckBox(QStringLiteral("취소선"));strike->setObjectName("strike");extra->addWidget(strike);
+        auto *shade=new QPushButton(QStringLiteral("글자 음영"));shade->setObjectName("shade");extra->addWidget(shade);
+        auto *clearShade=new QPushButton(QStringLiteral("음영 없음"));clearShade->setObjectName("clearShade");extra->addWidget(clearShade);
+        auto *background=new QPushButton(QStringLiteral("프롬프터 배경"));background->setObjectName("background");extra->addWidget(background);
+        auto *mixed=new QLabel;mixed->setObjectName("mixedFormat");mixed->setToolTip(QStringLiteral("여러 서식이 섞이면 첫 선택 글자의 값을 표시합니다. 변경한 항목만 적용됩니다."));extra->addWidget(mixed,1);
         auto *editorOptions=new QHBoxLayout;
         followEditorToggle_=new QCheckBox(QStringLiteral("재생 중 편집창 따라가기"));
         followEditorToggle_->setObjectName("followEditor");followEditorToggle_->setChecked(true);
@@ -144,7 +187,9 @@ public:
         connect(settings,&QPushButton::clicked,this,[this]{editLineKeys();});
         keyHint_=new QLabel;keyHint_->setWordWrap(true);main->addWidget(keyHint_);
         loadLineKeys();updateKeyHint();
-        timeline_=new QSlider(Qt::Horizontal);timeline_->setRange(0,10000);main->addWidget(timeline_);
+        timeline_=new QSlider(Qt::Horizontal);timeline_->setObjectName("timeline");timeline_->setRange(0,10000);
+        auto *timelineStyle=new TimelineStyle;timelineStyle->setParent(timeline_);timeline_->setStyle(timelineStyle);
+        main->addWidget(timeline_);
         status_=new QLabel;main->addWidget(status_);metrics_=new QLabel;metrics_->setWordWrap(true);main->addWidget(metrics_);
         auto *copyMetrics=new QPushButton(QStringLiteral("진단 정보 복사"));main->addWidget(copyMetrics);
         connect(copyMetrics,&QPushButton::clicked,this,[this]{QApplication::clipboard()->setText(QStringLiteral("Engine Lab %1 · Qt %2 · %3\n").arg(QCoreApplication::applicationVersion(),QString::fromLatin1(qVersion()),QGuiApplication::platformName())+status_->text()+"\n"+QStringLiteral("재생 중 편집창 따라가기: %1\n").arg(followEditorToggle_->isChecked()?QStringLiteral("ON"):QStringLiteral("OFF"))+metrics_->text());});
@@ -154,12 +199,20 @@ public:
         connect(font,&QFontComboBox::currentFontChanged,this,[fmt](const QFont &f){QTextCharFormat c;c.setFontFamilies({f.family()});fmt(c);});
         connect(size,qOverload<int>(&QSpinBox::valueChanged),this,[fmt](int v){QTextCharFormat c;c.setProperty(QTextFormat::FontPixelSize,v);fmt(c);});
         connect(bold,&QCheckBox::toggled,this,[fmt](bool v){QTextCharFormat c;c.setFontWeight(v?QFont::Bold:QFont::Normal);fmt(c);});
-        connect(color,&QPushButton::clicked,this,[this,fmt]{auto c=QColorDialog::getColor(Qt::white,this);if(c.isValid()){QTextCharFormat f;f.setForeground(c);fmt(f);}});
+        connect(italic,&QCheckBox::toggled,this,[fmt](bool v){QTextCharFormat f;f.setFontItalic(v);fmt(f);});
+        connect(underline,&QCheckBox::toggled,this,[fmt](bool v){QTextCharFormat f;f.setFontUnderline(v);fmt(f);});
+        connect(strike,&QCheckBox::toggled,this,[fmt](bool v){QTextCharFormat f;f.setFontStrikeOut(v);fmt(f);});
+        connect(color,&QPushButton::clicked,this,[this,fmt]{auto c=QColorDialog::getColor(currentToolbarFormat().foreground,this,QStringLiteral("글자색"));if(c.isValid()){QTextCharFormat f;f.setForeground(c);fmt(f);}});
+        connect(shade,&QPushButton::clicked,this,[this,fmt]{auto old=currentToolbarFormat().background;auto c=QColorDialog::getColor(old.isValid()?old:QColor(Qt::yellow),this,QStringLiteral("글자 음영"));if(c.isValid()){QTextCharFormat f;f.setBackground(c);fmt(f);}});
+        connect(clearShade,&QPushButton::clicked,this,[fmt]{QTextCharFormat f;f.setBackground(QBrush(Qt::NoBrush));fmt(f);});
+        connect(background,&QPushButton::clicked,this,[this]{auto c=QColorDialog::getColor(background_,this,QStringLiteral("프롬프터 배경색"));if(c.isValid())setPromptBackground(c);});
         connect(spacing,qOverload<double>(&QDoubleSpinBox::valueChanged),this,[fmt](double v){QTextCharFormat c;c.setFontLetterSpacingType(QFont::AbsoluteSpacing);c.setFontLetterSpacing(v);fmt(c);});
         connect(row,qOverload<double>(&QDoubleSpinBox::valueChanged),this,[this](double v){applyRowFactor(*editor_->document(),editor_->textCursor(),v);});
         connect(center,&QPushButton::clicked,this,[this]{applyAlignment(*editor_->document(),editor_->textCursor(),Qt::AlignHCenter);});
         connect(blank,qOverload<double>(&QDoubleSpinBox::valueChanged),this,[this](double v){if(setBlankFactor(*editor_->document(),v))invalidateLayout();});
-        connect(editor_,&QTextEdit::cursorPositionChanged,this,[this]{if(!syncing_&&editor_->hasFocus())followEditor(editor_->textCursor().position());});
+        connect(editor_,&QTextEdit::cursorPositionChanged,this,[this]{queueToolbarRefresh();if(!syncing_&&editor_->hasFocus())followEditor(editor_->textCursor().position());});
+        connect(editor_,&QTextEdit::selectionChanged,this,[this]{queueToolbarRefresh();});
+        connect(editor_,&QTextEdit::currentCharFormatChanged,this,[this](const QTextCharFormat &){queueToolbarRefresh();});
         connect(followEditorToggle_,&QCheckBox::toggled,this,[this](bool enabled){
             followElapsed_=0;
             if(enabled&&playback_.mode()!=Playback::Mode::Paused)syncEditorFromPreview(false);
@@ -167,7 +220,7 @@ public:
         editor_->userScroll=[this]{followEditorScroll();};
         connect(editor_->verticalScrollBar(),&QScrollBar::sliderMoved,this,[this](int){followEditorScroll();});
         connect(editor_->document(),&QTextDocument::contentsChange,this,[this](int at,int removed,int added){if(snapshot_&&removed!=added)edits_.append(TextEdit{at,removed,added});});
-        connect(editor_->document(),&QTextDocument::contentsChanged,this,[this]{invalidateLayout();});
+        connect(editor_->document(),&QTextDocument::contentsChanged,this,[this]{invalidateLayout();queueToolbarRefresh();});
         connect(play_,&QPushButton::clicked,this,[this]{pendingFollow_=-1;playback_.toggle();refreshControls();setFocus();});
         connect(zero,&QPushButton::clicked,this,[this]{goStart();setFocus();});
         connect(speed_,qOverload<int>(&QSpinBox::valueChanged),this,[this](int v){playback_.setSpeed(v);refreshControls();});
@@ -186,7 +239,8 @@ public:
             if(!output_){++outputSession_;output_=std::make_unique<QQuickWindow>();output_->setTitle(QStringLiteral("송출 엔진 테스트 — 정식 송출 아님"));output_->setColor(Qt::black);outSurface_=makeSurface(output_.get());attachMeter(output_.get(),outputMeter_);output_->resize(960,540);if(snapshot_)outSurface_->setSnapshot(snapshot_);}
             options();outSurface_->setPosition(playback_.position());output_->show();
         });
-        connect(timeline_,&QSlider::sliderMoved,this,[this](int v){pendingFollow_=-1;playback_.seek(playback_.end()*v/10000.0);syncEditorFromPreview();});
+        connect(timeline_,&QSlider::valueChanged,this,[this](int v){pendingFollow_=-1;playback_.seek(playback_.end()*v/10000.0);syncEditorFromPreview();preview_->setPosition(playback_.position());if(outSurface_)outSurface_->setPosition(playback_.position());});
+        refreshToolbar();setPromptBackground(Qt::black);
         setFocusPolicy(Qt::StrongFocus);qApp->installEventFilter(this);
         changeClock_.start();startLayout();clock_.start();timer_.setTimerType(Qt::PreciseTimer);timer_.setInterval(8);
         connect(&timer_,&QTimer::timeout,this,[this]{tick();});timer_.start();
@@ -289,7 +343,52 @@ private:
         auto *s=new Surface(w->contentItem());auto resize=[s,w]{s->setSize(QSizeF(w->width(),w->height()));};
         connect(w,&QQuickWindow::widthChanged,s,resize);connect(w,&QQuickWindow::heightChanged,s,resize);resize();return s;
     }
-    void options(){preview_->setOptions(enter_,lead_);if(outSurface_)outSurface_->setOptions(false,lead_,mirror_,mirrorY_);}
+    ToolbarFormat currentToolbarFormat()const{
+        auto c=editor_->textCursor();
+        if(c.hasSelection()){const int first=c.selectionStart();c.setPosition(first);c.setPosition(std::min(first+1,editor_->document()->characterCount()-1),QTextCursor::KeepAnchor);const auto f=c.charFormat();return toolbarFormat(*editor_->document(),f,rowFactor(editor_->document()->findBlock(first)));}
+        return toolbarFormat(*editor_->document(),editor_->currentCharFormat(),rowFactor(c.block()));
+    }
+    static void showSwatch(QPushButton *button,const QString &label,const QColor &color){
+        const QString text=label+" "+(color.isValid()?color.name(QColor::HexRgb).toUpper():QStringLiteral("없음"));
+        if(button->text()==text)return;
+        button->setText(text);QPixmap swatch(14,14);swatch.fill(color.isValid()?color:QColor(Qt::transparent));
+        if(!color.isValid()){QPainter p(&swatch);p.setPen(Qt::gray);p.drawRect(0,0,13,13);p.drawLine(0,13,13,0);}
+        button->setIcon(QIcon(swatch));
+    }
+    void queueToolbarRefresh(){
+        if(toolbarRefreshQueued_)return;
+        toolbarRefreshQueued_=true;
+        QTimer::singleShot(0,this,[this]{toolbarRefreshQueued_=false;refreshToolbar();});
+    }
+    void refreshToolbar(){
+        if(!editor_)return;
+        const auto f=currentToolbarFormat();
+        auto *font=findChild<QFontComboBox*>("font");auto *size=findChild<QSpinBox*>("size");
+        auto *spacing=findChild<QDoubleSpinBox*>("spacing");auto *row=findChild<QDoubleSpinBox*>("row");
+        auto *bold=findChild<QCheckBox*>("bold");auto *italic=findChild<QCheckBox*>("italic");auto *underline=findChild<QCheckBox*>("underline");auto *strike=findChild<QCheckBox*>("strike");
+        const QSignalBlocker b0(font),b1(size),b2(spacing),b3(row),b4(bold),b5(italic),b6(underline),b7(strike);
+        // Only display changes here. Never write document formatting from this path.
+        if(font->currentFont().family()!=f.font.family())font->setCurrentFont(f.font);
+        size->setValue(f.size);spacing->setValue(f.spacing);row->setValue(f.row);bold->setChecked(f.bold);italic->setChecked(f.italic);underline->setChecked(f.underline);strike->setChecked(f.strike);
+        showSwatch(findChild<QPushButton*>("color"),QStringLiteral("글자색"),f.foreground);
+        showSwatch(findChild<QPushButton*>("shade"),QStringLiteral("글자 음영"),f.background);
+        auto cursor=editor_->textCursor();bool mixed=false;
+        if(cursor.hasSelection()){
+            const auto keys=formatKeys(f);const int lo=cursor.selectionStart(),hi=cursor.selectionEnd();
+            for(auto block=editor_->document()->findBlock(lo);block.isValid()&&block.position()<hi&&!mixed;block=block.next()){
+                if(std::abs(rowFactor(block)-f.row)>1e-9){mixed=true;break;}
+                for(auto it=block.begin();!it.atEnd();++it){const auto fragment=it.fragment();if(fragment.isValid()&&fragment.position()<hi&&fragment.position()+fragment.length()>lo&&formatKeys(toolbarFormat(*editor_->document(),fragment.charFormat(),rowFactor(block)))!=keys){mixed=true;break;}}
+            }
+        }
+        findChild<QLabel*>("mixedFormat")->setText(mixed?QStringLiteral("혼합 서식 · 첫 글자 기준"):QString());
+    }
+    void setPromptBackground(const QColor &value){
+        if(!value.isValid())return;
+        background_=value; background_.setAlpha(255);
+        showSwatch(findChild<QPushButton*>("background"),QStringLiteral("프롬프터 배경"),background_);
+        options();
+    }
+    void options(){preview_->setOptions(enter_,lead_);preview_->setBackground(background_);if(outSurface_){outSurface_->setOptions(false,lead_,mirror_,mirrorY_);outSurface_->setBackground(background_);}}
     void refreshControls(){const QSignalBlocker b(speed_);speed_->setMinimum(std::min(0,int(playback_.speed())));speed_->setValue(int(playback_.speed()));play_->setText(playback_.mode()==Playback::Mode::Paused?QStringLiteral("재생"):QStringLiteral("정지"));}
     static void attachMeter(QQuickWindow *w,const std::shared_ptr<FrameMeter> &meter){
         QObject::connect(w,&QQuickWindow::frameSwapped,w,[meter]{meter->mark();},Qt::DirectConnection);
@@ -340,6 +439,7 @@ private:
                 .arg(captureMs_,0,'f',1).arg(layoutMs_,0,'f',1).arg(changeMs_,0,'f',1).arg(snapshot_?double(snapshot_->compressedBytes)/1048576:0,0,'f',1).arg(snapshot_?snapshot_->reusedBlocks:0).arg(meterText(previewWindow_,previewMeter_),meterText(output_.get(),outputMeter_)));
         }
     }
+    QColor background_=Qt::black;bool toolbarRefreshQueued_=false;
     QCheckBox *followEditorToggle_=nullptr;
     LineKeys lineKeys_;QLabel *keyHint_=nullptr;bool syncing_=false;int pendingFollow_=-1;double followElapsed_=0;
     ScriptEdit *editor_=nullptr;Surface *preview_=nullptr,*outSurface_=nullptr;QPushButton *play_=nullptr;QSpinBox *speed_=nullptr;QSlider *timeline_=nullptr;QLabel *status_=nullptr,*metrics_=nullptr;QQuickWindow *previewWindow_=nullptr;
@@ -361,7 +461,7 @@ int Lab::integration(QTextStream &log){
     auto spin=[&](const char *name){return findChild<QDoubleSpinBox*>(QString::fromLatin1(name));};
     auto button=[&](const char *name){return findChild<QPushButton*>(QString::fromLatin1(name));};
     auto toggle=[&](const char *name){return findChild<QCheckBox*>(QString::fromLatin1(name));};
-    auto select=[&](int lo,int hi){QTextCursor c(editor_->document());c.setPosition(lo);c.setPosition(hi,QTextCursor::KeepAnchor);editor_->setTextCursor(c);};
+    auto select=[&](int lo,int hi){QTextCursor c(editor_->document());c.setPosition(lo);c.setPosition(hi,QTextCursor::KeepAnchor);editor_->setTextCursor(c);refreshToolbar();};
     auto fmtAt=[&](int i){QTextCursor c(editor_->document());c.setPosition(i);c.setPosition(i+1,QTextCursor::KeepAnchor);return c.charFormat();};
     auto key=[&](QEvent::Type type,int k,Qt::KeyboardModifiers mods=Qt::NoModifier){
         QKeyEvent e(type,k,mods);return QCoreApplication::sendEvent(this,&e);
@@ -443,10 +543,18 @@ int Lab::integration(QTextStream &log){
         QTextCharFormat red;red.setForeground(QColor(Qt::red));applyCharacter(*editor_->document(),editor_->textCursor(),red);
         check(fmtAt(0).fontLetterSpacing()==5&&fmtAt(4).fontLetterSpacing()!=5&&fmtAt(0).intProperty(QTextFormat::FontPixelSize)==64&&fmtAt(4).intProperty(QTextFormat::FontPixelSize)!=64&&fmtAt(0).foreground().color()==QColor(Qt::red),"selected character spacing size weight color");
         check(waitLayout()&&renderReady(),"selected formatting reaches both renderers");
+        const auto beforeCursorRevision=revision_;select(1,1);
+        check(spin("spacing")->value()==5&&findChild<QSpinBox*>("size")->value()==64&&toggle("bold")->isChecked()&&button("color")->text().contains("#FF0000"),"toolbar displays actual selected character settings");
+        select(5,5);
+        check(spin("spacing")->value()!=5&&findChild<QSpinBox*>("size")->value()!=64&&!toggle("bold")->isChecked(),"toolbar switches to unformatted character settings");
+        select(0,5);check(!findChild<QLabel*>("mixedFormat")->text().isEmpty()&&spin("spacing")->value()==5,"mixed selection labeled with first character values");
+        check(revision_==beforeCursorRevision,"cursor and selection display never mutate document");
         select(0,0);spin("spacing")->setValue(2);
         check(fmtAt(0).fontLetterSpacing()==2&&fmtAt(4).fontLetterSpacing()==2&&fmtAt(0).foreground().color()==QColor(Qt::red)&&fmtAt(0).fontWeight()==QFont::Bold,"whole spacing overwrites only spacing");
         select(0,3);spin("row")->setValue(2);
         check(rowFactor(editor_->document()->begin())==2&&rowFactor(editor_->document()->begin().next())==DefaultRowFactor,"selected paragraph line height");
+        select(1,1);check(spin("row")->value()==2,"toolbar reads selected paragraph spacing");
+        const int nextParagraph=editor_->document()->begin().next().position()+1;select(nextParagraph,nextParagraph);check(spin("row")->value()==DefaultRowFactor,"toolbar reads next paragraph spacing");
         select(0,2);spin("blank")->setValue(.5);
         check(blankFactor(*editor_->document())==.5&&!findChild<QPushButton*>("blankSelect"),"blank control always global and individual button removed");
         check(waitLayout()&&renderReady(),"global blank and paragraph formatting published");
@@ -627,6 +735,44 @@ int Lab::integration(QTextStream &log){
         toggle("mirror")->setChecked(true);check(requireOutputPixels("both flips"),"combined horizontal vertical flip actual glyph coordinates");
         toggle("mirrorY")->setChecked(false);check(requireOutputPixels("horizontal flip"),"horizontal flip remains independent");
         toggle("mirror")->setChecked(false);check(requireOutputPixels("unflipped"),"both flips restore original coordinates");
+        // New character styles: actual UI actions, same selection contract, no changes to other text.
+        select(0,4);toggle("italic")->setChecked(true);toggle("underline")->setChecked(true);toggle("strike")->setChecked(true);
+        QTextCharFormat highlight;highlight.setBackground(QColor("#20D040"));applyCharacter(*editor_->document(),editor_->textCursor(),highlight);
+        check(waitLayout()&&renderReady(),"decorations and highlight publish to both surfaces");
+        auto styled=fmtAt(0),plain=fmtAt(6);
+        check(styled.fontItalic()&&styled.fontUnderline()&&styled.fontStrikeOut()&&styled.background().color()==QColor("#20D040")&&!plain.fontItalic()&&!plain.fontUnderline()&&!plain.fontStrikeOut()&&plain.background().style()==Qt::NoBrush,"new styles selected only");
+        select(1,1);check(toggle("italic")->isChecked()&&toggle("underline")->isChecked()&&toggle("strike")->isChecked()&&button("shade")->text().contains("#20D040"),"toolbar shows decoration and shade at caret");
+        select(7,7);check(!toggle("italic")->isChecked()&&!toggle("underline")->isChecked()&&!toggle("strike")->isChecked()&&button("shade")->text().contains(QStringLiteral("없음")),"toolbar shows no decoration and shade outside selection");
+        // Check actual rendered highlight colors; not just document attributes.
+        auto hasColor=[](const QImage &image,QColor target){int n=0;for(int y=0;y<image.height();y+=2)for(int x=0;x<image.width();x+=2){const auto p=image.pixelColor(x,y);if(std::abs(p.red()-target.red())<=8&&std::abs(p.green()-target.green())<=8&&std::abs(p.blue()-target.blue())<=8&&++n>30)return true;}return false;};
+        playback_.seek(0);preview_->setPosition(0);outSurface_->setPosition(0);
+        check(until([&]{return hasColor(previewWindow_->grabWindow(),QColor("#20D040"))&&hasColor(output_->grabWindow(),QColor("#20D040"));}),"actual highlight pixels in preview and output");
+        select(0,4);button("clearShade")->click();
+        check(waitLayout()&&renderReady()&&fmtAt(0).background().style()==Qt::NoBrush,"clear selected highlight");
+        const auto bgRevision=revision_;const auto bgPosition=playback_.position();
+        setPromptBackground(QColor("#224466"));
+        check(revision_==bgRevision&&playback_.position()==bgPosition,"prompt background change does not rebuild or seek");
+        auto canvasColor=[&](QQuickWindow *w,Surface *surface,QColor target){
+            auto image=w->grabWindow();if(image.isNull()||surface->width()<=0||surface->height()<=0)return false;
+            const auto rect=surface->canvasRect();const int x=int((rect.left()+rect.width()*.02)*image.width()/surface->width()),y=int((rect.top()+rect.height()*.04)*image.height()/surface->height());
+            return image.valid(x,y)&&image.pixelColor(x,y)==target;
+        };
+        check(until([&]{return canvasColor(previewWindow_,preview_,QColor("#224466"))&&canvasColor(output_.get(),outSurface_,QColor("#224466"));}),"prompt background actual pixels in both canvases");
+        setPromptBackground(Qt::black);
+        check(until([&]{return canvasColor(previewWindow_,preview_,Qt::black)&&canvasColor(output_.get(),outSurface_,Qt::black);}),"prompt background restores black");
+        // Use real slider mouse events, not a direct seek call.
+        auto clickTimeline=[&](double fraction){
+            const QPointF pt(timeline_->width()*fraction,timeline_->height()/2.0);
+            QMouseEvent press(QEvent::MouseButtonPress,pt,pt,timeline_->mapToGlobal(pt.toPoint()),Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
+            QCoreApplication::sendEvent(timeline_,&press);
+            QMouseEvent release(QEvent::MouseButtonRelease,pt,pt,timeline_->mapToGlobal(pt.toPoint()),Qt::LeftButton,Qt::NoButton,Qt::NoModifier);
+            QCoreApplication::sendEvent(timeline_,&release);
+        };
+        playback_.reset();clickTimeline(.72);
+        check(timeline_->value()>6500&&timeline_->value()<8000&&std::abs(playback_.position()/playback_.end()-timeline_->value()/10000.0)<.001&&playback_.mode()==Playback::Mode::Paused,"timeline track click seeks while paused");
+        playback_.setSpeed(10);playback_.toggle();clickTimeline(.25);
+        check(timeline_->value()>1800&&timeline_->value()<3200&&playback_.mode()==Playback::Mode::Forward&&std::abs(playback_.position()/playback_.end()-timeline_->value()/10000.0)<.001,"timeline track click seeks while playing");
+        playback_.pause();playback_.reset();
         speed_->setValue(10);play_->click();until([]{return false;},400);
         auto pm=previewMeter_->read(),om=outputMeter_->read();
         log<<"METRIC preview_callbacks="<<pm.samples<<" output_callbacks="<<om.samples<<" preview_fps="<<pm.fps<<" output_fps="<<om.fps<<"\n";

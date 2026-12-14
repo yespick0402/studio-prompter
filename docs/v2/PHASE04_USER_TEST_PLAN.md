@@ -301,3 +301,30 @@ Engine Lab 0.4.4 · Qt 6.12.1 · windows
 
 ## R5 CI checkpoint (2026-12-14)
 - Source 137a2de78d049422ecc482de325f4d3e0ffa3d53; run https://github.com/yespick0402/studio-prompter/actions/runs/49192056820. Observed source-notices completed/success; build (macos-15, clang_64, mac-arm64) in_progress/pending; build (windows-2022, win64_msvc2022_64, windows-x64) in_progress/pending. Qt source verified, main verified unchanged. No R5 package accepted until both native extracted-app integration and core regression and integrity checks pass. R4 remains last verified sample test package. Next inspect actual new policy assertions, especially global blank/new Enter, signed pause/resume and all flip pixel probes; record hashes and artifacts before providing R5 test. R4 Windows successes are retained, 25 exit test clarification and changed behavior only require focused retesting, actual Mac/performance still open.
+
+## PHASE 04 R5 accepted CI / Windows user feedback and R6 (2026-12-14)
+- R5 source 137a2de78d049422ecc482de325f4d3e0ffa3d53 run https://github.com/yespick0402/studio-prompter/actions/runs/49192056820; source notices and both OS core/extracted-app/package CI success, integration 98/98 each. Windows job 151329499097 artifact 16709340038 evidence 16708213437 core logs 16708412804; Mac job 151329499080 artifact 16709350139 evidence 16709121433 core logs 16708069765; source 16708537773/notices 16708597330. R5 accepted sample-only, user reports v0.4.5. Windows R5 1–12 SUCCESS (including prior exit during calculation pending test now passed); item 4 requests accurate cursor format display, 13 diagnostics supplied. Prior successful unrelated tests retained.
+- Exact user Windows diagnostics:
+```text
+Engine Lab 0.4.5 · Qt 6.12.1 · windows
+레이아웃 36/36 반영됨 · 위치 2477.6/339440.4 · 긴 정지 1
+재생 중 편집창 따라가기: ON
+문서 복사 10.4 ms · 계산 15.7 ms · 변경→반영 38.2 ms · 압축 캐시 21.4 MiB · 재사용 문단 1716
+프리뷰: 57.4 FPS · p95 18.4 ms · 최대 54.0 ms · 지연 8/240 (주사율 60 Hz) | 송출: 57.4 FPS · p95 18.6 ms · 최대 50.6 ms · 지연 9/240 (주사율 60 Hz)
+```
+- Rolling 240 interval metrics not whole 5min: 57.4 FPS near 60 and just above proposed investigate <57, p95 <20ms; late 3.33%/3.75%, max ~50–54ms, cumulative safety stall 1. Need diagnose actual stutter/time of stall, compare follow ON/OFF under identical conditions, not claim causal effect. Latest 38.2ms edit with 1716 reused paragraphs is incremental, not directly comparable with R4 full 1842.7ms. R5 hosted whole-style Windows 3326.96ms Mac 3274.74ms; physical global latency open. Mac physical tests open; Mac OS Ctrl+Left conflict alone deferred to PHASE 07.
+- R6 v0.4.6 user request: toolbar reflects actual cursor settings including font family, size, weight, character/paragraph spacing, foreground, italic, underline, strike, text highlight. Current cursor format resolved with document defaults; selected range displays first selected character/paragraph; mixed selection explicitly labeled (not per-field mixed sentinel in this lab). Display updates coalesced from cursor/selection/currentCharFormat/document signals, block toolbar signals so observing does not reformat/revise/seek. No selection still means apply changed property to entire document; selection means affected characters/paragraphs only. Global blank remains independent. Exact requested style display not font fallback availability. Default prompt foreground white, no highlight. New italic/underline/strike and highlight/clear highlight via existing QTextCharFormat selective patch; prompt canvas background separate global color, opaque, default black, both preview/output, outside letterbox colors retained. No layout rebuild for prompt background. New controls live during playback. File/preset persistence and final UI later.
+- Timeline request interpreted as click on the bottom slider track (not clicking on the moving glyph canvas); native slider absolute left-click + existing drag, valueChanged seeks, periodic programmatic updates signal-blocked; preserves playback direction/speed and follow policy, updates both surfaces immediately. No new canvas click-seek, paused wheel/drag rules unchanged.
+- Core tests new decorations/selected highlight/clear and actual row pixels; GUI tests display at formatted/unformatted cursor and mixed selection, read-only revision, selected paragraph values, new style controls, real preview/output highlight pixels, clear, background color actual pixels and no rebuild, real timeline click while paused and playing. Existing R5 tests retained. QColorDialog automated modal interaction not exercised; direct color application uses same document/background path. Default settings session-only. CI pending. Keep PHASE 04 until core performance and real device gate met; no approval to skip. Main unchanged, Qt 6.12.1.
+
+## R6 focused user test
+1. 커서 위치에 따른 글꼴·크기·굵기·자간·행간·글자색 표시
+2. 여러 서식이 섞인 선택 범위 혼합 안내
+3. 커서 이동만으로 대본 서식이 바뀌지 않음
+4. 선택 영역 기울임·밑줄·취소선 적용 및 해제
+5. 선택 영역 글자 음영 적용 및 제거
+6. 프롬프터 배경색 변경 및 프리뷰/송출 동일 반영
+7. 정지 중 재생바 트랙 클릭 및 드래그 이동
+8. 재생 중 재생바 트랙 클릭 후 재생 지속
+9. 재생 중 문자 서식/음영/배경색 변경
+10. 5분 송출 진단 및 체감 끊김

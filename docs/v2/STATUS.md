@@ -1,11 +1,11 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-14 KST
-현재 단계: PHASE 04 — R5 빈 줄/역재생/상하반전 개선 및 CI 검증
+현재 단계: PHASE 04 — R6 서식 표시·추가 서식·배경·재생바 개선 및 CI 검증
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
 정식 2.0 배포: 없음
-신규 C++/Qt: Qt 6.12.1; v0.4.4 양 OS 통합 85/85 PASS 및 Windows 실사용 보고; v0.4.5 후보
+신규 C++/Qt: Qt 6.12.1; v0.4.5 양 OS 통합 98/98 PASS 및 Windows 1–12 성공; v0.4.6 후보
 
 ## 확정된 사항
 - 기존 기능은 참고하고 UI/내부 엔진은 새로 설계한다. C++ + Qt 6 + CMake 방향, 웹 브라우저 엔진 미사용.
@@ -19,7 +19,7 @@
 | 01 기능 기획 | 완료 | 사용자 R1 기능 범위 승인 및 R2 A안 확정; PHASE01_FEATURE_PLAN.md |
 | 02 UI·UX | 기획 완료 | R2 이후 사용자 다음 진행 지시, R2 구현 기준 채택; 개별 사용자 실검증 미보고 |
 | 03 핵심 엔진 | 완료 | 03A–D 양 OS CI, 패키지 및 통합 검사 36/36 PASS; run 48750682947 |
-| 04 핵심 엔진 실사용 검증 | R5 수정 중 | Windows R4 실제 결과 기록, 58.1 FPS/긴 정지 0; v0.4.5 변경 검증 및 Mac 실사용 대기 |
+| 04 핵심 엔진 실사용 검증 | R6 수정 중 | R5 Windows 1–12 성공, 57.4 FPS/긴 정지 1; R6 CI 및 Mac 실사용 대기 |
 | 05 편집 | 미착수 | |
 | 06 송출 | 미착수 | |
 | 07 부가 기능 | 미착수 | |
@@ -28,9 +28,9 @@
 | 10 정식 배포 | 미착수 | |
 
 ## 다음 작업 (순서)
-1. v0.4.5 R5 양 OS CI 및 새 정책 회귀 확인, 패키지 무결성 및 결과 기록.
-2. R5 영향 범위와 25번 종료, Windows/Mac 실제 성능 확인. Mac OS 단축키 충돌만 PHASE 07 이관.
-3. PHASE 04 통과 또는 사용자 명시 예외 승인 후 PHASE 05 진입. 기존 main 유지.
+1. R6 v0.4.6 양 OS CI 및 새 서식/배경/재생바 실제 렌더링 회귀 확인. 성공 패키지와 체크섬 확정.
+2. R6 영향 범위 사용자 검사, 실제 Mac 및 성능/긴 정지 원인 확인. Mac OS 단축키 충돌만 PHASE 07 이관.
+3. PHASE 04 통과 또는 명시 예외 승인 후 PHASE 05. 기존 main 유지.
 
 ## 결정·변경 기록
 - 2026-12-11: 기존 프로그램은 기능 만족도가 높지만 설정 복잡성, 송출 끊김 및 부분 서식 오류가 있어 신규 엔진/화면 재개발 방향을 합의했다. 최종 목표와 단계별 검증 계획을 GitHub에 저장하도록 요청받았다.
@@ -229,3 +229,18 @@ Engine Lab 0.4.4 · Qt 6.12.1 · windows
 
 ## R5 CI checkpoint (2026-12-14)
 - Source 137a2de78d049422ecc482de325f4d3e0ffa3d53; run https://github.com/yespick0402/studio-prompter/actions/runs/49192056820. Observed source-notices completed/success; build (macos-15, clang_64, mac-arm64) in_progress/pending; build (windows-2022, win64_msvc2022_64, windows-x64) in_progress/pending. Qt source verified, main verified unchanged. No R5 package accepted until both native extracted-app integration and core regression and integrity checks pass. R4 remains last verified sample test package. Next inspect actual new policy assertions, especially global blank/new Enter, signed pause/resume and all flip pixel probes; record hashes and artifacts before providing R5 test. R4 Windows successes are retained, 25 exit test clarification and changed behavior only require focused retesting, actual Mac/performance still open.
+
+## PHASE 04 R5 accepted CI / Windows user feedback and R6 (2026-12-14)
+- R5 source 137a2de78d049422ecc482de325f4d3e0ffa3d53 run https://github.com/yespick0402/studio-prompter/actions/runs/49192056820; source notices and both OS core/extracted-app/package CI success, integration 98/98 each. Windows job 151329499097 artifact 16709340038 evidence 16708213437 core logs 16708412804; Mac job 151329499080 artifact 16709350139 evidence 16709121433 core logs 16708069765; source 16708537773/notices 16708597330. R5 accepted sample-only, user reports v0.4.5. Windows R5 1–12 SUCCESS (including prior exit during calculation pending test now passed); item 4 requests accurate cursor format display, 13 diagnostics supplied. Prior successful unrelated tests retained.
+- Exact user Windows diagnostics:
+```text
+Engine Lab 0.4.5 · Qt 6.12.1 · windows
+레이아웃 36/36 반영됨 · 위치 2477.6/339440.4 · 긴 정지 1
+재생 중 편집창 따라가기: ON
+문서 복사 10.4 ms · 계산 15.7 ms · 변경→반영 38.2 ms · 압축 캐시 21.4 MiB · 재사용 문단 1716
+프리뷰: 57.4 FPS · p95 18.4 ms · 최대 54.0 ms · 지연 8/240 (주사율 60 Hz) | 송출: 57.4 FPS · p95 18.6 ms · 최대 50.6 ms · 지연 9/240 (주사율 60 Hz)
+```
+- Rolling 240 interval metrics not whole 5min: 57.4 FPS near 60 and just above proposed investigate <57, p95 <20ms; late 3.33%/3.75%, max ~50–54ms, cumulative safety stall 1. Need diagnose actual stutter/time of stall, compare follow ON/OFF under identical conditions, not claim causal effect. Latest 38.2ms edit with 1716 reused paragraphs is incremental, not directly comparable with R4 full 1842.7ms. R5 hosted whole-style Windows 3326.96ms Mac 3274.74ms; physical global latency open. Mac physical tests open; Mac OS Ctrl+Left conflict alone deferred to PHASE 07.
+- R6 v0.4.6 user request: toolbar reflects actual cursor settings including font family, size, weight, character/paragraph spacing, foreground, italic, underline, strike, text highlight. Current cursor format resolved with document defaults; selected range displays first selected character/paragraph; mixed selection explicitly labeled (not per-field mixed sentinel in this lab). Display updates coalesced from cursor/selection/currentCharFormat/document signals, block toolbar signals so observing does not reformat/revise/seek. No selection still means apply changed property to entire document; selection means affected characters/paragraphs only. Global blank remains independent. Exact requested style display not font fallback availability. Default prompt foreground white, no highlight. New italic/underline/strike and highlight/clear highlight via existing QTextCharFormat selective patch; prompt canvas background separate global color, opaque, default black, both preview/output, outside letterbox colors retained. No layout rebuild for prompt background. New controls live during playback. File/preset persistence and final UI later.
+- Timeline request interpreted as click on the bottom slider track (not clicking on the moving glyph canvas); native slider absolute left-click + existing drag, valueChanged seeks, periodic programmatic updates signal-blocked; preserves playback direction/speed and follow policy, updates both surfaces immediately. No new canvas click-seek, paused wheel/drag rules unchanged.
+- Core tests new decorations/selected highlight/clear and actual row pixels; GUI tests display at formatted/unformatted cursor and mixed selection, read-only revision, selected paragraph values, new style controls, real preview/output highlight pixels, clear, background color actual pixels and no rebuild, real timeline click while paused and playing. Existing R5 tests retained. QColorDialog automated modal interaction not exercised; direct color application uses same document/background path. Default settings session-only. CI pending. Keep PHASE 04 until core performance and real device gate met; no approval to skip. Main unchanged, Qt 6.12.1.
