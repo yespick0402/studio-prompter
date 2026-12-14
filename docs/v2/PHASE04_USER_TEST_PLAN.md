@@ -464,3 +464,20 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 
 ## R10D1 accepted / R10D2 verification
 - Run 49253987627 attempt 2 both OS 158/158; 2/1 actual lanes, no >2 real lane proof. D2 require exact reused foreground geometry/fresh raster versus serial, rejected incompatible edits and cancellation, fixed scrollable diagnostics/full copy, existing regressions. Report foreground reuse count, preparation and first/full timings. Physical Windows consolidated later, Mac PHASE 09.
+
+## CURRENT: PHASE 04 R10 consolidated Windows physical test (2026-12-14 KST)
+- Supersedes earlier package download instructions. Engine Lab v0.4.19 source 933b378d64ed0fda3c45e0cb86388c22aee8a58e, run 49266151063 both OS 160/160. Windows x64 https://github.com/yespick0402/studio-prompter/actions/runs/49266151063/artifacts/16741121563 ; inner ZIP SHA256 c81286f57fcae47e7dd48f206b876dd54c948def7681f2e5341c4dca094d87dc. Outer ZIP and inner ZIP both extract; run PrompterEngineLab.exe with adjacent DLL/platform files intact. No Qt or development environment install. Sample only, unsaved scripts, no broadcast. Do not disable OS security. Mac real device explicitly deferred PHASE 09.
+- Same Windows monitor(s)/refresh and speed 10 as R8 if possible; report changed configuration, CPU/GPU, resolution/Hz and optional task-manager memory/GPU observations (not dedicated peak telemetry). Fresh process per 5-min run, built-in 100k sample, wait complete, output open and visible, forward playback with follow OFF then ON, no edits in these two runs. Copy diagnostics while still playing at end of each. Diagnostics cumulative gap maxima and rolling FPS, not continuous 5min trace. Separately use follow ON and live edits with output visible, report perceived change delay/visible interruption, copy diagnostics after each update reaches latest complete layout before next edit. No text selection for whole color/tracking/row/blank; ensure actual color changes. Eligible foreground reuse may be zero if format run boundaries change. First request/scene timing is not physical scanout. Do not time whole calculation by stopwatch; use change-to-publication diagnostics and note perceived first visible delay.
+- Focused checklist (not a repeat of prior broad functional tests):
+1. Fresh app, 100k sample initial load, output visible, copy diagnostics after complete.
+2. Fresh process 100k, follow OFF, speed 10, five minutes playback and copy diagnostics while playing.
+3. Fresh process 100k, follow ON, speed 10, five minutes playback and copy diagnostics while playing.
+4. Live single character edit, correct reading anchor, copy diagnostics after complete.
+5. Live entire foreground change with no selection, both surfaces correct color and copy diagnostics after complete.
+6. Live entire tracking change with no selection, both surfaces wrap/position correct and copy diagnostics after complete.
+7. Live entire row factor change with no selection, copy diagnostics after complete.
+8. Live entire blank factor change with no selection, copy diagnostics after complete.
+9. Rapid successive whole color/tracking edits, seek to distant position and reverse/forward, no wrong/blank/mixed frame, report any hold/jump; copy diagnostics after latest complete.
+10. Output close/reopen during a large change, latest coherent frame, no crash; copy diagnostics after complete.
+11. Optional Task Manager memory/CPU/GPU observation during 100k playback and global update, report device configuration and perceived responsiveness. No requirement to install measurement tools.
+- User report all results, diagnostic copies per specified case; include not tested/failed honestly. Compare to R8 Windows 59.6–59.8 FPS, active gaps 0, perceived global tracking ~3s. Targets unchanged: single and eligible color ~50ms, row/blank ~100ms, visible tracking ~100–200ms, full <1s, near actual monitor rate, no active long gap, coherent correct position/pixels. Physical display scanout cannot be established by current diagnostics alone. No automatic acceptance on CI or subjective responsiveness alone; review discrepancies. Keep PHASE 04 active.

@@ -86,3 +86,6 @@
 
 ## R10D1 accepted / R10D2 candidate
 - D1 both OS 158/158, Mac cancelled retry succeeded, lane policy verified; D2 exact foreground-only geometry reuse and fixed diagnostic footprint. Review actual first-frame/full metrics and eligibility after both OS CI before further optimization/Windows consolidated physical tests. Mac PHASE 09. No waived targets.
+
+## R10D2 accepted / R10 consolidated physical gate
+- Both OS 160/160, v0.4.19 accepted sample-only package. Perform focused Windows 100k real-device tests (follow ON/OFF, live styles, navigation/rapid changes, reopen, actual cadence, diagnostics and resource observations), review remaining goals including full <1s, correct any issues or obtain explicit exception. No PHASE 05 implementation before PHASE 04 gate and UI design approval. Mac real device PHASE 09. No source change for this evidence-only checkpoint.
