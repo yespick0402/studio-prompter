@@ -7,6 +7,7 @@
 #include <atomic>
 #include <memory>
 #include <utility>
+#include <algorithm>
 #include <stdexcept>
 
 namespace prompter {
@@ -38,6 +39,10 @@ struct Row {
     QImage textureImage(int width,QPoint &origin) const;
 };
 struct BlockSpan { int first=0,count=0;double y=0,height=0; };
+// Deterministic bounded CPU/workload policy. Includes the caller worker;
+// additional async lanes never exceed lanes-1.
+struct RasterPolicy {int lanes=1,batchBlocks=32;};
+RasterPolicy chooseRasterPolicy(int blocks,unsigned logicalCpus,int laneLimit=4);
 // Immutable decoded CPU images may be shared by both windows. GPU textures
 // remain owned by their respective scene graphs.
 struct PreparedRow {int row=0;QPoint origin;QImage image;};
@@ -47,6 +52,7 @@ struct Snapshot {
     quint64 generation=0;
     qsizetype compressedBytes=0,rawBytes=0;
     int reusedBlocks=0,compactRows=0,rawRows=0,parallelBatches=0,geometryReuseBlocks=0,croppedRows=0;
+    int parallelLanes=1,parallelBatchBlocks=0;
     bool compactRaster=true,croppedRaster=true,rasterComplete=true;
     LayoutInput input;
     QVector<BlockSpan> spans;
@@ -66,7 +72,7 @@ struct Snapshot {
 using SnapshotPtr=std::shared_ptr<const Snapshot>;
 SnapshotPtr prepareViewportTextures(SnapshotPtr snapshot,double position,const std::atomic_bool *cancel=nullptr,qsizetype byteLimit=16ll*1024*1024);
 struct LayoutCancelled:std::runtime_error { LayoutCancelled():std::runtime_error("layout cancelled"){} };
-SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width=960,int height=540,int margin=60,SnapshotPtr previous={},const std::atomic_bool *cancel=nullptr,bool compactRaster=true,bool parallelRaster=true,bool croppedRaster=true,bool rasterizeRows=true);
+SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width=960,int height=540,int margin=60,SnapshotPtr previous={},const std::atomic_bool *cancel=nullptr,bool compactRaster=true,bool parallelRaster=true,bool croppedRaster=true,bool rasterizeRows=true,int laneLimit=4);
 SnapshotPtr buildLayout(const QTextDocument &doc,quint64 generation,int width=960,int height=540,int margin=60);
 
 // Geometry plans carry exact row metrics, never renderable incomplete snapshots.
@@ -86,7 +92,7 @@ public:
     int readyBlocks() const{return readyBlocks_;}
     bool blockReady(int i) const{return i>=0&&i<ready_.size()&&ready_[i];}
     SnapshotPtr view() const;
-    void countParallelBatch(){if(work_)++work_->parallelBatches;}
+    void countParallelBatch(int actualLanes,int batchBlocks){if(work_&&actualLanes>1){++work_->parallelBatches;work_->parallelLanes=std::max(work_->parallelLanes,actualLanes);work_->parallelBatchBlocks=batchBlocks;}}
     bool complete() const{return work_&&readyBlocks_==ready_.size();}
     SnapshotPtr finish();
 private:

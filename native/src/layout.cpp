@@ -214,7 +214,18 @@ double remapPosition(const Snapshot &old,const Snapshot &next,double current,con
     const double fraction=oldHeight>0?std::clamp((current-old.positionFor(oldAnchor))/oldHeight,0.0,1.0):0;
     return std::clamp(next.positionFor(anchor)+fraction*next.rowHeightFor(anchor),0.0,next.end);
 }
-SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width,int height,int margin,SnapshotPtr previous,const std::atomic_bool *cancel,bool compactRaster,bool parallelRaster,bool croppedRaster,bool rasterizeRows){
+RasterPolicy chooseRasterPolicy(int blocks,unsigned logicalCpus,int laneLimit){
+    // Reserve at least half of reported logical CPUs on machines with two
+    // or more; an unknown CPU count is treated conservatively as one lane.
+    int lanes=int(std::min(4u,std::max(1u,logicalCpus/2)));
+    lanes=std::min(lanes,std::clamp(laneLimit,1,4));
+    if(blocks<256)lanes=1;
+    else if(blocks<1024)lanes=std::min(lanes,2);
+    // Keep at most 64 paragraphs in a background wave, matching the
+    // former two-lane x32 bound even with four lanes.
+    return {lanes,lanes>2?16:32};
+}
+SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width,int height,int margin,SnapshotPtr previous,const std::atomic_bool *cancel,bool compactRaster,bool parallelRaster,bool croppedRaster,bool rasterizeRows,int laneLimit){
     if(width<320||width>4096||height<180||height>2160||margin<0||margin*2>=width)throw std::runtime_error("invalid canvas");
     auto checkCancel=[&]{if(cancel&&cancel->load(std::memory_order_relaxed))throw LayoutCancelled();};
     checkCancel();
@@ -237,7 +248,7 @@ SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width,int heigh
         out->rows.append(std::move(r));
     };
     // Full restyles invalidate the old font/cache. For a large fresh build use
-    // at most two independent lanes, each with a bounded 32-paragraph batch.
+    // bounded adaptive lanes, with at most 64 paragraphs per wave.
     // Qt value data only; each lane owns its own QTextLayout and QImage.
     // Keep meaningful incremental reuse serial and never publish partially built snapshots.
     // A whole foreground replacement normally preserves the default QFont,
@@ -247,7 +258,8 @@ SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width,int heigh
     // enough ink blocks to justify two lanes. Blank geometry is cheap to redo.
     // A single still-reusable ink block keeps the normal incremental path.
     // Never recolor antialiased pixels or infer glyph coverage from a palette.
-    const bool canParallel=rasterizeRows&&parallelRaster&&n>=256&&std::thread::hardware_concurrency()>=2;
+    const auto policy=chooseRasterPolicy(n,std::thread::hardware_concurrency(),laneLimit);
+    const bool canParallel=rasterizeRows&&parallelRaster&&policy.lanes>1;
     bool bulkInkInvalidated=false;
     if(canParallel&&reusable&&n==m){
         int changedInk=0;bool hasReusableInk=false;
@@ -262,7 +274,7 @@ SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width,int heigh
     }
     const bool parallel=canParallel&&(!reusable||bulkInkInvalidated);
     if(parallel){
-        constexpr int batch=32;
+        const int batch=policy.batchBlocks;out->parallelBatchBlocks=batch;
         const auto &blocks=std::as_const(out->input.blocks);
         auto slice=[&](int lo,int hi){
             LayoutInput part;part.font=out->input.font;part.blocks.reserve(hi-lo);
@@ -279,20 +291,26 @@ SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width,int heigh
                 out->spans.append(BlockSpan{first,int(out->rows.size())-first,startY,y-startY});
             }
         };
-        for(int lo=0;lo<n;lo+=batch*2){
-            checkCancel();const int mid=std::min(n,lo+batch),hi=std::min(n,mid+batch);
-            if(mid==hi){auto left=buildPart(slice(lo,mid));merge(*left);continue;}
-            std::future<SnapshotPtr> right;
-            // Resource exhaustion during thread creation falls back to the same
-            // serial builder. Never swallow worker calculation/cancellation errors.
-            try{right=std::async(std::launch::async,buildPart,slice(mid,hi));}
-            catch(const std::system_error&){}
-            auto left=buildPart(slice(lo,mid));
-            const bool concurrent=right.valid();
-            auto second=concurrent?right.get():buildPart(slice(mid,hi));
-            if(left->compressedBytes+second->compressedBytes+out->compressedBytes>128ll*1024*1024)
-                throw std::runtime_error("engine lab cache limit; previous layout retained");
-            merge(*left);merge(*second);if(concurrent)++out->parallelBatches;
+        for(int lo=0;lo<n;lo+=batch*policy.lanes){
+            checkCancel();const int count=std::min(policy.lanes,(n-lo+batch-1)/batch);
+            std::array<std::future<SnapshotPtr>,4> tasks;
+            int actualLanes=1;
+            for(int k=1;k<count;++k){
+                checkCancel();const int start=lo+k*batch,end=std::min(n,start+batch);
+                // Only thread launch failure gets serial fallback. Worker
+                // exceptions and cancellation must still propagate.
+                try{tasks[k]=std::async(std::launch::async,buildPart,slice(start,end));++actualLanes;}
+                catch(const std::system_error&){}
+            }
+            for(int k=0;k<count;++k){
+                checkCancel();const int start=lo+k*batch,end=std::min(n,start+batch);
+                auto part=tasks[k].valid()?tasks[k].get():buildPart(slice(start,end));
+                // Merge in document order, including absolute Y accumulation.
+                if(part->compressedBytes>128ll*1024*1024-out->compressedBytes)
+                    throw std::runtime_error("engine lab cache limit; previous layout retained");
+                merge(*part);
+            }
+            if(actualLanes>1){++out->parallelBatches;out->parallelLanes=std::max(out->parallelLanes,actualLanes);}
         }
     }else for(int bi=0;bi<n;++bi){
         checkCancel();const auto &b=out->input.blocks[bi];

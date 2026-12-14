@@ -80,3 +80,6 @@
 
 ## R10C4-R1 gate
 - Correct near-aspect integration margin classification, require exact centered fit and deterministic actual letterbox pixels, then rerun both OS. No R10D until C4 accepted. Prior v0.4.15 fallback.
+
+## R10C4-R1 accepted / R10D1 candidate
+- R1 157/157 both OS. D1 adaptive bounded raster lanes and same-input comparison to capped two/serial, live bounds plus prior regression tests. D2 review results, geometry/latency and diagnostic footprint if needed; physical Windows consolidated after automatic evidence, Mac PHASE 09. Targets not waived.

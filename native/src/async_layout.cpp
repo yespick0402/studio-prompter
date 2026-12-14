@@ -1,5 +1,6 @@
 #include "async_layout.hpp"
 #include <algorithm>
+#include <array>
 #include <limits>
 #include <thread>
 namespace prompter {
@@ -41,6 +42,7 @@ void AsyncLayout::start(LayoutInput input,quint64 generation,SnapshotPtr previou
                 double urgentRasterMs=0;
                 RasterAssembly assembly(plan);
                 const int n=int(plan->spans.size());
+                const auto policy=chooseRasterPolicy(n,std::thread::hardware_concurrency());
                 SnapshotPtr lastView;
                 auto checkCancel=[&]{if(token->load(std::memory_order_relaxed))throw LayoutCancelled();};
                 auto position=[&]{
@@ -49,7 +51,7 @@ void AsyncLayout::start(LayoutInput input,quint64 generation,SnapshotPtr previou
                 };
                 auto missing=[&](int lo,int hi){
                     for(int i=lo;i<hi;++i)if(!assembly.blockReady(i)){
-                        int end=i+1;while(end<hi&&end-i<32&&!assembly.blockReady(end))++end;
+                        int end=i+1;while(end<hi&&end-i<policy.batchBlocks&&!assembly.blockReady(end))++end;
                         return std::make_pair(i,end);
                     }
                     return std::make_pair(hi,hi);
@@ -80,32 +82,40 @@ void AsyncLayout::start(LayoutInput input,quint64 generation,SnapshotPtr previou
                     if(ahead.first<ahead.second){assembly.add(build(ahead));continue;}
                     if(!lastView->viewportReady(pos,540))publish();
                     if(assembly.complete())break;
-                    // Prefer nearest unready blocks on either side; the two
-                    // lanes are bounded and join before any next priority check.
-                    const auto right=missing(priority.second,n);
-                    std::pair<int,int> left{0,0};
-                    for(int i=priority.first-1;i>=0;--i)if(!assembly.blockReady(i)){
-                        int begin=i;while(begin>0&&i-begin+1<32&&!assembly.blockReady(begin-1))--begin;
-                        left={begin,i+1};break;
-                    }
-                    const bool hasLeft=left.first<left.second,hasRight=right.first<right.second;
-                    if(!hasLeft&&!hasRight)throw std::runtime_error("raster assembly progress lost");
-                    const auto first=hasRight?right:left;
-                    auto second=hasRight?left:std::make_pair(0,0);
-                    if(hasRight&&!hasLeft)second=missing(right.second,n);
-                    if(hasLeft&&!hasRight){
-                        for(int i=left.first-1;i>=0;--i)if(!assembly.blockReady(i)){
-                            int begin=i;while(begin>0&&i-begin+1<32&&!assembly.blockReady(begin-1))--begin;
-                            second={begin,i+1};break;
+                    // Select disjoint nearest ranges alternately on either
+                    // side. Join the bounded wave before checking the latest
+                    // seek/cancellation request; no unbounded queued work.
+                    std::array<std::pair<int,int>,4> ranges{};
+                    int rightCursor=priority.second,leftCursor=priority.first,count=0;
+                    auto nextRight=[&]{
+                        auto r=missing(rightCursor,n);rightCursor=r.second;return r;
+                    };
+                    auto nextLeft=[&]{
+                        for(int i=leftCursor-1;i>=0;--i)if(!assembly.blockReady(i)){
+                            int begin=i;while(begin>0&&i-begin+1<policy.batchBlocks&&!assembly.blockReady(begin-1))--begin;
+                            leftCursor=begin;return std::make_pair(begin,i+1);
                         }
+                        leftCursor=0;return std::make_pair(0,0);
+                    };
+                    for(int k=0;k<policy.lanes;++k){
+                        checkCancel();auto range=k%2==0?nextRight():nextLeft();
+                        if(range.first==range.second)range=k%2==0?nextLeft():nextRight();
+                        if(range.first==range.second)break;
+                        ranges[count++]=range;
                     }
-                    if(second.first<second.second&&std::thread::hardware_concurrency()>=2){
-                        std::future<RasterBatch> other;
-                        try{other=std::async(std::launch::async,build,second);}catch(const std::system_error&){}
-                        assembly.add(build(first));
-                        if(other.valid()){assembly.add(other.get());assembly.countParallelBatch();}
-                        else assembly.add(build(second));
-                    }else assembly.add(build(first));
+                    if(!count)throw std::runtime_error("raster assembly progress lost");
+                    std::array<std::future<RasterBatch>,4> tasks;
+                    int actualLanes=1;
+                    for(int k=1;k<count;++k){
+                        checkCancel();
+                        try{tasks[k]=std::async(std::launch::async,build,ranges[k]);++actualLanes;}
+                        catch(const std::system_error&){}
+                    }
+                    for(int k=0;k<count;++k){
+                        checkCancel();
+                        assembly.add(tasks[k].valid()?tasks[k].get():build(ranges[k]));
+                    }
+                    assembly.countParallelBatch(actualLanes,policy.batchBlocks);
                 }
                 checkCancel();result.snapshot=prepareViewportTextures(assembly.finish(),position(),token.get());
             }

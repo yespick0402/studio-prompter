@@ -227,3 +227,6 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 
 ## R10C4-R1 candidate
 - C4 Windows core PASS, extracted GUI failed legacy near-aspect margin assertion; Mac pending at inspection. R1 corrects exact fit/letterbox integration coverage, records actual geometry and preserves deterministic actual pixel check. No runtime engine change. C4 not accepted until both OS pass; v0.4.15 accepted fallback. STATUS evidence.
+
+## R10C4-R1 accepted / R10D1 candidate (2026-12-14)
+- R1 both OS 157/157; exact shared decode and actual prepared uploads, valid near-aspect margin. R10D1 selects 1–4 raster lanes by logical CPU/workload, keeps at most 64 paragraphs per wave, foreground priority, exact serial equivalence and existing incremental paths. Static resource policy, not measured CPU load adaptation or actual GPU proof. CI pending; STATUS records timings/limitations and next measured refinements.

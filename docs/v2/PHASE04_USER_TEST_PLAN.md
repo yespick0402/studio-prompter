@@ -458,3 +458,6 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 
 ## R10C4 failure / R1 verification
 - Windows 49246559320 fails legacy aspect/margin assertion after core and canvas ratio PASS. R1 checks actual geometry with dimensions logged, exact ratio match, narrow 2px horizontal/vertical and larger bars, real letterbox pixel fixture and size restoration. Preserve remaining C4 tests and both OS gates. No new physical test requested.
+
+## R10C4-R1 accepted / R10D1 verification
+- Run 49248092449 both OS 157/157, near-aspect geometry and actual decoded upload PASS. D1 require policy CPU/work-size bounds, exact serial/capped two/adaptive geometry and pixel results, live lane/wave bounds and prior tests. Record ADAPTIVE_METRICS and actual lane count; no >2-lane physical claim on low-core CI. No intermediate physical request. STATUS evidence.

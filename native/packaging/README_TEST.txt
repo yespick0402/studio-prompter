@@ -1,4 +1,4 @@
-Studio Prompter PRO 2.0 — ENGINE LAB v0.4.17 (PHASE 04 R10C4-R1)
+Studio Prompter PRO 2.0 — ENGINE LAB v0.4.18 (PHASE 04 R10D1)
 핵심 엔진 시험 전용. 실제 방송 및 업무 대본 사용 금지. 정식 배포 아님.
 Windows x64: ZIP 전체를 풀고 PrompterEngineLab.exe 실행. DLL과 platforms 폴더를 분리하지 마십시오. Qt/개발 환경 설치 불필요. Microsoft Visual C++ v14 x64 런타임이 없는 PC는 Microsoft 공식 재배포 패키지 설치 필요: https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist
 macOS: Apple Silicon, macOS 14.4 이상. ZIP 전체를 풀고 PrompterEngineLab.app 실행. ad-hoc 서명(Developer ID/공증 없음). Gatekeeper 경고가 발생할 수 있으며 시스템 보안 기능 전체 해제 금지.
@@ -41,3 +41,5 @@ R10C3: 우선 화면이 준비되는 시점에 전체 줄 배치와 재생바/�
 R10C4: 현재 화면+150px 범위를 먼저 준비하고 넓은 선행 영역은 이후 처리. 작업 스레드에서 우선 화면 압축 해제 후 두 창에서 동일 불변 QImage 공유(뷰당 최대 16MiB, 초과 시 기존 해제 경로 유지). GPU 텍스처는 창별 별도 소유. 준비/해제/업로드 진단 추가. 실제 GPU 최적화와 물리 표시 속도 미검증.
 
 R10C4-R1: 화면 비율과 작은 실제 여백의 자동 검사 판정 분리. 정확한 16:9/2px 좌우·상하 여백/일반 여백과 실제 화면 픽셀을 각각 검사. 시험 후 프리뷰 크기 복원. 엔진 및 캐시 정책 변경 없음.
+
+R10D1: CPU 논리 코어 수의 절반 수준(최대 4개) 및 대본 문단 수 기준 적응형 이미지 작업 스레드. 3~4개 작업 시 배치 16문단, 나머지 32문단, 한 번에 최대 64문단. 현재 화면 우선 및 부분/행간 재사용 유지. 실제 사용 작업 수/배치 진단. 실제 CPU/GPU 성능은 미검증.

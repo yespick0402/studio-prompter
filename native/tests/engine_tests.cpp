@@ -21,6 +21,12 @@ static QTextCharFormat charAt(QTextDocument &d,int i){return select(d,i,i+1).cha
 int main(int argc,char **argv){
     QGuiApplication app(argc,argv);
     try{
+        check(chooseRasterPolicy(4305,0).lanes==1&&chooseRasterPolicy(4305,1).lanes==1&&chooseRasterPolicy(4305,2).lanes==1,"unknown and low-core CPU policy reserves GUI capacity");
+        check(chooseRasterPolicy(4305,4).lanes==2&&chooseRasterPolicy(4305,6).lanes==3&&chooseRasterPolicy(4305,8).lanes==4&&chooseRasterPolicy(4305,128).lanes==4,"adaptive CPU lane ceiling 2 to 4");
+        check(chooseRasterPolicy(255,64).lanes==1&&chooseRasterPolicy(512,64).lanes==2&&chooseRasterPolicy(4305,64,2).lanes==2,"small work and explicit comparison cap limit lanes");
+        bool waveBound=true;
+        for(unsigned cpu=0;cpu<=64;++cpu){auto p=chooseRasterPolicy(4305,cpu);waveBound=waveBound&&p.lanes*p.batchBlocks<=64&&p.lanes>=1&&p.lanes<=4;}
+        check(waveBound,"adaptive batch waves never exceed 64 paragraphs");
         TickTiming timing;timing.observeStages({1,2,3,4,5});timing.observeGap(8,true);timing.observeGap(250,true);
         check(timing.playingGaps==0&&timing.pausedGaps==0&&timing.maxTick==15,"timing normal and threshold gaps");
         timing.observeGap(251,false);timing.observeStages({2,3,4,5,6});timing.observeGap(350,true);
@@ -250,7 +256,22 @@ int main(int argc,char **argv){
             colorEqual=a.first==b.first&&a.count==b.count&&a.y==b.y&&a.height==b.height;
         }
         check(colorEqual&&serialColor->rows.front().raster!=full.snapshot->rows.front().raster,"100k foreground bulk path exact serial pixels and geometry");
-        check(std::thread::hardware_concurrency()<2||parallelColor->parallelBatches>0,"compatible whole foreground change uses bounded lanes");
+        const auto selectedPolicy=chooseRasterPolicy(int(colorInput.blocks.size()),std::thread::hardware_concurrency());
+        check(parallelColor->parallelLanes<=selectedPolicy.lanes&&(selectedPolicy.lanes==1||parallelColor->parallelBatches>0),"compatible whole foreground change uses bounded adaptive lanes");
+        colorTimer.restart();
+        auto twoColor=buildLayout(colorInput,36,960,540,60,full.snapshot,nullptr,true,true,true,true,2);
+        const double twoColorMs=colorTimer.nsecsElapsed()/1e6;
+        bool twoEqual=twoColor->rows.size()==serialColor->rows.size()&&twoColor->spans.size()==serialColor->spans.size()&&twoColor->end==serialColor->end&&twoColor->compressedBytes==serialColor->compressedBytes&&twoColor->parallelLanes<=2;
+        for(qsizetype i=0;i<twoColor->rows.size()&&twoEqual;++i){
+            const auto &a=twoColor->rows[i],&b=serialColor->rows[i];
+            twoEqual=a.offset==b.offset&&a.length==b.length&&a.y==b.y&&a.height==b.height&&a.enterX==b.enterX&&a.blank==b.blank&&a.enter==b.enter&&a.naturalHeight==b.naturalHeight&&a.rasterHeight==b.rasterHeight&&a.raster==b.raster;
+        }
+        for(qsizetype i=0;i<twoColor->spans.size()&&twoEqual;++i){
+            const auto &a=twoColor->spans[i],&b=serialColor->spans[i];twoEqual=a.first==b.first&&a.count==b.count&&a.y==b.y&&a.height==b.height;
+        }
+        check(twoEqual,"two-lane cap and adaptive path match exact serial geometry and pixels");
+        std::cout<<"ADAPTIVE_METRICS logical_cpus="<<std::thread::hardware_concurrency()<<" policy_lanes="<<selectedPolicy.lanes<<" actual_lanes="<<parallelColor->parallelLanes<<" batch_blocks="<<selectedPolicy.batchBlocks<<" serial_ms="<<serialColorMs<<" capped_two_ms="<<twoColorMs<<" adaptive_ms="<<parallelColorMs<<" capped_actual_lanes="<<twoColor->parallelLanes<<"\n";
+        twoColor.reset();
         std::cout<<"COLOR_METRICS serial_ms="<<serialColorMs<<" parallel_ms="<<parallelColorMs<<" parallel_batches="<<parallelColor->parallelBatches<<" bytes="<<parallelColor->compressedBytes<<"\n";
         serialColor.reset();parallelColor.reset();
         // A single changed ink block must not sacrifice the old raster cache.
