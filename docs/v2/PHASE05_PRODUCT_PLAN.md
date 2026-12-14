@@ -44,3 +44,6 @@ Inspect professional dark style, toolbar order, editor/preview split, bottom pla
 
 ## PHASE05-02C accepted / next work
 - v0.5.6 accepted both OS 225/225 (run 49292571590, source 7ff93cb970dfb82c0b1bc667126c68f178e2f08f). Start PHASE05-03A by inspecting actual main v1.2.7 TXT reader/writer and fixtures; design compatible, versioned UTF-8 plain TXT/metadata TXT and roundtrip plan before implementation. No new runtime change in handoff. Physical IME/clipboard/DPI/long-run checks and outstanding numerical goals stay open. See STATUS for evidence.
+
+## PHASE05-03A proposal
+- Actual legacy and native source investigation recorded in PHASE05_TXT_FORMAT_PLAN.md. Proposed versioned human-readable native footer, legacy compact/old delimiter import, pure TXT and fail-safe handling, tests and substage split; compatibility not yet tested. v0.5.6 unchanged, design only; no new CI. Next 05-03B codec after proposal review; 05-04 lifecycle before real file actions.
