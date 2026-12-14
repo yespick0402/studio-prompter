@@ -65,3 +65,6 @@
 
 ## R10B accepted / R10B2 candidate
 - R10B exact crop CI accepted, Windows/Mac 129/129. R10B2 v0.4.12 uses existing bounded lanes for large all-ink invalidation with compatible font; exact serial reference and whole foreground GUI timing/pixels required on both OS. No claim of color target, no unsafe palette recolor. R10C viewport-first and R10D adaptive lanes remain after evidence gate. STATUS contains measures, artifacts, pending actual tests.
+
+## R10B2 accepted / R10C1 candidate
+- R10B2 131/131 on both OS. R10C1 v0.4.13 geometry and priority range raster split core equivalence/cancellation gate; then C2 live coherent viewport readiness, seek/reverse/reopen and first actual screen latency. Do not count core stage timing as GUI or physical GPU speed; retain R10D adaptive lanes and final physical gates.

@@ -157,7 +157,7 @@ static QStringList mixedFieldNames(const MixedFields &mixed){
 class Lab final : public QWidget {
 public:
     Lab(){
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — ENGINE LAB (PHASE 04 R10B2 · v0.4.12)"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — ENGINE LAB (PHASE 04 R10C1 · v0.4.13)"));resize(1280,760);
         auto *main=new QVBoxLayout(this);auto *top=new QHBoxLayout;
         main->addWidget(new QLabel(QStringLiteral("핵심 엔진 검증용 · 실제 방송 사용 금지 · 저장 기능 미구현")));
         main->addLayout(top);

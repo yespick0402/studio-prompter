@@ -44,7 +44,7 @@ struct Snapshot {
     quint64 generation=0;
     qsizetype compressedBytes=0,rawBytes=0;
     int reusedBlocks=0,compactRows=0,rawRows=0,parallelBatches=0,geometryReuseBlocks=0,croppedRows=0;
-    bool compactRaster=true,croppedRaster=true;
+    bool compactRaster=true,croppedRaster=true,rasterComplete=true;
     LayoutInput input;
     QVector<BlockSpan> spans;
     QVector<Row> rows;
@@ -57,9 +57,32 @@ struct Snapshot {
 };
 using SnapshotPtr=std::shared_ptr<const Snapshot>;
 struct LayoutCancelled:std::runtime_error { LayoutCancelled():std::runtime_error("layout cancelled"){} };
-SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width=960,int height=540,int margin=60,SnapshotPtr previous={},const std::atomic_bool *cancel=nullptr,bool compactRaster=true,bool parallelRaster=true,bool croppedRaster=true);
+SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width=960,int height=540,int margin=60,SnapshotPtr previous={},const std::atomic_bool *cancel=nullptr,bool compactRaster=true,bool parallelRaster=true,bool croppedRaster=true,bool rasterizeRows=true);
 SnapshotPtr buildLayout(const QTextDocument &doc,quint64 generation,int width=960,int height=540,int margin=60);
 
+// Geometry plans carry exact row metrics, never renderable incomplete snapshots.
+// Batches are owned by a single immutable plan; assembly is single-owner.
+SnapshotPtr buildLayoutGeometry(LayoutInput input,quint64 generation,int width=960,int height=540,int margin=60,const std::atomic_bool *cancel=nullptr);
+std::pair<int,int> priorityBlockRange(const Snapshot &geometry,double position,double prefetch=540);
+struct RasterBatch {
+    SnapshotPtr geometry;
+    int firstBlock=0,blockCount=0;
+    QVector<QByteArray> rasters;
+};
+RasterBatch rasterizeBlocks(SnapshotPtr geometry,int firstBlock,int blockCount,const std::atomic_bool *cancel=nullptr);
+class RasterAssembly {
+public:
+    explicit RasterAssembly(SnapshotPtr geometry);
+    void add(RasterBatch batch);
+    int readyBlocks() const{return readyBlocks_;}
+    bool complete() const{return work_&&readyBlocks_==ready_.size();}
+    SnapshotPtr finish();
+private:
+    SnapshotPtr geometry_;
+    std::shared_ptr<Snapshot> work_;
+    QVector<quint8> ready_;
+    int readyBlocks_=0;
+};
 struct TextEdit {int at,removed,added;};
 int mapOffset(int offset,const QVector<TextEdit> &edits);
 double remapPosition(const Snapshot &old,const Snapshot &next,double current,const QVector<TextEdit> &edits);

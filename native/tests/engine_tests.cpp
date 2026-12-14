@@ -13,6 +13,7 @@
 #include <cmath>
 #include <stdexcept>
 #include <thread>
+#include <algorithm>
 using namespace prompter;
 static void check(bool ok,const char *what){if(!ok)throw std::runtime_error(what);std::cout<<"PASS "<<what<<"\n";}
 static QTextCursor select(QTextDocument &d,int a,int b){QTextCursor c(&d);c.setPosition(a);c.setPosition(b,QTextCursor::KeepAnchor);return c;}
@@ -258,6 +259,71 @@ int main(int argc,char **argv){
         auto colorPartial=buildLayout(std::move(partialColor),35,960,540,60,full.snapshot);
         check(colorPartial->parallelBatches==0&&colorPartial->reusedBlocks>=large.blockCount()-1&&colorPartial->rows.front().raster!=full.snapshot->rows.front().raster,"partial color keeps incremental raster reuse");
         colorPartial.reset();
+        // R10C1: exact whole geometry, current screen raster first, then
+        // independent background ranges. No partial plan is published.
+        auto planInput=captureLayout(large);
+        QElapsedTimer planTimer;planTimer.start();
+        auto plan=buildLayoutGeometry(planInput,41);
+        const double planMs=planTimer.nsecsElapsed()/1e6;
+        check(!plan->rasterComplete&&plan->compressedBytes==0&&plan->rows.size()==full.snapshot->rows.size()&&plan->end==full.snapshot->end&&plan->rawBytes==full.snapshot->rawBytes,"100k geometry plan has full extent and no row images");
+        const double current=plan->positionFor(plan->input.blocks[plan->input.blocks.size()/2].offset);
+        auto priority=priorityBlockRange(*plan,current);
+        auto visible=plan->visibleRange(current-plan->height/2.0,current+plan->height/2.0);
+        check(priority.first>0&&priority.second<plan->spans.size()&&priority.first<priority.second&&plan->spans[priority.first].first<=visible.first&&plan->spans[priority.second-1].first+plan->spans[priority.second-1].count>=visible.second,"middle viewport and prefetch covered by first raster batch");
+        auto nearStart=priorityBlockRange(*plan,0),nearEnd=priorityBlockRange(*plan,plan->end);
+        check(nearStart.first==0&&nearEnd.second==plan->spans.size(),"priority covers beginning and end");
+        RasterAssembly assembly(plan);
+        bool incompleteRejected=false;
+        try{assembly.finish();}catch(const std::runtime_error&){incompleteRejected=true;}
+        check(incompleteRejected,"incomplete raster plan cannot publish");
+        planTimer.restart();
+        auto firstBatch=rasterizeBlocks(plan,priority.first,priority.second-priority.first);
+        assembly.add(firstBatch);
+        const double visibleMs=planTimer.nsecsElapsed()/1e6;
+        bool duplicateRejected=false;
+        try{assembly.add(firstBatch);}catch(const std::runtime_error&){duplicateRejected=true;}
+        check(duplicateRejected&&assembly.readyBlocks()==priority.second-priority.first,"duplicate batch rejected without changing readiness");
+        // Same input and generation are insufficient: identity must match.
+        auto anotherPlan=buildLayoutGeometry(planInput,41);
+        bool wrongPlanRejected=false;
+        try{assembly.add(rasterizeBlocks(anotherPlan,0,1));}catch(const std::runtime_error&){wrongPlanRejected=true;}
+        check(wrongPlanRejected,"same-generation different plan batch rejected");
+        anotherPlan.reset();
+        std::atomic_bool stopRaster{true};bool rasterCancelled=false,planCancelled=false;
+        try{rasterizeBlocks(plan,0,1,&stopRaster);}catch(const LayoutCancelled&){rasterCancelled=true;}
+        try{buildLayoutGeometry(planInput,42,960,540,60,&stopRaster);}catch(const LayoutCancelled&){planCancelled=true;}
+        check(rasterCancelled&&planCancelled,"geometry and raster stages honor cancellation");
+        planTimer.restart();
+        auto fillRange=[&](int lo,int hi){
+            for(int i=lo;i<hi;i+=32)assembly.add(rasterizeBlocks(plan,i,std::min(32,hi-i)));
+        };
+        // Deliberately finish out of document order to validate index identity.
+        fillRange(priority.second,int(plan->spans.size()));fillRange(0,priority.first);
+        const double remainderMs=planTimer.nsecsElapsed()/1e6;
+        auto completed=assembly.finish();
+        bool stagedEqual=completed->rasterComplete&&completed->rows.size()==full.snapshot->rows.size()&&completed->spans.size()==full.snapshot->spans.size()&&completed->end==full.snapshot->end&&completed->compressedBytes==full.snapshot->compressedBytes&&completed->rawBytes==full.snapshot->rawBytes&&completed->croppedRows==full.snapshot->croppedRows&&completed->compactRows==full.snapshot->compactRows&&completed->rawRows==full.snapshot->rawRows;
+        for(qsizetype i=0;i<completed->rows.size()&&stagedEqual;++i){
+            const auto &a=completed->rows[i],&b=full.snapshot->rows[i];
+            stagedEqual=a.offset==b.offset&&a.length==b.length&&a.y==b.y&&a.height==b.height&&a.enterX==b.enterX&&a.blank==b.blank&&a.enter==b.enter&&a.rasterHeight==b.rasterHeight&&a.naturalHeight==b.naturalHeight&&a.raster==b.raster;
+        }
+        for(qsizetype i=0;i<completed->spans.size()&&stagedEqual;++i){
+            const auto &a=completed->spans[i],&b=full.snapshot->spans[i];
+            stagedEqual=a.first==b.first&&a.count==b.count&&a.y==b.y&&a.height==b.height;
+        }
+        check(stagedEqual,"100k staged geometry and priority raster assembly exact full reference");
+        std::cout<<"STAGED_METRICS geometry_ms="<<planMs<<" priority_raster_ms="<<visibleMs<<" remaining_raster_ms="<<remainderMs<<" priority_blocks="<<priority.second-priority.first<<" total_blocks="<<plan->spans.size()<<" bytes="<<completed->compressedBytes<<"\n";
+        completed.reset();plan.reset();
+        // Mixed colors, decorations, alignment and zero blank spacing must
+        // remain exactly equal even when each paragraph is a separate batch.
+        auto styledInput=captureLayout(styled);
+        auto styledPlan=buildLayoutGeometry(styledInput,43);
+        auto styledReference=buildLayout(styledInput,44);
+        RasterAssembly styledAssembly(styledPlan);
+        for(int i=0;i<styledPlan->spans.size();++i)styledAssembly.add(rasterizeBlocks(styledPlan,i,1));
+        auto styledResult=styledAssembly.finish();
+        bool styledEqual=styledResult->rows.size()==styledReference->rows.size()&&styledResult->end==styledReference->end;
+        for(qsizetype i=0;i<styledResult->rows.size()&&styledEqual;++i)styledEqual=styledResult->rows[i].raster==styledReference->rows[i].raster&&styledResult->rows[i].y==styledReference->rows[i].y;
+        check(styledEqual,"staged mixed decorated text exact reference");
         QTextCursor lc(&large);lc.setPosition(1);lc.insertText(QStringLiteral("가"));
         worker.start(captureLayout(large),12,full.snapshot);auto incremental=waitResult();
         check(incremental.snapshot&&incremental.snapshot->reusedBlocks>=large.blockCount()-2&&incremental.snapshot->parallelBatches==0,"100k incremental paragraph reuse stays serial");

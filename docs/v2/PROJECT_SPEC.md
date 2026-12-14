@@ -212,3 +212,6 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 ## R10B verification and R10B2 (2026-12-14)
 - R10B exact crop accepted on both OS, 129/129 extracted integration each; same-input aggregate texture bytes about 49% lower, actual physical GPU memory not measured. Details, source and artifacts in STATUS.
 - R10B2 v0.4.12 retains exact Qt rasterization and enables the existing bounded two lanes on large compatible changes only if all nonblank blocks invalidate their old raster (at least 256). Partial/geometry reuse unchanged. No generic mask recoloring or new lanes. Color timing and real both-surface pixel checks added; CI pending. R10C/D and agreed performance goals remain. No intermediate physical test unless needed; Mac actual PHASE 09.
+
+## R10B2 accepted / R10C1 (2026-12-14)
+- Both OS 131/131 and exact foreground parallel comparisons passed. Full color goal remains open. R10C1 splits whole geometry and range raster production with immutable plan identity, exact assembly and bounded cache. Core priority range first, no live partial GUI publication until C2 evidence. Preserve complete fallback and existing renderer. See STATUS for measured evidence and remaining gates.

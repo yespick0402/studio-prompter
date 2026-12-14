@@ -442,3 +442,7 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 ## R10B accepted / R10B2 verification (2026-12-14)
 - R10B v0.4.11 run 49236063695 both OS 129/129, CTest/manifest/actual rendered software integration PASS. Accepted fallback artifact Windows 16726869159/Mac 16727665856; inner checksums in STATUS. Not an instruction to repeat physical tests.
 - R10B2 v0.4.12: check all-row foreground serial vs bounded lanes including unchanged geometry, incremental partial color reuse, whole foreground publication and actual pixels in both windows. Preserve all previous regression probes; record COLOR_METRICS and GUI color timing. No physical user test yet, combine with later R10C/D changed-path Windows tests. Mac physical PHASE 09. Do not call <50ms color target passed without measurement.
+
+## R10B2 accepted / R10C1 verification
+- Run 49240739514 both OS 131/131, exact foreground metrics and package integrity PASS; accepted sample fallback, SHA256 and artifact IDs in STATUS. No new user test requested.
+- R10C1 require whole geometry/priority coverage, exact out-of-order raster assembly with same-plan identity and bounds, cancellation and incomplete rejection, mixed-format reference and 131 GUI regressions. Record STAGED_METRICS (core only), actual viewport publication/navigation/first-frame checks in C2+. Windows final consolidated physical test; Mac physical PHASE 09.
