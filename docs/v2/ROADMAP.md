@@ -119,3 +119,6 @@
 
 ## PHASE05-03B candidate
 - Approved 05-03A; v0.5.7 pure native TXT codec, separate CTest. Gate both OS successful engine/codec tests and packaged 225 existing integration assertions, then 05-03C legacy converter, 05-03D document integration; 05-04 lifecycle. No real file UI until safe; no performance waiver.
+
+## PHASE05-03C1 candidate
+- 05-03B accepted both OS 52 TXT/225 integration plus engine tests. v0.5.8 C1 legacy global conversion candidate, then C2 partial HTML mapping after dual OS gate; encoding review, 05-03D document integration and 05-04 lifecycle remain. No performance waiver.

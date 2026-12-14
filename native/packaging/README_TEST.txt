@@ -1,4 +1,4 @@
-Studio Prompter PRO 2.0 — ENGINE LAB v0.5.7 (PHASE 05-03B)
+Studio Prompter PRO 2.0 — ENGINE LAB v0.5.8 (PHASE 05-03C1)
 핵심 엔진 시험 전용. 실제 방송 및 업무 대본 사용 금지. 정식 배포 아님.
 Windows x64: ZIP 전체를 풀고 PrompterEngineLab.exe 실행. DLL과 platforms 폴더를 분리하지 마십시오. Qt/개발 환경 설치 불필요. Microsoft Visual C++ v14 x64 런타임이 없는 PC는 Microsoft 공식 재배포 패키지 설치 필요: https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist
 macOS: Apple Silicon, macOS 14.4 이상. ZIP 전체를 풀고 PrompterEngineLab.app 실행. ad-hoc 서명(Developer ID/공증 없음). Gatekeeper 경고가 발생할 수 있으며 시스템 보안 기능 전체 해제 금지.
@@ -61,3 +61,5 @@ PHASE 05-02B2: 기본 텍스트 붙여넣기, 별도 서식 유지 버튼(지원
 PHASE 05-02C: 편집창 50/75/100/125/150/175/200% 독립 배율(기본 100%). 표시 변환만, 대본/프리뷰/송출/Undo 변경 없음. 실제 한글 IME 후보창 및 혼합 DPI는 사용자 검사 필요. 실제 방송 금지.
 
 PHASE 05-03B: 독립 TXT 코덱 자동 검사 후보. 실제 열기/저장 UI는 아직 비활성화. 기존 파일 변환과 실제 문서 연결은 다음 단계. 사용자 테스트 불필요.
+
+PHASE 05-03C1: 기존 TXT 전체 설정 변환 자동 검사 후보. HTML 부분 서식 변환과 파일 UI 미구현. 기존 원본에 쓰지 않음. 사용자 테스트 불필요.

@@ -22,3 +22,6 @@ Direct GitHub connector analysis, source changes, tests, docs, version consisten
 
 ## PHASE05-03B candidate
 - User approved 05-03A. Candidate v0.5.7: independent script_txt codec and CTest, schema details in PHASE05_TXT_FORMAT_PLAN.md. Current source candidate requires dual OS CI; last accepted v0.5.6 run remains baseline until verified. Next 05-03C legacy conversion after successful logs, 05-03D actual QTextDocument integration and 05-04 safe file lifecycle. No file UI, no main change, no physical test now.
+
+## PHASE05-03C1 candidate
+- 05-03B accepted source 25fd0771c7d83ab8019a2f6b7155dcbc971209d6 run 49299879433, both OS CTest 2/2, TXT 52/52 and integration 225/225. See STATUS for evidence. v0.5.8 candidate explicit legacy envelope/global import and dedicated tests; dual OS CI pending. C2 inert HTML parsing and exact text/range validation next only after pass, then remaining encoding compatibility review and 05-03D document integration. No original file writes or actual file UI. Main/physical/performance gates unchanged.

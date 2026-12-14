@@ -4,6 +4,7 @@
 #include <QJsonDocument>
 #include <QJsonParseError>
 #include <QSet>
+#include <QStringList>
 #include <QStringDecoder>
 #include <cmath>
 #include <algorithm>
@@ -231,6 +232,105 @@ DecodeResult native(const QString &body,const QString &json){
     if(!same){s.characterRuns.clear();s.paragraphs.clear();d.diagnostic=QStringLiteral("body changed; positional styles discarded; validated global settings retained");}
     d.script=std::move(s);return d;
 }
+// Legacy settings are untrusted values. CSS length conversion is provisional:
+// native reference width / legacy canvas width. Never silently clamp.
+bool legacyScalar(const QJsonValue &v,double &x){
+    if(v.isDouble())x=v.toDouble();
+    else if(v.isString()){
+        const auto t=v.toString().trimmed();
+        if(t.isEmpty()||t.size()>64)return false;
+        bool ok=false;x=t.toDouble(&ok);if(!ok)return false;
+    }else return false;
+    return std::isfinite(x);
+}
+bool legacyFamilies(const QJsonValue &v,QJsonArray &out){
+    if(!v.isString())return false;
+    const auto s=v.toString();if(s.size()>4096||!validUnicode(s))return false;
+    QString part;QChar quote;bool closed=false;
+    auto emitPart=[&](){
+        const auto name=part.trimmed();
+        if(name.isEmpty()||name.size()>256||out.size()>=16)return false;
+        out.append(name);part.clear();closed=false;return true;
+    };
+    for(auto ch:s){
+        if(ch.unicode()<32||ch==u'\\'||ch==u'<'||ch==u'>'||ch==u'('||ch==u')'||ch==u';')return false;
+        if(!quote.isNull()){
+            if(ch==quote){quote=QChar();closed=true;}else part+=ch;
+        }else if(ch==u','){if(!emitPart())return false;}
+        else if(ch==u'\''||ch==u'"'){if(closed||!part.trimmed().isEmpty())return false;quote=ch;}
+        else {if(closed&&!ch.isSpace())return false;part+=ch;}
+    }
+    return quote.isNull()&&emitPart();
+}
+QString legacyColor(const QJsonValue &v){
+    if(!v.isString())return {};
+    auto s=v.toString().trimmed();
+    if(!s.startsWith(u'#'))return {};
+    s=s.mid(1);
+    if(s.size()==3&&hexString(QJsonValue(s),3)){
+        QString full;for(auto ch:s){full+=ch;full+=ch;}s=full;
+    }
+    if(!hexString(QJsonValue(s),6))return {};
+    return QStringLiteral("#FF")+s.toUpper();
+}
+bool legacyAlign(const QJsonValue &v){return oneOf(v,{"left","center","right"});}
+QJsonObject convertLegacySettings(const QJsonObject &c,QStringList &warnings){
+    auto o=defaultSettings();auto f=o.value("defaultStyle").toObject();
+    // Actual v1.2.7 defaultConfig, not the Qt laboratory defaults.
+    f.insert("fontFamilies",QJsonArray{QStringLiteral("Pretendard"),QStringLiteral("Malgun Gothic"),QStringLiteral("sans-serif")});
+    f.insert("weight",700);
+    double width=1920,height=1080;
+    auto scalar=[&](const char *key,double fallback,double lo,double hi){
+        if(!c.contains(key))return fallback;
+        double v=0;if(legacyScalar(c.value(key),v)&&v>=lo&&v<=hi)return v;
+        warnings.append(QStringLiteral("unsupported legacy value: ")+QLatin1String(key));return fallback;
+    };
+    width=scalar("canvasWidth",1920,1,16384);height=scalar("canvasHeight",1080,1,16384);
+    if(std::abs(width/height-16.0/9.0)>0.001)warnings.append(QStringLiteral("legacy canvas aspect differs; geometry not imported"));
+    const double scale=960.0/width;
+    const double legacySize=scalar("fontSize",90,1,999),legacyTracking=scalar("letterSpacing",0,-100,100);
+    const double px=std::round(legacySize*scale);
+    if(px>=12&&px<=160){
+        f.insert("fontSize",px);
+        if(std::abs(px-legacySize*scale)>1e-9)warnings.append(QStringLiteral("legacy fontSize rounded to native integer pixels"));
+    }else warnings.append(QStringLiteral("legacy fontSize outside native range; default used"));
+    const double tracking=legacyTracking*scale;
+    if(tracking>=-10&&tracking<=40)f.insert("spacing",tracking);
+    else warnings.append(QStringLiteral("legacy letterSpacing outside native range; default used"));
+    f.insert("weight",scalar("fontWeight",700,100,900));
+    if(std::floor(f.value("weight").toDouble())!=f.value("weight").toDouble()){
+        f.insert("weight",700);warnings.append(QStringLiteral("legacy fontWeight not integral; default used"));
+    }
+    if(c.contains("fontFamily")){
+        QJsonArray families;
+        if(legacyFamilies(c.value("fontFamily"),families))f.insert("fontFamilies",families);
+        else warnings.append(QStringLiteral("unsupported legacy fontFamily; default used"));
+    }
+    if(c.contains("textColor")){
+        const auto color=legacyColor(c.value("textColor"));
+        if(color.isEmpty())warnings.append(QStringLiteral("unsupported legacy textColor; default used"));else f.insert("foreground",color);
+    }
+    if(c.contains("bgColor")){
+        const auto color=legacyColor(c.value("bgColor"));
+        if(color.isEmpty())warnings.append(QStringLiteral("unsupported legacy bgColor; default used"));else o.insert("background",color);
+    }
+    o.insert("rowFactor",scalar("lineHeight",1.5,.5,5));
+    o.insert("blankFactor",scalar("paraGap",.3,0,10));
+    if(c.contains("textAlign")){
+        if(legacyAlign(c.value("textAlign")))o.insert("alignment",c.value("textAlign"));
+        else warnings.append(QStringLiteral("unsupported legacy textAlign; default used"));
+    }
+    o.insert("defaultStyle",f);
+    // Device state, shortcuts and future portable output settings are not applied.
+    QStringList ignored;
+    for(auto i=c.begin();i!=c.end();++i){
+        if(!keys(QJsonObject{{i.key(),QJsonValue()}},{"canvasWidth","canvasHeight","fontSize","letterSpacing","fontWeight","fontFamily","textColor","bgColor","lineHeight","paraGap","textAlign"}))ignored.append(i.key());
+    }
+    if(!ignored.isEmpty())warnings.append(QStringLiteral("legacy settings not imported: ")+ignored.join(QStringLiteral(", ")));
+    warnings.append(QStringLiteral("legacy CSS-to-native geometry is approximate; output geometry not imported"));
+    return o;
+}
+
 }
 QString header(){return Marker;}
 QString footer(){return End;}
@@ -264,6 +364,39 @@ DecodeResult decode(const QByteArray &bytes,bool forcePlain){
     if(s.contains(End))return failure(QStringLiteral("orphan metadata footer; explicit plain import required"));
     return plain(s);
 }
+DecodeResult importLegacy(const QByteArray &bytes){
+    QString text;if(!readUnicode(bytes,text))return failure(QStringLiteral("invalid or unsupported legacy encoding / file size"));
+    const auto compact=text.lastIndexOf(Compact),old=text.lastIndexOf(Old);
+    const auto pos=std::max(compact,old);
+    if(pos<0)return failure(QStringLiteral("legacy metadata marker not found"));
+    const bool isCompact=compact>old;
+    const auto marker=isCompact?Compact:Old;
+    const auto body=text.left(pos),json=text.mid(pos+marker.size());
+    if(!bodyValid(body))return failure(QStringLiteral("unsupported legacy body or document limit"));
+    if(!JsonGuard(json).run())return failure(QStringLiteral("invalid legacy JSON, duplicate keys or metadata limit"));
+    QJsonParseError error;
+    const auto doc=QJsonDocument::fromJson(json.toUtf8(),&error);
+    if(error.error!=QJsonParseError::NoError||!doc.isObject())return failure(QStringLiteral("invalid legacy metadata"));
+    const auto meta=doc.object();
+    if(!keys(meta,{"c","config","h","p"})||(!isCompact&&meta.contains("c"))||(meta.contains("c")&&meta.contains("config")))
+        return failure(QStringLiteral("ambiguous or unsupported legacy metadata"));
+    const auto config=meta.contains("c")?meta.value("c"):meta.value("config");
+    if(!config.isObject())return failure(QStringLiteral("missing or invalid legacy settings"));
+    if(meta.contains("h")!=meta.contains("p")||(meta.contains("h")&&(!meta.value("h").isString()||!meta.value("p").isString())))
+        return failure(QStringLiteral("invalid legacy partial style metadata"));
+    QStringList warnings;
+    auto settings=convertLegacySettings(config.toObject(),warnings);
+    if(!settingsValid(settings))return failure(QStringLiteral("legacy settings cannot be represented safely"));
+    DecodeResult d;d.kind=Kind::LegacyConverted;d.script.text=body;d.script.settings=settings;
+    if(meta.contains("h")){
+        if(!isCompact)warnings.append(QStringLiteral("older delimiter does not restore HTML; positional styles not imported"));
+        else if(meta.value("p").toString()!=body)warnings.append(QStringLiteral("legacy body changed; positional styles not imported"));
+        else warnings.append(QStringLiteral("legacy partial HTML conversion pending; positional styles not imported"));
+    }
+    d.diagnostic=warnings.join(QStringLiteral("; "));
+    return d;
+}
+
 EncodeResult encode(const Script &s,bool includeSettings){
     if(!bodyValid(s.text))return {{},QStringLiteral("noncanonical or unsupported text / document limit")};
     if(!includeSettings)return {s.text.toUtf8(),{}};

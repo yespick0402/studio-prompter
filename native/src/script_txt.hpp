@@ -18,12 +18,12 @@ struct Script {
     QVector<CharacterRun> characterRuns;
     QVector<Paragraph> paragraphs;
 };
-enum class Kind { Error, Plain, Native, EditedBody, LegacyNeedsConversion };
+enum class Kind { Error, Plain, Native, EditedBody, LegacyNeedsConversion, LegacyConverted };
 struct DecodeResult {
     Kind kind=Kind::Error;
     Script script;
     QString diagnostic;
-    bool ok() const {return kind==Kind::Plain||kind==Kind::Native||kind==Kind::EditedBody;}
+    bool ok() const {return kind==Kind::Plain||kind==Kind::Native||kind==Kind::EditedBody||kind==Kind::LegacyConverted;}
 };
 struct EncodeResult {
     QByteArray bytes;
@@ -34,5 +34,7 @@ QString header();
 QString footer();
 QJsonObject defaultSettings();
 DecodeResult decode(const QByteArray &bytes,bool forcePlain=false);
+// Explicit legacy conversion, separate from native routing. Does not mutate files.
+DecodeResult importLegacy(const QByteArray &bytes);
 EncodeResult encode(const Script &script,bool includeSettings);
 }

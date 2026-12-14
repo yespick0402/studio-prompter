@@ -50,3 +50,6 @@ Inspect professional dark style, toolbar order, editor/preview split, bottom pla
 
 ## PHASE05-03B candidate
 - User approved 05-03A. v0.5.7 independent validated value-model codec and dedicated CTest; no live file actions or engine changes. Actual compatibility converter 05-03C, native capture/restore 05-03D, lifecycle 05-04. Both OS CI pending; preserve 225 integration checks and engine regressions.
+
+## PHASE05-03C1 candidate
+- v0.5.7 accepted (run 49299879433 both OS 52 TXT + 225 integration and engine regressions). Split C into C1 legacy envelope/global conversion, C2 bounded inert HTML positional import. v0.5.8 C1 candidate; CP949/EUC-KR and real legacy DOM fixtures still open. No file lifecycle enabled; CI pending.
