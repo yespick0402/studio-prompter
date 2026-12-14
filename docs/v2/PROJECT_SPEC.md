@@ -239,3 +239,6 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 
 ## PHASE04 subjective satisfaction / PHASE05 design R1
 - User reports overall performance satisfaction and asks next. Begin PHASE05 design review on v0.4.19 accepted CI baseline. No individual R10 physical metrics/checklist results or explicit numerical waiver, final outstanding checks remain open through PHASE09. New proposed product UI plan PHASE05_PRODUCT_PLAN.md, prior R5/R6/R7 rules retained. Native implementation after design approval.
+
+## PHASE05-01 candidate
+- User next instruction accepts R1 direction. v0.5.0 native product shell, existing core unchanged, dark theme, split/view modes, compact diagnostic dialog/settings categories, left/right alignment. Unimplemented file/search actions disabled, later phase features clearly marked. No final UI approval or release. CI pending. STATUS details.

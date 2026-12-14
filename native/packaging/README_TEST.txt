@@ -1,4 +1,4 @@
-Studio Prompter PRO 2.0 — ENGINE LAB v0.4.19 (PHASE 04 R10D2)
+Studio Prompter PRO 2.0 — ENGINE LAB v0.5.0 (PHASE 05-01)
 핵심 엔진 시험 전용. 실제 방송 및 업무 대본 사용 금지. 정식 배포 아님.
 Windows x64: ZIP 전체를 풀고 PrompterEngineLab.exe 실행. DLL과 platforms 폴더를 분리하지 마십시오. Qt/개발 환경 설치 불필요. Microsoft Visual C++ v14 x64 런타임이 없는 PC는 Microsoft 공식 재배포 패키지 설치 필요: https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist
 macOS: Apple Silicon, macOS 14.4 이상. ZIP 전체를 풀고 PrompterEngineLab.app 실행. ad-hoc 서명(Developer ID/공증 없음). Gatekeeper 경고가 발생할 수 있으며 시스템 보안 기능 전체 해제 금지.
@@ -45,3 +45,5 @@ R10C4-R1: 화면 비율과 작은 실제 여백의 자동 검사 판정 분리. 
 R10D1: CPU 논리 코어 수의 절반 수준(최대 4개) 및 대본 문단 수 기준 적응형 이미지 작업 스레드. 3~4개 작업 시 배치 16문단, 나머지 32문단, 한 번에 최대 64문단. 현재 화면 우선 및 부분/행간 재사용 유지. 실제 사용 작업 수/배치 진단. 실제 CPU/GPU 성능은 미검증.
 
 R10D2: 글자색만 변경되고 텍스트·글꼴·서식 구간·문단 속성이 완전히 일치할 때 기존 줄 배치 재사용, 이미지 전체는 정확한 Qt 방식으로 재생성 및 줄 정보 대조. 다른 변경은 기존 계산. 진단 영역 84px 고정 높이/스크롤/전체 복사 유지. 실제 성능 및 물리 GPU 미검증.
+
+PHASE 05-01: 정식 UI 기초 개발용. 다크 테마, 상단 파일·설정·송출, 편집/프리뷰 전용/분할, 진단 별도 창, 좌우 정렬 추가. 파일 버튼/찾기 비활성(후속 구현). 기존 엔진 및 앱 시험용 식별자 유지. 10만 자 시험 대본 및 진단 복사는 진단 창 안에 있음. 실제 방송 금지.

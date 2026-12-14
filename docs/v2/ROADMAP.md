@@ -92,3 +92,6 @@
 
 ## PHASE05 design entry (2026-12-14)
 - R10 user overall performance satisfaction and next request; subjective acceptance only. Enter PHASE05 design review; do not represent PHASE04 quantitative physical gate as passed or waived. Carry unresolved actual performance evidence to final gate, revisit on regression. PHASE05_PRODUCT_PLAN.md R1 proposal/HTML layout only. Native implementation awaits UI approval; then shell, editor, TXT compatibility and atomic lifecycle/recovery, focused tests. Mac actual PHASE09. Main unchanged.
+
+## PHASE05-01 candidate
+- R1 design direction accepted by next instruction. Implement native shell on v0.4.19 verified core, v0.5.0 candidate, both OS CI plus existing engine regressions. Following 05-02 editor functions, 05-03 TXT, 05-04 lifecycle/recovery, 05-05 Windows physical. Mac physical PHASE09, quantitative R10 still tracked.

@@ -20,3 +20,6 @@
 PHASE06 actual output monitor/geometry/fullscreen/lead/marker/device handling; PHASE07 preset/shortcut/time features; PHASE08 integrated UI polish and user approval; PHASE09 8-hour/100k/100 start-stop, GPU/cadence/resource/remaining latency targets, Mac actual and unresolved R10 metrics; PHASE10 explicit release approval only.
 ## Review
 Inspect professional dark style, toolbar order, editor/preview split, bottom playback/time, settings/file dialog grouping. R1 is proposed, not approved. User can request adjustments or approve to start PHASE05-01. Prototype supports sample editing, split drag, view modes, basic preview style demonstration, visual controls/dialogs and playback illustration. Exact native behaviors not implemented in HTML.
+
+## R1 direction accepted / PHASE05-01 candidate
+- User next instruction accepted direction. v0.5.0 shell implemented, two toolbar rows for fit, no dummy time readouts, file/search disabled, settings category placeholders, diagnostic dialog, three workspace modes. Detailed visual polish, true editor/file/timing/monitor functionality remain in scheduled phases. CI pending, no final visual or numeric performance acceptance.

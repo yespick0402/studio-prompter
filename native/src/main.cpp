@@ -29,6 +29,10 @@
 #include <QPixmap>
 #include <QIcon>
 #include <QSplitter>
+#include <QTabWidget>
+#include <QButtonGroup>
+#include <QStyleFactory>
+#include <QPalette>
 #include <QQuickWindow>
 #include <QElapsedTimer>
 #include <limits>
@@ -160,18 +164,28 @@ static QStringList mixedFieldNames(const MixedFields &mixed){
 class Lab final : public QWidget {
 public:
     Lab(){
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — ENGINE LAB (PHASE 04 R10D2 · v0.4.19)"));resize(1280,760);
-        auto *main=new QVBoxLayout(this);auto *top=new QHBoxLayout;
-        main->addWidget(new QLabel(QStringLiteral("핵심 엔진 검증용 · 실제 방송 사용 금지 · 저장 기능 미구현")));
-        main->addLayout(top);
-        auto *font=new QFontComboBox;font->setObjectName("font");top->addWidget(font);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.0"));resize(1280,760);
+        setMinimumSize(960,540);
+        auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
+        auto *header=new QHBoxLayout;header->setSpacing(7);main->addLayout(header);
+        auto *brand=new QLabel(QStringLiteral("STUDIO PROMPTER  PRO 2.0"));brand->setObjectName("productBrand");header->addWidget(brand);
+        auto *fileName=new QLabel(QStringLiteral("시험 대본 · 저장 미구현"));fileName->setObjectName("fileStatus");header->addWidget(fileName);header->addStretch();
+        for(const auto &name:{QStringLiteral("새 파일"),QStringLiteral("열기"),QStringLiteral("저장")}){
+            auto *b=new QPushButton(name);b->setEnabled(false);b->setToolTip(QStringLiteral("PHASE 05-03/04에서 구현"));header->addWidget(b);
+        }
+        auto *settingsButton=new QPushButton(QStringLiteral("설정"));settingsButton->setObjectName("productSettings");header->addWidget(settingsButton);
+        auto *output=new QPushButton(QStringLiteral("송출 테스트창"));output->setObjectName("output");output->setProperty("primary",true);header->addWidget(output);
+        auto *top=new QHBoxLayout;top->setSpacing(6);main->addLayout(top);
+        auto *font=new QFontComboBox;font->setObjectName("font");font->setMinimumWidth(112);font->setMaximumWidth(210);font->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);top->addWidget(font,1);
         auto *size=new QSpinBox;size->setObjectName("size");size->setRange(12,160);size->setValue(45);top->addWidget(new QLabel(QStringLiteral("크기")));top->addWidget(size);
         auto *bold=new QCheckBox(QStringLiteral("굵게"));bold->setObjectName("bold");top->addWidget(bold);
         auto *color=new QPushButton(QStringLiteral("글자색"));color->setObjectName("color");top->addWidget(color);
         auto *spacing=new QDoubleSpinBox;spacing->setObjectName("spacing");spacing->setRange(-10,40);spacing->setSingleStep(.5);top->addWidget(new QLabel(QStringLiteral("자간")));top->addWidget(spacing);
         auto *row=new QDoubleSpinBox;row->setObjectName("row");row->setRange(.5,5);row->setValue(1.5);row->setSingleStep(.1);top->addWidget(new QLabel(QStringLiteral("행간")));top->addWidget(row);
         auto *blank=new QDoubleSpinBox;blank->setObjectName("blank");blank->setRange(0,10);blank->setValue(DefaultBlankFactor);blank->setSingleStep(.1);blank->setToolTip(QStringLiteral("모든 빈 줄에 적용합니다. 특정 빈 줄은 해당 줄의 줄바꿈을 선택한 뒤 행간으로 조절하세요."));top->addWidget(new QLabel(QStringLiteral("전체 빈 줄")));top->addWidget(blank);
+        auto *leftAlign=new QPushButton(QStringLiteral("좌"));leftAlign->setObjectName("alignLeft");top->addWidget(leftAlign);
         auto *center=new QPushButton(QStringLiteral("중앙 정렬"));top->addWidget(center);
+        auto *rightAlign=new QPushButton(QStringLiteral("우"));rightAlign->setObjectName("alignRight");top->addWidget(rightAlign);
         auto *extra=new QHBoxLayout;main->addLayout(extra);
         auto *italic=new QCheckBox(QStringLiteral("기울임"));italic->setObjectName("italic");extra->addWidget(italic);
         auto *underline=new QCheckBox(QStringLiteral("밑줄"));underline->setObjectName("underline");extra->addWidget(underline);
@@ -186,46 +200,67 @@ public:
         mixed->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Minimum);
         mixed->setMinimumHeight(QFontMetrics(mixed->font()).lineSpacing()*2+14);
         main->addWidget(mixed);
-        auto *editorOptions=new QHBoxLayout;
+        auto *editorPane=new QWidget;editorPane->setObjectName("editorPane");
+        auto *editorLayout=new QVBoxLayout(editorPane);editorLayout->setContentsMargins(0,0,0,0);editorLayout->setSpacing(4);
+        auto *editorOptions=new QHBoxLayout;editorOptions->setContentsMargins(8,3,8,3);
+        auto *editorTitle=new QLabel(QStringLiteral("대본 편집"));editorTitle->setObjectName("paneTitle");editorOptions->addWidget(editorTitle);editorOptions->addStretch();
+        auto *findButton=new QPushButton(QStringLiteral("찾기 / 바꾸기"));findButton->setEnabled(false);findButton->setToolTip(QStringLiteral("PHASE 05-02에서 구현"));editorOptions->addWidget(findButton);
         followEditorToggle_=new QCheckBox(QStringLiteral("재생 중 편집창 따라가기"));
         followEditorToggle_->setObjectName("followEditor");followEditorToggle_->setChecked(true);
         followEditorToggle_->setToolTip(QStringLiteral("끄면 재생 중 편집창을 자유롭게 스크롤할 수 있습니다. 켜면 현재 읽는 줄을 중앙으로 추적합니다. 정지 중 동기화와 송출에는 영향을 주지 않습니다."));
-        editorOptions->addWidget(followEditorToggle_);editorOptions->addStretch();main->addLayout(editorOptions);
-        auto *split=new QSplitter;main->addWidget(split,1);
+        editorOptions->addWidget(followEditorToggle_);editorLayout->addLayout(editorOptions);
+        split_=new QSplitter;split_->setObjectName("workspaceSplit");split_->setChildrenCollapsible(false);split_->setHandleWidth(7);main->addWidget(split_,1);
         editor_=new ScriptEdit;editor_->setAcceptRichText(false);
         QFont start=QApplication::font();start.setPixelSize(45);editor_->document()->setDefaultFont(start);
         editor_->setPlainText(QStringLiteral("안녕하세요. 여러분.\n오늘 방송을 시작하겠습니다.\n\n이 문장은 글자별 서식을 시험하는 문장입니다.\n\n여러분과 함께하는 시간을 소개합니다.\n한글과 English 123을 함께 확인합니다.\n마지막 문장입니다."));
         applyAlignment(*editor_->document(),QTextCursor(editor_->document()),Qt::AlignHCenter);
-        split->addWidget(editor_);
+        editor_->setObjectName("scriptEditor");editorLayout->addWidget(editor_,1);
+        editorPane_=editorPane;split_->addWidget(editorPane_);
+        previewPane_=new QWidget;previewPane_->setObjectName("previewPane");auto *previewLayout=new QVBoxLayout(previewPane_);
+        previewLayout->setContentsMargins(0,0,0,0);previewLayout->setSpacing(4);
+        auto *previewHeader=new QHBoxLayout;previewHeader->setContentsMargins(8,3,8,3);previewHeader->setSpacing(5);
+        auto *previewTitle=new QLabel(QStringLiteral("운영 프리뷰"));previewTitle->setObjectName("paneTitle");previewHeader->addWidget(previewTitle);previewHeader->addStretch();
+        previewLayout->addLayout(previewHeader);
         auto *view=new QQuickWindow;view->setColor(QColor("#343a44"));previewWindow_=view;preview_=makeSurface(view);
         preview_->setNavigation([this](double delta){previewNavigate(delta);},[this]{return playback_.mode()==Playback::Mode::Paused;});attachMeter(view,previewMeter_);
-        auto *container=QWidget::createWindowContainer(view);container->setMinimumWidth(300);split->addWidget(container);split->setSizes({600,600});
-        auto *controls=new QHBoxLayout;main->addLayout(controls);
-        play_=new QPushButton(QStringLiteral("재생"));controls->addWidget(play_);
+        auto *container=QWidget::createWindowContainer(view);container->setMinimumWidth(180);container->setMinimumHeight(100);previewLayout->addWidget(container,1);
+        split_->addWidget(previewPane_);split_->setStretchFactor(0,1);split_->setStretchFactor(1,1);split_->setSizes({600,600});
+        timeline_=new QSlider(Qt::Horizontal);timeline_->setObjectName("timeline");timeline_->setRange(0,10000);
+        auto *timelineStyle=new TimelineStyle;timelineStyle->setParent(timeline_);timeline_->setStyle(timelineStyle);main->addWidget(timeline_);
+        auto *controls=new QHBoxLayout;controls->setSpacing(7);main->addLayout(controls);
+        play_=new QPushButton(QStringLiteral("재생"));play_->setProperty("primary",true);play_->setMinimumWidth(84);controls->addWidget(play_);
         auto *zero=new QPushButton(QStringLiteral("처음"));controls->addWidget(zero);
         speed_=new QSpinBox;speed_->setRange(0,100);speed_->setObjectName("speed");speed_->setValue(10);controls->addWidget(new QLabel(QStringLiteral("속도")));controls->addWidget(speed_);
         auto *minus=new QPushButton("−");auto *plus=new QPushButton("+");controls->addWidget(minus);controls->addWidget(plus);
-        auto *lead=new QCheckBox(QStringLiteral("리드선"));lead->setObjectName("lead");lead->setChecked(true);controls->addWidget(lead);
-        auto *enter=new QCheckBox(QStringLiteral("↵ Enter"));enter->setObjectName("enter");controls->addWidget(enter);
-        auto *mirror=new QCheckBox(QStringLiteral("좌우반전"));mirror->setObjectName("mirror");controls->addWidget(mirror);
-        auto *mirrorY=new QCheckBox(QStringLiteral("상하반전"));mirrorY->setObjectName("mirrorY");controls->addWidget(mirrorY);
-        auto *output=new QPushButton(QStringLiteral("송출 테스트창"));output->setObjectName("output");controls->addWidget(output);
-        auto *longText=new QPushButton(QStringLiteral("10만 자 시험 대본"));longText->setObjectName("longText");controls->addWidget(longText);
+        auto *lead=new QCheckBox(QStringLiteral("리드선"));lead->setObjectName("lead");lead->setChecked(true);previewHeader->addWidget(lead);
+        auto *enter=new QCheckBox(QStringLiteral("↵ Enter"));enter->setObjectName("enter");previewHeader->addWidget(enter);
+        auto *mirror=new QCheckBox(QStringLiteral("좌우반전"));mirror->setObjectName("mirror");previewHeader->addWidget(mirror);
+        auto *mirrorY=new QCheckBox(QStringLiteral("상하반전"));mirrorY->setObjectName("mirrorY");previewHeader->addWidget(mirrorY);
         controls->addStretch();
-        auto *settings=new QPushButton(QStringLiteral("줄 이동 설정"));settings->setObjectName("lineSettings");controls->addWidget(settings);
-        connect(settings,&QPushButton::clicked,this,[this]{editLineKeys();});
-        keyHint_=new QLabel;keyHint_->setWordWrap(true);main->addWidget(keyHint_);
+        viewModes_=new QButtonGroup(this);viewModes_->setExclusive(true);
+        const std::array<QString,3> viewNames{QStringLiteral("분할"),QStringLiteral("편집"),QStringLiteral("프리뷰")};
+        for(int i=0;i<3;++i){auto *b=new QPushButton(viewNames[i]);b->setObjectName(QString("viewMode%1").arg(i));b->setCheckable(true);viewModes_->addButton(b,i);controls->addWidget(b);}
+        viewModes_->button(0)->setChecked(true);
+        connect(viewModes_,&QButtonGroup::idClicked,this,[this](int mode){setWorkspaceMode(mode);});
+        auto *statusRow=new QHBoxLayout;main->addLayout(statusRow);
+        status_=new QLabel;status_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);statusRow->addWidget(status_,1);
+        auto *testNotice=new QLabel(QStringLiteral("개발용 · 실제 방송 금지"));testNotice->setObjectName("testNotice");statusRow->addWidget(testNotice);
+        auto *diagnosticButton=new QPushButton(QStringLiteral("진단"));diagnosticButton->setObjectName("showDiagnostics");statusRow->addWidget(diagnosticButton);
+        diagnostics_=new QDialog(this);diagnostics_->setObjectName("diagnosticsDialog");diagnostics_->setWindowTitle(QStringLiteral("성능 진단 · 개발용"));diagnostics_->setModal(false);diagnostics_->resize(800,260);
+        auto *diagnosticLayout=new QVBoxLayout(diagnostics_);
+        keyHint_=new QLabel;keyHint_->setWordWrap(true);diagnosticLayout->addWidget(keyHint_);
         loadLineKeys();updateKeyHint();
-        timeline_=new QSlider(Qt::Horizontal);timeline_->setObjectName("timeline");timeline_->setRange(0,10000);
-        auto *timelineStyle=new TimelineStyle;timelineStyle->setParent(timeline_);timeline_->setStyle(timelineStyle);
-        main->addWidget(timeline_);
-        status_=new QLabel;main->addWidget(status_);
+        auto *longText=new QPushButton(QStringLiteral("10만 자 시험 대본"));longText->setObjectName("longText");diagnosticLayout->addWidget(longText);
+        connect(diagnosticButton,&QPushButton::clicked,this,[this]{refreshStatus();refreshMetrics();diagnostics_->show();diagnostics_->raise();});
+        connect(settingsButton,&QPushButton::clicked,this,[this]{showProductSettings();});
         // Keep diagnostics readable/copyable without allowing growing text
         // to consume the preview. The fixed viewport scrolls in both axes.
         metrics_=new QPlainTextEdit;metrics_->setObjectName("diagnosticMetrics");metrics_->setReadOnly(true);
         metrics_->setLineWrapMode(QPlainTextEdit::NoWrap);metrics_->setFocusPolicy(Qt::NoFocus);
-        metrics_->setFixedHeight(84);metrics_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);main->addWidget(metrics_);
-        auto *copyMetrics=new QPushButton(QStringLiteral("진단 정보 복사"));copyMetrics->setObjectName("copyMetrics");main->addWidget(copyMetrics);
+        metrics_->setFixedHeight(84);metrics_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);diagnosticLayout->addWidget(metrics_);
+        auto *copyMetrics=new QPushButton(QStringLiteral("진단 정보 복사"));copyMetrics->setObjectName("copyMetrics");diagnosticLayout->addWidget(copyMetrics);
+        auto *closeDiagnostics=new QPushButton(QStringLiteral("닫기"));diagnosticLayout->addWidget(closeDiagnostics);
+        connect(closeDiagnostics,&QPushButton::clicked,diagnostics_,&QDialog::hide);
         connect(copyMetrics,&QPushButton::clicked,this,[this]{refreshStatus();refreshMetrics();QApplication::clipboard()->setText(QStringLiteral("Engine Lab %1 · Qt %2 · %3\n").arg(QCoreApplication::applicationVersion(),QString::fromLatin1(qVersion()),QGuiApplication::platformName())+status_->text()+"\n"+QStringLiteral("재생 중 편집창 따라가기: %1\n").arg(followEditorToggle_->isChecked()?QStringLiteral("ON"):QStringLiteral("OFF"))+metrics_->toPlainText());});
         connect(longText,&QPushButton::clicked,this,[this]{if(!editor_->document()->isEmpty()&&QMessageBox::question(this,QStringLiteral("시험 대본"),QStringLiteral("현재 대본을 시험 대본으로 교체할까요? 저장 기능은 없습니다."))!=QMessageBox::Yes)return;playback_.reset();QString t;for(int i=0;t.size()<100000;++i)t+=QStringLiteral("%1 번째 문단입니다. 한글과 English 123을 함께 확인합니다. 안정적인 송출을 검증합니다.\n\n").arg(i+1);editor_->setPlainText(t);applyAlignment(*editor_->document(),QTextCursor(editor_->document()),Qt::AlignHCenter);});
         // Editor cursor selection remains available when toolbar takes focus.
@@ -243,6 +278,8 @@ public:
         connect(spacing,qOverload<double>(&QDoubleSpinBox::valueChanged),this,[fmt](double v){QTextCharFormat c;c.setFontLetterSpacingType(QFont::AbsoluteSpacing);c.setFontLetterSpacing(v);fmt(c);});
         connect(row,qOverload<double>(&QDoubleSpinBox::valueChanged),this,[this](double v){applyRowFactor(*editor_->document(),editor_->textCursor(),v);});
         connect(center,&QPushButton::clicked,this,[this]{applyAlignment(*editor_->document(),editor_->textCursor(),Qt::AlignHCenter);});
+        connect(leftAlign,&QPushButton::clicked,this,[this]{applyAlignment(*editor_->document(),editor_->textCursor(),Qt::AlignLeft);});
+        connect(rightAlign,&QPushButton::clicked,this,[this]{applyAlignment(*editor_->document(),editor_->textCursor(),Qt::AlignRight);});
         connect(blank,qOverload<double>(&QDoubleSpinBox::valueChanged),this,[this](double v){if(setBlankFactor(*editor_->document(),v))invalidateLayout();});
         connect(editor_,&QTextEdit::cursorPositionChanged,this,[this]{queueToolbarRefresh();if(!syncing_&&editor_->hasFocus())followEditor(editor_->textCursor().position());});
         connect(editor_,&QTextEdit::selectionChanged,this,[this]{queueToolbarRefresh();});
@@ -265,6 +302,7 @@ public:
         connect(mirror,&QCheckBox::toggled,this,[this](bool v){mirror_=v;options();});
         connect(mirrorY,&QCheckBox::toggled,this,[this](bool v){mirrorY_=v;options();});
         connect(output,&QPushButton::clicked,this,[this]{
+            if(output_&&output_->isVisible()){output_->close();return;}
             if(output_&&!output_->isVisible()){
                 // A closed native surface may have lost its graphics resources.
                 // Recreate the test window on reopen instead of reusing a stale scene graph.
@@ -289,7 +327,7 @@ protected:
         auto *e=static_cast<QKeyEvent*>(event);
         if(event->type()==QEvent::KeyRelease)return false; // signed reverse continues after modifier release
         QWidget *f=QApplication::focusWidget();
-        if(f&&(qobject_cast<QTextEdit*>(f)||qobject_cast<QLineEdit*>(f)||qobject_cast<QAbstractSpinBox*>(f)||qobject_cast<QComboBox*>(f)||editor_->isAncestorOf(f)))return false;
+        if(f&&(qobject_cast<QTextEdit*>(f)||qobject_cast<QPlainTextEdit*>(f)||qobject_cast<QLineEdit*>(f)||qobject_cast<QAbstractSpinBox*>(f)||qobject_cast<QComboBox*>(f)||editor_->isAncestorOf(f)||diagnostics_->isAncestorOf(f)))return false;
         if(QApplication::activeModalWidget())return false;
         const auto shortcut=normalizedShortcut(QKeySequence(e->keyCombination()));
         const auto mods=shortcut[0].keyboardModifiers();
@@ -303,6 +341,33 @@ protected:
         return false;
     }
 private:
+    void setWorkspaceMode(int mode){
+        if(mode<0||mode>2)return;
+        if(workspaceMode_==0&&mode!=0)splitSizes_=split_->sizes();
+        workspaceMode_=mode;
+        editorPane_->setVisible(mode!=2);previewPane_->setVisible(mode!=1);
+        if(mode==0&&splitSizes_.size()==2)split_->setSizes(splitSizes_);
+        if(auto *b=viewModes_->button(mode))b->setChecked(true);
+        setFocus();
+    }
+    void showProductSettings(){
+        QDialog dialog(this);dialog.setWindowTitle(QStringLiteral("환경설정"));dialog.resize(580,380);
+        auto *layout=new QVBoxLayout(&dialog);auto *tabs=new QTabWidget;layout->addWidget(tabs,1);
+        auto page=[&](const QString &title,const QString &description){
+            auto *w=new QWidget;auto *v=new QVBoxLayout(w);auto *l=new QLabel(description);l->setWordWrap(true);v->addWidget(l);v->addStretch();tabs->addTab(w,title);return v;
+        };
+        page(QStringLiteral("화면·송출"),QStringLiteral("모니터 선택, 화면 비율, 여백, 리드선 상세 및 마커는 PHASE 06에서 구현합니다."));
+        auto *keys=page(QStringLiteral("재생·단축키"),QStringLiteral("현재 검증된 줄 이동 설정을 사용할 수 있습니다. 전체 단축키는 PHASE 07에서 구현합니다."));
+        auto *line=new QPushButton(QStringLiteral("줄 이동 설정"));line->setObjectName("lineSettings");keys->insertWidget(1,line);connect(line,&QPushButton::clicked,this,[this]{editLineKeys();});
+        page(QStringLiteral("프리셋"),QStringLiteral("사용자 프리셋 관리, 기본 지정 및 TXT 입출력은 PHASE 07에서 구현합니다."));
+        page(QStringLiteral("파일·복구"),QStringLiteral("TXT 파일 저장·불러오기 및 자동 복구는 PHASE 05-03/04에서 구현합니다."));
+        auto *advanced=page(QStringLiteral("고급·진단"),QStringLiteral("현재 엔진의 성능 진단을 확인할 수 있습니다."));
+        auto *open=new QPushButton(QStringLiteral("성능 진단 열기"));advanced->insertWidget(1,open);
+        connect(open,&QPushButton::clicked,&dialog,&QDialog::accept);
+        connect(open,&QPushButton::clicked,this,[this]{refreshMetrics();diagnostics_->show();diagnostics_->raise();});
+        auto *close=new QDialogButtonBox(QDialogButtonBox::Close);layout->addWidget(close);connect(close,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+        dialog.exec();setFocus();
+    }
     void loadLineKeys(){
         if(QCoreApplication::arguments().contains("--integration"))return;
         QSettings settings;settings.beginGroup("EngineLabLineKeysR1");LineKeys candidate;
@@ -450,6 +515,10 @@ private:
         if(speed_->value()!=value)speed_->setValue(value);
         const QString label=playback_.mode()==Playback::Mode::Paused?QStringLiteral("재생"):QStringLiteral("정지");
         if(play_->text()!=label)play_->setText(label);
+        if(auto *button=findChild<QPushButton*>("output")){
+            const auto text=output_&&output_->isVisible()?QStringLiteral("송출 테스트 종료"):QStringLiteral("송출 테스트창");
+            if(button->text()!=text)button->setText(text);
+        }
     }
     static void attachMeter(QQuickWindow *w,const std::shared_ptr<FrameMeter> &meter){
         QObject::connect(w,&QQuickWindow::frameSwapped,w,[meter]{meter->mark();},Qt::DirectConnection);
@@ -615,6 +684,8 @@ private:
     TickTiming timing_;double statusElapsed_=.10,metricsElapsed_=.25;
     QColor background_=Qt::black;bool toolbarRefreshQueued_=false;
     QCheckBox *followEditorToggle_=nullptr;
+    QSplitter *split_=nullptr;QWidget *editorPane_=nullptr,*previewPane_=nullptr;QButtonGroup *viewModes_=nullptr;QDialog *diagnostics_=nullptr;
+    QList<int> splitSizes_;int workspaceMode_=0;
     LineKeys lineKeys_;QLabel *keyHint_=nullptr;bool syncing_=false;int pendingFollow_=-1;double followElapsed_=0;
     ScriptEdit *editor_=nullptr;Surface *preview_=nullptr,*outSurface_=nullptr;QPushButton *play_=nullptr;QSpinBox *speed_=nullptr;QSlider *timeline_=nullptr;QLabel *status_=nullptr;QPlainTextEdit *metrics_=nullptr;QQuickWindow *previewWindow_=nullptr;
     quint64 outputSession_=0;std::unique_ptr<QQuickWindow> output_;SnapshotPtr snapshot_;Playback playback_;QElapsedTimer clock_;QTimer timer_;
@@ -699,6 +770,16 @@ int Lab::integration(QTextStream &log){
         log<<"VERSION "<<QCoreApplication::applicationVersion()<<" QT "<<qVersion()<<" QPA "<<QGuiApplication::platformName()<<"\n";log.flush();
         check(QCoreApplication::applicationVersion()==QStringLiteral(PROMPTER_LAB_VERSION)&&QString::fromLatin1(qVersion())=="6.12.1","version and Qt runtime");
         check(waitLayout(),"initial asynchronous publication");
+        check(split_->count()==2&&editorPane_->isVisible()&&previewPane_->isVisible()&&viewModes_->checkedId()==0&&!diagnostics_->isVisible(),"product shell starts in split mode with hidden diagnostics");
+        const auto originalRevision=revision_;const auto originalText=editor_->toPlainText();
+        split_->setSizes({420,620});const auto savedSizes=split_->sizes();
+        button("viewMode1")->click();
+        check(editorPane_->isVisible()&&!previewPane_->isVisible()&&viewModes_->checkedId()==1,"editor-only workspace hides preview");
+        button("viewMode2")->click();
+        check(!editorPane_->isVisible()&&previewPane_->isVisible()&&viewModes_->checkedId()==2,"preview-only workspace hides editor");
+        button("viewMode0")->click();
+        check(until([&]{return editorPane_->isVisible()&&previewPane_->isVisible()&&previewWindow_->isExposed();}),"split workspace restores exposed preview");
+        check(revision_==originalRevision&&editor_->toPlainText()==originalText&&std::abs(split_->sizes().value(0)-savedSizes.value(0))<=8,"view switches preserve document and split ratio");
         button("output")->click();
         check(renderReady(),"both surfaces render current generation and textured rows");
         log<<"GRAPHICS_API preview="<<int(previewWindow_->rendererInterface()->graphicsApi())<<" output="<<int(output_->rendererInterface()->graphicsApi())<<"\n";
@@ -758,8 +839,12 @@ int Lab::integration(QTextStream &log){
         check(letterboxPixels,"preview actual letterbox pixels distinct from black canvas");
         check(exactFit(*preview_),"preview live geometry restored after letterbox fixture");
         rect=preview_->canvasRect();
-        refreshMetrics();
-        check(until([&]{return metrics_->height()==84&&metrics_->isReadOnly()&&metrics_->verticalScrollBar()->maximum()>0;}),"diagnostic viewport stays fixed and scrolls full metrics");
+        const QSizeF previewBefore(preview_->width(),preview_->height());
+        button("showDiagnostics")->click();
+        check(until([&]{return diagnostics_->isVisible()&&metrics_->height()==84&&metrics_->isReadOnly()&&metrics_->verticalScrollBar()->maximum()>0;}),"diagnostic viewport stays fixed and scrolls full metrics");
+        check(QSizeF(preview_->width(),preview_->height())==previewBefore,"diagnostics detached from preview geometry");
+        diagnostics_->hide();activateWindow();setFocus();
+        check(until([&]{return !diagnostics_->isVisible()&&previewWindow_->isExposed();}),"diagnostic window closes without hiding preview");
         log<<"METRIC diagnostic_height="<<metrics_->height()<<" preview_width="<<preview_->width()<<" preview_height="<<preview_->height()<<"\n";log.flush();
         toggle("enter")->setChecked(true);
         check(until([&]{return preview_->renderedMarks()>0&&outSurface_->renderedMarks()==0;}),"Enter overlay preview only");
@@ -1109,7 +1194,36 @@ int Lab::integration(QTextStream &log){
     }catch(const std::exception &e){log<<"INTEGRATION_FAIL "<<e.what()<<"\n";log.flush();return 1;}
 }
 
-int main(int argc,char **argv){QApplication app(argc,argv);app.setApplicationName("StudioPrompterEngineLab");app.setApplicationVersion(QStringLiteral(PROMPTER_LAB_VERSION));app.setOrganizationName("StudioPrompterV2Lab");Lab lab;lab.show();
+static void applyProductTheme(QApplication &app){
+    app.setStyle(QStyleFactory::create("Fusion"));
+    QPalette p; p.setColor(QPalette::Window,QColor("#17191d"));p.setColor(QPalette::WindowText,QColor("#e8e9ec"));
+    p.setColor(QPalette::Base,QColor("#202329"));p.setColor(QPalette::AlternateBase,QColor("#292d34"));
+    p.setColor(QPalette::Text,QColor("#e8e9ec"));p.setColor(QPalette::Button,QColor("#292d34"));p.setColor(QPalette::ButtonText,QColor("#e8e9ec"));
+    p.setColor(QPalette::Highlight,QColor("#397abd"));p.setColor(QPalette::HighlightedText,Qt::white);
+    p.setColor(QPalette::ToolTipBase,QColor("#30343c"));p.setColor(QPalette::ToolTipText,QColor("#e8e9ec"));
+    p.setColor(QPalette::Disabled,QPalette::Text,QColor("#818895"));p.setColor(QPalette::Disabled,QPalette::ButtonText,QColor("#818895"));
+    app.setPalette(p);
+    app.setStyleSheet(QStringLiteral(R"QSS(
+QPushButton { background:#292d34; border:1px solid #414650; border-radius:5px; padding:5px 9px; }
+QPushButton:hover { background:#353c46; }
+QPushButton:checked { background:#31465c; border-color:#6599c9; color:#e7f2ff; }
+QPushButton[primary="true"] { background:#397abd; border-color:#5897d5; color:white; font-weight:600; }
+QPushButton:disabled { background:#202329; color:#818895; border-color:#30343b; }
+QLineEdit,QComboBox,QSpinBox,QDoubleSpinBox { background:#252930; border:1px solid #414650; border-radius:4px; padding:4px; }
+QPushButton:focus,QLineEdit:focus,QComboBox:focus,QSpinBox:focus,QDoubleSpinBox:focus { border-color:#83b8ec; }
+QLabel#productBrand { color:#f0f1f4; font-weight:700; }
+QLabel#fileStatus,QLabel#testNotice { color:#c4aa80; }
+QLabel#paneTitle { color:#e8e9ec; font-weight:600; }
+QWidget#editorPane,QWidget#previewPane { background:#202329; }
+QTextEdit#scriptEditor { background:#202329; border:1px solid #363a42; selection-background-color:#397abd; }
+QSplitter::handle { background:#30343c; }
+QSplitter::handle:hover { background:#5b9de1; }
+QTabWidget::pane { border:1px solid #414650; }
+QTabBar::tab { background:#252930; padding:8px 12px; }
+QTabBar::tab:selected { background:#31465c; }
+)QSS"));
+}
+int main(int argc,char **argv){QApplication app(argc,argv);applyProductTheme(app);app.setApplicationName("StudioPrompterEngineLab");app.setApplicationVersion(QStringLiteral(PROMPTER_LAB_VERSION));app.setOrganizationName("StudioPrompterV2Lab");Lab lab;lab.show();
     const auto args=app.arguments();const int test=args.indexOf("--integration");
     if(test>=0){
         if(test+1>=args.size())return 2;
