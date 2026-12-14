@@ -83,3 +83,6 @@
 
 ## R10C4-R1 accepted / R10D1 candidate
 - R1 157/157 both OS. D1 adaptive bounded raster lanes and same-input comparison to capped two/serial, live bounds plus prior regression tests. D2 review results, geometry/latency and diagnostic footprint if needed; physical Windows consolidated after automatic evidence, Mac PHASE 09. Targets not waived.
+
+## R10D1 accepted / R10D2 candidate
+- D1 both OS 158/158, Mac cancelled retry succeeded, lane policy verified; D2 exact foreground-only geometry reuse and fixed diagnostic footprint. Review actual first-frame/full metrics and eligibility after both OS CI before further optimization/Windows consolidated physical tests. Mac PHASE 09. No waived targets.

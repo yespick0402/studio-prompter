@@ -273,7 +273,38 @@ int main(int argc,char **argv){
         std::cout<<"ADAPTIVE_METRICS logical_cpus="<<std::thread::hardware_concurrency()<<" policy_lanes="<<selectedPolicy.lanes<<" actual_lanes="<<parallelColor->parallelLanes<<" batch_blocks="<<selectedPolicy.batchBlocks<<" serial_ms="<<serialColorMs<<" capped_two_ms="<<twoColorMs<<" adaptive_ms="<<parallelColorMs<<" capped_actual_lanes="<<twoColor->parallelLanes<<"\n";
         twoColor.reset();
         std::cout<<"COLOR_METRICS serial_ms="<<serialColorMs<<" parallel_ms="<<parallelColorMs<<" parallel_batches="<<parallelColor->parallelBatches<<" bytes="<<parallelColor->compressedBytes<<"\n";
-        serialColor.reset();parallelColor.reset();
+        // Same format run boundaries and all non-foreground properties
+        // must match. Compare the reused geometry plus freshly shaped/drawn
+        // complete raster result against the existing independent serial result.
+        colorTimer.restart();
+        auto reusedPlan=reuseForegroundGeometry(colorInput,37,full.snapshot);
+        const double reusedPlanMs=colorTimer.nsecsElapsed()/1e6;
+        check(reusedPlan&&!reusedPlan->rasterComplete&&reusedPlan->planReuseBlocks==colorInput.blocks.size()&&reusedPlan->compressedBytes==0&&reusedPlan->preparedRows.isEmpty(),"foreground-only plan reuses geometry without old pixels");
+        RasterAssembly recolorAssembly(reusedPlan);
+        for(int i=0;i<reusedPlan->spans.size();i+=32)recolorAssembly.add(rasterizeBlocks(reusedPlan,i,std::min(32,int(reusedPlan->spans.size())-i)));
+        auto recolored=recolorAssembly.finish();
+        bool recolorExact=recolored->rows.size()==serialColor->rows.size()&&recolored->spans.size()==serialColor->spans.size()&&recolored->end==serialColor->end&&recolored->compressedBytes==serialColor->compressedBytes&&recolored->rawBytes==serialColor->rawBytes;
+        for(qsizetype i=0;i<recolored->rows.size()&&recolorExact;++i){
+            const auto &a=recolored->rows[i],&b=serialColor->rows[i];
+            recolorExact=a.offset==b.offset&&a.length==b.length&&a.y==b.y&&a.height==b.height&&a.enterX==b.enterX&&a.blank==b.blank&&a.enter==b.enter&&a.naturalHeight==b.naturalHeight&&a.rasterHeight==b.rasterHeight&&a.raster==b.raster;
+        }
+        for(qsizetype i=0;i<recolored->spans.size()&&recolorExact;++i){
+            const auto &a=recolored->spans[i],&b=serialColor->spans[i];recolorExact=a.first==b.first&&a.count==b.count&&a.y==b.y&&a.height==b.height;
+        }
+        check(recolorExact,"foreground-only reused geometry and fresh rasters exactly match serial reference");
+        auto rejected=colorInput;rejected.blocks.front().formats.front().format.setFontLetterSpacing(8);
+        check(!reuseForegroundGeometry(rejected,38,full.snapshot),"foreground geometry reuse rejects tracking change");
+        rejected=colorInput;rejected.blocks.front().formats.front().length-=1;
+        check(!reuseForegroundGeometry(rejected,38,full.snapshot),"foreground geometry reuse rejects format run boundary change");
+        rejected=colorInput;rejected.blocks.front().rowFactor+=.2;
+        check(!reuseForegroundGeometry(rejected,38,full.snapshot),"foreground geometry reuse rejects row spacing change");
+        rejected=colorInput;rejected.blocks.front().text+="X";
+        check(!reuseForegroundGeometry(rejected,38,full.snapshot),"foreground geometry reuse rejects text change");
+        std::atomic_bool stopReuse{true};bool reuseCancelled=false;
+        try{reuseForegroundGeometry(colorInput,38,full.snapshot,960,540,60,&stopReuse);}catch(const LayoutCancelled&){reuseCancelled=true;}
+        check(reuseCancelled,"foreground geometry reuse honors cancellation");
+        std::cout<<"FOREGROUND_PLAN_METRICS reuse_ms="<<reusedPlanMs<<" blocks="<<reusedPlan->planReuseBlocks<<" rows="<<reusedPlan->rows.size()<<" full_fresh_rasters_ms="<<colorTimer.nsecsElapsed()/1e6<<"\n";
+        recolored.reset();reusedPlan.reset();serialColor.reset();parallelColor.reset();
         // A single changed ink block must not sacrifice the old raster cache.
         auto partialColor=captureLayout(large);
         partialColor.blocks.front().formats.front().format.setForeground(QColor(Qt::red));

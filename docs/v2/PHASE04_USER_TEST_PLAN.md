@@ -461,3 +461,6 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 
 ## R10C4-R1 accepted / R10D1 verification
 - Run 49248092449 both OS 157/157, near-aspect geometry and actual decoded upload PASS. D1 require policy CPU/work-size bounds, exact serial/capped two/adaptive geometry and pixel results, live lane/wave bounds and prior tests. Record ADAPTIVE_METRICS and actual lane count; no >2-lane physical claim on low-core CI. No intermediate physical request. STATUS evidence.
+
+## R10D1 accepted / R10D2 verification
+- Run 49253987627 attempt 2 both OS 158/158; 2/1 actual lanes, no >2 real lane proof. D2 require exact reused foreground geometry/fresh raster versus serial, rejected incompatible edits and cancellation, fixed scrollable diagnostics/full copy, existing regressions. Report foreground reuse count, preparation and first/full timings. Physical Windows consolidated later, Mac PHASE 09.

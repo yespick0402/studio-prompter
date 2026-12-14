@@ -382,6 +382,40 @@ SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width,int heigh
 SnapshotPtr buildLayoutGeometry(LayoutInput input,quint64 generation,int width,int height,int margin,const std::atomic_bool *cancel){
     return buildLayout(std::move(input),generation,width,height,margin,{},cancel,true,false,true,false);
 }
+SnapshotPtr reuseForegroundGeometry(const LayoutInput &input,quint64 generation,SnapshotPtr previous,int width,int height,int margin,const std::atomic_bool *cancel){
+    auto checkCancel=[&]{if(cancel&&cancel->load(std::memory_order_relaxed))throw LayoutCancelled();};
+    checkCancel();
+    if(!previous||!previous->rasterComplete||previous->width!=width||previous->height!=height||previous->margin!=margin||
+       !previous->compactRaster||!previous->croppedRaster||previous->input.font!=input.font||previous->input.blocks.size()!=input.blocks.size()||
+       previous->spans.size()!=input.blocks.size())return {};
+    bool changed=false;
+    for(qsizetype i=0;i<input.blocks.size();++i){
+        checkCancel();const auto &a=input.blocks[i],&b=previous->input.blocks[i];
+        if(a.offset!=b.offset||a.text!=b.text||a.emptyFont!=b.emptyFont||a.alignment!=b.alignment||a.rowFactor!=b.rowFactor||
+           a.blankFactor!=b.blankFactor||a.enter!=b.enter||a.formats.size()!=b.formats.size())return {};
+        for(qsizetype j=0;j<a.formats.size();++j){
+            checkCancel();const auto &x=a.formats[j],&y=b.formats[j];
+            if(x.start!=y.start||x.length!=y.length)return {};
+            if(x.format==y.format)continue;
+            auto xGeometry=x.format,yGeometry=y.format;
+            xGeometry.clearProperty(QTextFormat::ForegroundBrush);yGeometry.clearProperty(QTextFormat::ForegroundBrush);
+            if(xGeometry!=yGeometry)return {};
+            changed=true;
+        }
+    }
+    if(!changed)return {};
+    // Reuse only exact layout metrics. Never reuse/recolor old pixels or
+    // carry over prepared texture data. All new batches still compare
+    // their independently shaped row metrics to this immutable plan.
+    auto out=std::make_shared<Snapshot>();out->width=width;out->height=height;out->margin=margin;
+    out->generation=generation;out->rasterComplete=false;out->input=input;out->spans=previous->spans;
+    out->end=previous->end;out->maxRasterHeight=previous->maxRasterHeight;out->rawBytes=previous->rawBytes;
+    out->enterImage=previous->enterImage;out->rows.reserve(previous->rows.size());
+    for(const auto &row:previous->rows){
+        checkCancel();Row geometry=row;geometry.raster.clear();out->rows.append(std::move(geometry));
+    }
+    out->planReuseBlocks=int(input.blocks.size());checkCancel();return out;
+}
 std::pair<int,int> priorityBlockRange(const Snapshot &geometry,double position,double prefetch){
     if(geometry.spans.isEmpty())return {0,0};
     if(!std::isfinite(position)||!std::isfinite(prefetch)||prefetch<0)throw std::runtime_error("invalid raster priority");

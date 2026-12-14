@@ -37,7 +37,8 @@ void AsyncLayout::start(LayoutInput input,quint64 generation,SnapshotPtr previou
             if(!allowPriority||!usePriority(input,previous,*token)){
                 result.snapshot=buildLayout(std::move(input),generation,960,540,60,std::move(previous),token.get());
             }else{
-                auto plan=buildLayoutGeometry(std::move(input),generation,960,540,60,token.get());
+                auto plan=reuseForegroundGeometry(input,generation,previous,960,540,60,token.get());
+                if(!plan)plan=buildLayoutGeometry(std::move(input),generation,960,540,60,token.get());
                 const double geometryMs=std::chrono::duration<double,std::milli>(Clock::now()-start).count();
                 double urgentRasterMs=0;
                 RasterAssembly assembly(plan);
@@ -117,7 +118,8 @@ void AsyncLayout::start(LayoutInput input,quint64 generation,SnapshotPtr previou
                     }
                     assembly.countParallelBatch(actualLanes,policy.batchBlocks);
                 }
-                checkCancel();result.snapshot=prepareViewportTextures(assembly.finish(),position(),token.get());
+                checkCancel();auto finished=std::make_shared<Snapshot>(*prepareViewportTextures(assembly.finish(),position(),token.get()));
+                finished->priorityGeometryMs=geometryMs;finished->priorityRasterMs=urgentRasterMs;result.snapshot=std::move(finished);
             }
         }
         catch(const LayoutCancelled &){result.cancelled=true;}

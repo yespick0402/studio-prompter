@@ -13,6 +13,7 @@
 #include <QVBoxLayout>
 #include <QPushButton>
 #include <QLabel>
+#include <QPlainTextEdit>
 #include <QSpinBox>
 #include <QDoubleSpinBox>
 #include <QFontComboBox>
@@ -159,7 +160,7 @@ static QStringList mixedFieldNames(const MixedFields &mixed){
 class Lab final : public QWidget {
 public:
     Lab(){
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — ENGINE LAB (PHASE 04 R10D1 · v0.4.18)"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — ENGINE LAB (PHASE 04 R10D2 · v0.4.19)"));resize(1280,760);
         auto *main=new QVBoxLayout(this);auto *top=new QHBoxLayout;
         main->addWidget(new QLabel(QStringLiteral("핵심 엔진 검증용 · 실제 방송 사용 금지 · 저장 기능 미구현")));
         main->addLayout(top);
@@ -218,9 +219,14 @@ public:
         timeline_=new QSlider(Qt::Horizontal);timeline_->setObjectName("timeline");timeline_->setRange(0,10000);
         auto *timelineStyle=new TimelineStyle;timelineStyle->setParent(timeline_);timeline_->setStyle(timelineStyle);
         main->addWidget(timeline_);
-        status_=new QLabel;main->addWidget(status_);metrics_=new QLabel;metrics_->setWordWrap(true);main->addWidget(metrics_);
+        status_=new QLabel;main->addWidget(status_);
+        // Keep diagnostics readable/copyable without allowing growing text
+        // to consume the preview. The fixed viewport scrolls in both axes.
+        metrics_=new QPlainTextEdit;metrics_->setObjectName("diagnosticMetrics");metrics_->setReadOnly(true);
+        metrics_->setLineWrapMode(QPlainTextEdit::NoWrap);metrics_->setFocusPolicy(Qt::NoFocus);
+        metrics_->setFixedHeight(84);metrics_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);main->addWidget(metrics_);
         auto *copyMetrics=new QPushButton(QStringLiteral("진단 정보 복사"));copyMetrics->setObjectName("copyMetrics");main->addWidget(copyMetrics);
-        connect(copyMetrics,&QPushButton::clicked,this,[this]{refreshStatus();refreshMetrics();QApplication::clipboard()->setText(QStringLiteral("Engine Lab %1 · Qt %2 · %3\n").arg(QCoreApplication::applicationVersion(),QString::fromLatin1(qVersion()),QGuiApplication::platformName())+status_->text()+"\n"+QStringLiteral("재생 중 편집창 따라가기: %1\n").arg(followEditorToggle_->isChecked()?QStringLiteral("ON"):QStringLiteral("OFF"))+metrics_->text());});
+        connect(copyMetrics,&QPushButton::clicked,this,[this]{refreshStatus();refreshMetrics();QApplication::clipboard()->setText(QStringLiteral("Engine Lab %1 · Qt %2 · %3\n").arg(QCoreApplication::applicationVersion(),QString::fromLatin1(qVersion()),QGuiApplication::platformName())+status_->text()+"\n"+QStringLiteral("재생 중 편집창 따라가기: %1\n").arg(followEditorToggle_->isChecked()?QStringLiteral("ON"):QStringLiteral("OFF"))+metrics_->toPlainText());});
         connect(longText,&QPushButton::clicked,this,[this]{if(!editor_->document()->isEmpty()&&QMessageBox::question(this,QStringLiteral("시험 대본"),QStringLiteral("현재 대본을 시험 대본으로 교체할까요? 저장 기능은 없습니다."))!=QMessageBox::Yes)return;playback_.reset();QString t;for(int i=0;t.size()<100000;++i)t+=QStringLiteral("%1 번째 문단입니다. 한글과 English 123을 함께 확인합니다. 안정적인 송출을 검증합니다.\n\n").arg(i+1);editor_->setPlainText(t);applyAlignment(*editor_->document(),QTextCursor(editor_->document()),Qt::AlignHCenter);});
         // Editor cursor selection remains available when toolbar takes focus.
         auto fmt=[this](const QTextCharFormat &f){applyCharacter(*editor_->document(),editor_->textCursor(),f);};
@@ -572,7 +578,12 @@ private:
         message+=QStringLiteral("\n공유 디코딩 캐시 %1 MiB · 준비 %2 ms · 준비 이미지 업로드 프리뷰/송출 %3/%4 · 직접 해제 %5/%6")
             .arg(displaySnapshot_?double(displaySnapshot_->preparedBytes)/1048576:0,0,'f',2).arg(displaySnapshot_?displaySnapshot_->preparationMs:0,0,'f',2)
             .arg(preview_->preparedUploads()).arg(outSurface_?outSurface_->preparedUploads():0).arg(preview_->fallbackUploads()).arg(outSurface_?outSurface_->fallbackUploads():0);
-        if(metrics_->text()!=message)metrics_->setText(message);
+        message+=QStringLiteral("\n글자색 변경 줄 배치 재사용: %1문단").arg(snapshot_?snapshot_->planReuseBlocks:0);
+        if(metrics_->toPlainText()!=message){
+            const int v=metrics_->verticalScrollBar()->value(),h=metrics_->horizontalScrollBar()->value();
+            metrics_->setPlainText(message);
+            metrics_->verticalScrollBar()->setValue(v);metrics_->horizontalScrollBar()->setValue(h);
+        }
     }
     void tick(){
         const double dt=clock_.nsecsElapsed()/1e9;clock_.restart();
@@ -605,7 +616,7 @@ private:
     QColor background_=Qt::black;bool toolbarRefreshQueued_=false;
     QCheckBox *followEditorToggle_=nullptr;
     LineKeys lineKeys_;QLabel *keyHint_=nullptr;bool syncing_=false;int pendingFollow_=-1;double followElapsed_=0;
-    ScriptEdit *editor_=nullptr;Surface *preview_=nullptr,*outSurface_=nullptr;QPushButton *play_=nullptr;QSpinBox *speed_=nullptr;QSlider *timeline_=nullptr;QLabel *status_=nullptr,*metrics_=nullptr;QQuickWindow *previewWindow_=nullptr;
+    ScriptEdit *editor_=nullptr;Surface *preview_=nullptr,*outSurface_=nullptr;QPushButton *play_=nullptr;QSpinBox *speed_=nullptr;QSlider *timeline_=nullptr;QLabel *status_=nullptr;QPlainTextEdit *metrics_=nullptr;QQuickWindow *previewWindow_=nullptr;
     quint64 outputSession_=0;std::unique_ptr<QQuickWindow> output_;SnapshotPtr snapshot_;Playback playback_;QElapsedTimer clock_;QTimer timer_;
     SnapshotPtr displaySnapshot_,priorityView_;double displayPosition_=0,firstViewportMs_=0,firstSceneMs_=0,viewportHoldMs_=0;
     int viewportHolds_=0;bool holdingViewport_=false;QElapsedTimer holdClock_;
@@ -747,6 +758,9 @@ int Lab::integration(QTextStream &log){
         check(letterboxPixels,"preview actual letterbox pixels distinct from black canvas");
         check(exactFit(*preview_),"preview live geometry restored after letterbox fixture");
         rect=preview_->canvasRect();
+        refreshMetrics();
+        check(until([&]{return metrics_->height()==84&&metrics_->isReadOnly()&&metrics_->verticalScrollBar()->maximum()>0;}),"diagnostic viewport stays fixed and scrolls full metrics");
+        log<<"METRIC diagnostic_height="<<metrics_->height()<<" preview_width="<<preview_->width()<<" preview_height="<<preview_->height()<<"\n";log.flush();
         toggle("enter")->setChecked(true);
         check(until([&]{return preview_->renderedMarks()>0&&outSurface_->renderedMarks()==0;}),"Enter overlay preview only");
         toggle("enter")->setChecked(false);
@@ -970,6 +984,7 @@ int Lab::integration(QTextStream &log){
         applyCharacter(*editor_->document(),editor_->textCursor(),bulkForeground);
         check(until(earlyVisible,15000),"100k color viewport published before full raster completion");
         check(until(earlyPixels,15000),"100k color current viewport actual pixels on both surfaces");
+        log<<"METRIC foreground_plan_reused_blocks="<<displaySnapshot_->planReuseBlocks<<" geometry_ms="<<displaySnapshot_->priorityGeometryMs<<" raster_ms="<<displaySnapshot_->priorityRasterMs<<"\n";log.flush();
         log<<"METRIC color_first_request_ms="<<firstViewportMs_<<" first_pixels_ms="<<changeClock_.nsecsElapsed()/1e6<<" complete_at_probe="<<displaySnapshot_->rasterComplete<<"\n";log.flush();
         // Seek to an unready distant region. The controller must either
         // display a ready new pair or retain exactly the last coherent pair.
@@ -1084,6 +1099,7 @@ int Lab::integration(QTextStream &log){
         check(timing_.maxGap>0&&timing_.maxTick>0&&timing_.maxCapture>0&&timing_.maxToolbar>0,"real GUI timing stages measured");
         button("copyMetrics")->click();const auto diagnostic=QApplication::clipboard()->text();
         check(diagnostic.contains(QStringLiteral("250ms 초과 타이머 간격"))&&diagnostic.contains(QStringLiteral("구간별 최대"))&&diagnostic.contains(QStringLiteral("재생 중 편집창 따라가기")),"copy diagnostics includes timing and follow state");
+        check(diagnostic.contains(QStringLiteral("글자색 변경 줄 배치 재사용"))&&diagnostic.contains(QStringLiteral("공유 디코딩 캐시"))&&metrics_->height()==84,"complete new diagnostics copied from fixed viewport");
         check(!diagnostic.contains(editor_->toPlainText()),"diagnostics excludes script text");
         log<<"METRIC gui_max_gap_ms="<<timing_.maxGap<<" gui_max_tick_ms="<<timing_.maxTick<<" playing_gaps="<<timing_.playingGaps<<" paused_gaps="<<timing_.pausedGaps<<" max_toolbar_ms="<<timing_.maxToolbar<<" max_capture_ms="<<timing_.maxCapture<<"\n";
         playback_.pause();output_->close();
