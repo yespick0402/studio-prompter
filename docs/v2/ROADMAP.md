@@ -62,3 +62,6 @@
 
 ## R10A 검증 완료 / R10B 진행
 - R10A 양 OS 129/129 PASS, 100k 행간 발행 26.3/45.9ms 자동 검사. R10B 정확한 투명 여백 제거와 소형 GPU 텍스처 업로드, 원본 복원 및 컬러 폴백 검사. 색상 자체 재계산 생략은 미적용. R10C/D 및 실사용 최종 성능 검증 유지. STATUS 참조.
+
+## R10B accepted / R10B2 candidate
+- R10B exact crop CI accepted, Windows/Mac 129/129. R10B2 v0.4.12 uses existing bounded lanes for large all-ink invalidation with compatible font; exact serial reference and whole foreground GUI timing/pixels required on both OS. No claim of color target, no unsafe palette recolor. R10C viewport-first and R10D adaptive lanes remain after evidence gate. STATUS contains measures, artifacts, pending actual tests.

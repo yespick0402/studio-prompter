@@ -1,4 +1,4 @@
-Studio Prompter PRO 2.0 — ENGINE LAB v0.4.11 (PHASE 04 R10B)
+Studio Prompter PRO 2.0 — ENGINE LAB v0.4.12 (PHASE 04 R10B2)
 핵심 엔진 시험 전용. 실제 방송 및 업무 대본 사용 금지. 정식 배포 아님.
 Windows x64: ZIP 전체를 풀고 PrompterEngineLab.exe 실행. DLL과 platforms 폴더를 분리하지 마십시오. Qt/개발 환경 설치 불필요. Microsoft Visual C++ v14 x64 런타임이 없는 PC는 Microsoft 공식 재배포 패키지 설치 필요: https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist
 macOS: Apple Silicon, macOS 14.4 이상. ZIP 전체를 풀고 PrompterEngineLab.app 실행. ad-hoc 서명(Developer ID/공증 없음). Gatekeeper 경고가 발생할 수 있으며 시스템 보안 기능 전체 해제 금지.
@@ -29,3 +29,5 @@ R9: 전체 레이아웃 계산 최대 2개 작업 스레드/32문단 배치, 기
 R10A: 행간·빈 줄 변경 시 기존 래스터 재사용 및 높이/위치만 재계산; 두 화면의 동일 픽셀 텍스처 재사용. 진단에 재사용 수 기록. 화면 우선/나머지 선행 계산 및 추가 GPU 최적화는 후속 단계.
 
 R10B: 투명 여백만 잘라 압축·GPU 업로드, 원래 좌표/색상 보존, 2픽셀 투명 경계 유지. 혼합색은 기존 정확한 32비트 방식. 글자색 변경 자체의 재계산 생략은 미적용(플랫폼별 안티앨리어싱 검증 필요).
+
+R10B2: 모든 글자 래스터가 바뀌는 대량 변경은 기존 최대 2개 작업 스레드로 정확한 Qt 재렌더링. 일부 기존 글자 재사용 가능 시 기존 부분 수정 경로 유지. 색상 마스크 근사/재계산 생략 미적용. 전체 색상 반영 시간과 양쪽 화면 실제 픽셀 검사 추가. 실장비 성능 미검증.

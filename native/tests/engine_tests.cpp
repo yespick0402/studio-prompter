@@ -12,6 +12,7 @@
 #include <iostream>
 #include <cmath>
 #include <stdexcept>
+#include <thread>
 using namespace prompter;
 static void check(bool ok,const char *what){if(!ok)throw std::runtime_error(what);std::cout<<"PASS "<<what<<"\n";}
 static QTextCursor select(QTextDocument &d,int a,int b){QTextCursor c(&d);c.setPosition(a);c.setPosition(b,QTextCursor::KeepAnchor);return c;}
@@ -227,6 +228,36 @@ int main(int argc,char **argv){
         check(cropEqual&&cropped->croppedRows>0&&textureCrop<textureFull,"100k all row pixel equality and reduced texture upload area");
         std::cout<<"CROP_METRICS uncropped_ms="<<uncroppedMs<<" cropped_ms="<<croppedMs<<" uncropped_bytes="<<uncropped->compressedBytes<<" cropped_bytes="<<cropped->compressedBytes<<" full_texture_bytes="<<textureFull<<" cropped_texture_bytes="<<textureCrop<<" cropped_rows="<<cropped->croppedRows<<"\n";
         serialCompact.reset();parallelCompact.reset();uncropped.reset();cropped.reset();
+        // Whole color change with a compatible previous snapshot: every ink
+        // block is invalidated, but default font and geometry remain unchanged.
+        // Use the identical exact Qt drawing path, compare to serial reuse.
+        auto colorInput=captureLayout(large);
+        for(auto &b:colorInput.blocks)for(auto &f:b.formats)f.format.setForeground(QColor("#28D9F2"));
+        QElapsedTimer colorTimer;colorTimer.start();
+        auto serialColor=buildLayout(colorInput,33,960,540,60,full.snapshot,nullptr,true,false);
+        const double serialColorMs=colorTimer.nsecsElapsed()/1e6;
+        colorTimer.restart();
+        auto parallelColor=buildLayout(colorInput,34,960,540,60,full.snapshot);
+        const double parallelColorMs=colorTimer.nsecsElapsed()/1e6;
+        bool colorEqual=serialColor->rows.size()==parallelColor->rows.size()&&serialColor->spans.size()==parallelColor->spans.size()&&serialColor->end==parallelColor->end;
+        for(qsizetype i=0;i<serialColor->rows.size()&&colorEqual;++i){
+            const auto &a=serialColor->rows[i],&b=parallelColor->rows[i];
+            colorEqual=a.offset==b.offset&&a.length==b.length&&a.y==b.y&&a.height==b.height&&a.enterX==b.enterX&&a.blank==b.blank&&a.enter==b.enter&&a.naturalHeight==b.naturalHeight&&a.rasterHeight==b.rasterHeight&&a.raster==b.raster;
+        }
+        for(qsizetype i=0;i<serialColor->spans.size()&&colorEqual;++i){
+            const auto &a=serialColor->spans[i],&b=parallelColor->spans[i];
+            colorEqual=a.first==b.first&&a.count==b.count&&a.y==b.y&&a.height==b.height;
+        }
+        check(colorEqual&&serialColor->rows.front().raster!=full.snapshot->rows.front().raster,"100k foreground bulk path exact serial pixels and geometry");
+        check(std::thread::hardware_concurrency()<2||parallelColor->parallelBatches>0,"compatible whole foreground change uses bounded lanes");
+        std::cout<<"COLOR_METRICS serial_ms="<<serialColorMs<<" parallel_ms="<<parallelColorMs<<" parallel_batches="<<parallelColor->parallelBatches<<" bytes="<<parallelColor->compressedBytes<<"\n";
+        serialColor.reset();parallelColor.reset();
+        // A single changed ink block must not sacrifice the old raster cache.
+        auto partialColor=captureLayout(large);
+        partialColor.blocks.front().formats.front().format.setForeground(QColor(Qt::red));
+        auto colorPartial=buildLayout(std::move(partialColor),35,960,540,60,full.snapshot);
+        check(colorPartial->parallelBatches==0&&colorPartial->reusedBlocks>=large.blockCount()-1&&colorPartial->rows.front().raster!=full.snapshot->rows.front().raster,"partial color keeps incremental raster reuse");
+        colorPartial.reset();
         QTextCursor lc(&large);lc.setPosition(1);lc.insertText(QStringLiteral("가"));
         worker.start(captureLayout(large),12,full.snapshot);auto incremental=waitResult();
         check(incremental.snapshot&&incremental.snapshot->reusedBlocks>=large.blockCount()-2&&incremental.snapshot->parallelBatches==0,"100k incremental paragraph reuse stays serial");

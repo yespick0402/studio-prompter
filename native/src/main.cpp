@@ -157,7 +157,7 @@ static QStringList mixedFieldNames(const MixedFields &mixed){
 class Lab final : public QWidget {
 public:
     Lab(){
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — ENGINE LAB (PHASE 04 R10B · v0.4.11)"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — ENGINE LAB (PHASE 04 R10B2 · v0.4.12)"));resize(1280,760);
         auto *main=new QVBoxLayout(this);auto *top=new QHBoxLayout;
         main->addWidget(new QLabel(QStringLiteral("핵심 엔진 검증용 · 실제 방송 사용 금지 · 저장 기능 미구현")));
         main->addLayout(top);
@@ -823,6 +823,14 @@ int Lab::integration(QTextStream &log){
         spin("blank")->setValue(.7);
         check(waitLayout()&&renderReady()&&snapshot_->geometryReuseBlocks>0&&requireOutputPixels("global blank reuse"),"global blank change keeps correct rendered glyphs");
         spacingBefore.reset();
+        // Exercise whole foreground replacement on the real editor and both
+        // scene graphs before the existing large-document reopen checks.
+        select(0,0);const QColor bulkColor("#28D9F2");QTextCharFormat bulkForeground;bulkForeground.setForeground(bulkColor);
+        const auto oldColorGeneration=snapshot_->generation;
+        applyCharacter(*editor_->document(),editor_->textCursor(),bulkForeground);
+        check(waitLayout()&&renderReady()&&snapshot_->generation>oldColorGeneration&&fmtAt(0).foreground().color()==bulkColor&&fmtAt(editor_->document()->characterCount()-4).foreground().color()==bulkColor,"100k whole foreground published to both surfaces");
+        log<<"METRIC color_worker_ms="<<layoutMs_<<" publish_ms="<<changeMs_<<" parallel_batches="<<snapshot_->parallelBatches<<"\n";log.flush();
+        check(requireOutputPixels("100k whole foreground")&&until([&]{return probe(previewWindow_,preview_,playback_.position()).ok();}),"100k whole foreground actual pixels on both surfaces");
         for(int i=0;i<5;++i){
             const auto session=outputSession_;
             output_->close();QCoreApplication::processEvents();

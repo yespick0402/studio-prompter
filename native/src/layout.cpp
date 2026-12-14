@@ -203,8 +203,28 @@ SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width,int heigh
     // Full restyles invalidate the old font/cache. For a large fresh build use
     // at most two independent lanes, each with a bounded 32-paragraph batch.
     // Qt value data only; each lane owns its own QTextLayout and QImage.
-    // Keep incremental reuse serial and never publish partially built snapshots.
-    const bool parallel=parallelRaster&&!reusable&&n>=256&&std::thread::hardware_concurrency()>=2;
+    // Keep meaningful incremental reuse serial and never publish partially built snapshots.
+    // A whole foreground replacement normally preserves the default QFont,
+    // so the old snapshot is compatible even though every ink raster changed.
+    // The previous policy forced this expensive case down one serial lane.
+    // Only bypass reuse if EVERY nonblank block is invalidated and there are
+    // enough ink blocks to justify two lanes. Blank geometry is cheap to redo.
+    // A single still-reusable ink block keeps the normal incremental path.
+    // Never recolor antialiased pixels or infer glyph coverage from a palette.
+    const bool canParallel=parallelRaster&&n>=256&&std::thread::hardware_concurrency()>=2;
+    bool bulkInkInvalidated=false;
+    if(canParallel&&reusable&&n==m){
+        int changedInk=0;bool hasReusableInk=false;
+        for(int i=0;i<n;++i){
+            checkCancel();
+            const auto &b=out->input.blocks[i];
+            if(b.text.trimmed().isEmpty())continue;
+            if(b.sameRasterContent(previous->input.blocks[i])){hasReusableInk=true;break;}
+            ++changedInk;
+        }
+        bulkInkInvalidated=!hasReusableInk&&changedInk>=256;
+    }
+    const bool parallel=canParallel&&(!reusable||bulkInkInvalidated);
     if(parallel){
         constexpr int batch=32;
         const auto &blocks=std::as_const(out->input.blocks);
