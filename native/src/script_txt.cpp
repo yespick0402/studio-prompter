@@ -5,6 +5,10 @@
 #include <QJsonParseError>
 #include <QSet>
 #include <QStringList>
+#include <QRegularExpression>
+#include <QHash>
+#include <QStringView>
+#include <utility>
 #include <QStringDecoder>
 #include <cmath>
 #include <algorithm>
@@ -331,6 +335,239 @@ QJsonObject convertLegacySettings(const QJsonObject &c,QStringList &warnings){
     return o;
 }
 
+// Inert subset of browser-serialized editor HTML. No DOM, Qt rich-text
+// parser, JS, CSS engine, resource loader, or file/network operation.
+struct LegacyFrame {QString tag;QJsonObject chars;double row=1.5;QString align;};
+bool htmlEntities(const QString &in,QString &out){
+    out.clear();
+    for(qsizetype i=0;i<in.size();++i){
+        if(in.at(i)!=u'&'){out+=in.at(i);continue;}
+        const auto end=in.indexOf(u';',i+1);
+        if(end<0||end-i>16)return false;
+        const auto name=in.mid(i+1,end-i-1);uint cp=0;
+        if(name=="amp")cp='&';else if(name=="lt")cp='<';else if(name=="gt")cp='>';
+        else if(name=="quot")cp='"';else if(name=="apos")cp='\'';else if(name=="nbsp")cp=0xa0;
+        else if(name.startsWith(u'#')){
+            bool ok=false;const bool hex=name.size()>1&&(name.at(1)==u'x'||name.at(1)==u'X');
+            cp=name.mid(hex?2:1).toUInt(&ok,hex?16:10);
+            if(!ok||cp==0||cp>0x10ffff||(cp>=0xd800&&cp<=0xdfff))return false;
+        }else return false;
+        if(cp<=0xffff)out+=QChar(static_cast<ushort>(cp));
+        else{cp-=0x10000;out+=QChar(static_cast<ushort>(0xd800+(cp>>10)));out+=QChar(static_cast<ushort>(0xdc00+(cp&1023)));}
+        i=end;
+    }
+    return validUnicode(out);
+}
+bool cssNumber(QString s,double &v,bool px=false){
+    s=s.trimmed();
+    if(px){if(!s.endsWith(QStringLiteral("px"),Qt::CaseInsensitive))return false;s.chop(2);}
+    return legacyScalar(QJsonValue(s),v);
+}
+bool htmlColor(QString s,QJsonValue &out,bool highlight){
+    s=s.trimmed().toLower();
+    if(highlight&&s=="transparent"){out=QJsonValue(QJsonValue::Null);return true;}
+    const auto hex=legacyColor(QJsonValue(s));if(!hex.isEmpty()){out=hex;return true;}
+    // Browser style serialization commonly uses rgb()/rgba().
+    static const QRegularExpression rgb(QStringLiteral(R"(^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$)"));
+    static const QRegularExpression rgba(QStringLiteral(R"(^rgba\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(0(?:\.\d+)?|1(?:\.0+)?)\s*\)$)"));
+    auto m=rgb.match(s);bool alpha=false;if(!m.hasMatch()){m=rgba.match(s);alpha=true;}
+    if(m.hasMatch()){
+        int r=m.captured(1).toInt(),g=m.captured(2).toInt(),b=m.captured(3).toInt();
+        if(r>255||g>255||b>255)return false;
+        int a=alpha?int(std::round(m.captured(4).toDouble()*255)):255;
+        out=QStringLiteral("#%1%2%3%4").arg(a,2,16,QChar(u'0')).arg(r,2,16,QChar(u'0')).arg(g,2,16,QChar(u'0')).arg(b,2,16,QChar(u'0')).toUpper();return true;
+    }
+    // A small named set; unknown CSS values fail closed.
+    static const QHash<QString,QString> named{{"black","#FF000000"},{"white","#FFFFFFFF"},{"red","#FFFF0000"},{"green","#FF008000"},{"blue","#FF0000FF"},{"yellow","#FFFFFF00"},{"lime","#FF00FF00"}};
+    auto it=named.constFind(s);if(it==named.cend())return false;out=it.value();return true;
+}
+class LegacyHtml {
+    const QString &html;const QString &body;double scale;
+    const QJsonObject &settings;
+    QVector<LegacyFrame> stack;
+    QVector<CharacterRun> runs;
+    QVector<Paragraph> paras;
+    QString rebuilt;
+    QStringList notices;
+    qsizetype pos=0;int paragraph=0,tagCount=0;
+    bool seen=false,mixedRow=false,mixedAlign=false;
+    double paraRow=1.5;QString paraAlign;
+    void warn(const QString &s){if(!notices.contains(s)&&notices.size()<32)notices.append(s);}
+    void observe(const LegacyFrame &f){
+        if(!seen){seen=true;paraRow=f.row;paraAlign=f.align;}
+        else{mixedRow|=std::abs(paraRow-f.row)>1e-9;mixedAlign|=paraAlign!=f.align;}
+    }
+    void finishPara(const LegacyFrame &f){
+        if(!seen)observe(f);
+        QJsonObject p;
+        if(mixedRow)warn(QStringLiteral("mixed inline line-height not imported for affected paragraph"));
+        else if(std::abs(paraRow-settings.value("rowFactor").toDouble())>1e-9)p.insert("rowFactor",paraRow);
+        if(mixedAlign)warn(QStringLiteral("mixed inline alignment not imported for affected paragraph"));
+        else if(paraAlign!=settings.value("alignment").toString())p.insert("alignment",paraAlign);
+        if(!p.isEmpty())paras.append(Paragraph{paragraph,p});
+        ++paragraph;seen=false;mixedRow=false;mixedAlign=false;
+    }
+    bool append(QString text,const LegacyFrame &f){
+        text.replace(QStringLiteral("\r\n"),QStringLiteral("\n"));text.replace(u'\r',u'\n');
+        // The old writer removes U+200B from DOM text; body is authoritative.
+        text.remove(QChar(0x200b));
+        if(rebuilt.size()+text.size()>body.size()||QStringView(body).mid(rebuilt.size(),text.size())!=QStringView(text))return false;
+        qsizetype start=0;
+        while(start<text.size()){
+            auto end=text.indexOf(u'\n',start);if(end<0)end=text.size();
+            const int len=int(end-start);
+            if(len){
+                observe(f);
+                const int at=int(rebuilt.size());
+                if(!f.chars.isEmpty()){
+                    if(!runs.isEmpty()&&runs.back().start+runs.back().length==at&&runs.back().style==f.chars)runs.back().length+=len;
+                    else runs.append(CharacterRun{at,len,f.chars});
+                }
+                rebuilt+=text.mid(start,len);
+            }
+            if(end<text.size()){finishPara(f);rebuilt+=u'\n';}
+            start=end+1;
+        }
+        return true;
+    }
+    bool prop(LegacyFrame &f,const QString &key,QString value){
+        value=value.trimmed();if(value.isEmpty())return true;
+        if(value.size()>4096)return false;
+        double n=0;
+        if(key=="font-size"||key=="letter-spacing"){
+            if(key=="letter-spacing"&&value=="normal")n=0;
+            else if(!cssNumber(value,n,true))return false;
+            n*=scale;
+            if(key=="font-size"){
+                const auto rounded=std::round(n);
+                if(rounded<12||rounded>160)return false;
+                if(std::abs(rounded-n)>1e-9)warn(QStringLiteral("partial font size rounded to integer pixels"));
+                f.chars.insert("fontSize",rounded);f.chars.insert("sizeUnit","px");
+            }else{
+                if(n< -10||n>40)return false;
+                f.chars.insert("spacing",n);f.chars.insert("spacingType","absolute");
+            }
+        }else if(key=="font-family"){
+            QJsonArray a;if(!legacyFamilies(QJsonValue(value),a))return false;f.chars.insert("fontFamilies",a);
+        }else if(key=="font-weight"){
+            if(value=="bold")n=700;else if(value=="normal")n=400;
+            else if(!cssNumber(value,n))return false;
+            if(n<100||n>900||std::floor(n)!=n)return false;f.chars.insert("weight",n);
+        }else if(key=="color"||key=="background-color"){
+            QJsonValue c;if(!htmlColor(value,c,key=="background-color"))return false;f.chars.insert(key=="color"?"foreground":"highlight",c);
+        }else if(key=="font-style"){
+            if(value!="italic"&&value!="normal")return false;f.chars.insert("italic",value=="italic");
+        }else if(key=="text-decoration"||key=="text-decoration-line"){
+            auto parts=value.simplified().split(u' ');
+            for(const auto &p:parts)if(p!="underline"&&p!="line-through"&&p!="none")return false;
+            if(parts.contains("none")&&parts.size()!=1)return false;
+            f.chars.insert("underline",parts.contains("underline"));f.chars.insert("strike",parts.contains("line-through"));
+        }else if(key=="line-height"){
+            if(!cssNumber(value,n)||n<.5||n>5)return false;f.row=n;
+        }else if(key=="text-align"){
+            if(!legacyAlign(QJsonValue(value)))return false;f.align=value;
+        }else if(key=="display"){
+            if(value!="block"&&value!="inline"&&value!="inline-block")return false;
+            if(value!="inline")warn(QStringLiteral("legacy display geometry not reproduced"));
+        }else if(key=="vertical-align"){
+            if(value!="baseline")return false;
+        }else return false;
+        return true;
+    }
+    bool css(LegacyFrame &f,const QString &value){
+        if(value.size()>16384||value.contains(u'\\')||value.contains(QStringLiteral("/*"))||value.contains(u'!'))return false;
+        for(const auto &decl:value.split(u';')){
+            if(decl.trimmed().isEmpty())continue;
+            auto colon=decl.indexOf(u':');if(colon<=0)return false;
+            if(!prop(f,decl.left(colon).trimmed().toLower(),decl.mid(colon+1)))return false;
+        }
+        return true;
+    }
+    bool attrs(LegacyFrame &f,const QHash<QString,QString> &a){
+        for(auto i=a.cbegin();i!=a.cend();++i){
+            const auto k=i.key();
+            if(k!="class"&&k!="style"&&k!="data-p-fontsize"&&k!="data-p-letterspacing"&&k!="data-p-lineheight"&&k!="data-p-align"&&k!="data-no-para-gap"&&k!="align"&&k!="color"&&k!="face")return false;
+            if(k=="class"){
+                for(const auto &cl:i.value().simplified().split(u' ',Qt::SkipEmptyParts))if(cl!="partial-token")return false;
+            }
+        }
+        if(a.contains("color")&&!prop(f,"color",a.value("color")))return false;
+        if(a.contains("face")&&!prop(f,"font-family",a.value("face")))return false;
+        if(a.contains("align")&&!prop(f,"text-align",a.value("align")))return false;
+        if(a.contains("style")&&!css(f,a.value("style")))return false;
+        // Legacy preparePrompterHTML applies data attributes over inline CSS.
+        for(const auto &kv:{std::pair<const char *,const char *>{"data-p-fontsize","font-size"},{"data-p-letterspacing","letter-spacing"},{"data-p-lineheight","line-height"},{"data-p-align","text-align"}})
+            if(a.contains(kv.first)&&!prop(f,QString::fromLatin1(kv.second),a.value(kv.first)))return false;
+        if(a.contains("data-no-para-gap")){
+            if(a.value("data-no-para-gap")!="true")return false;
+            warn(QStringLiteral("legacy data-no-para-gap exclusion not imported"));
+        }
+        return style(f.chars);
+    }
+    bool name(QString &out){
+        const auto start=pos;
+        while(pos<html.size()){
+            const auto c=html.at(pos).unicode();
+            if(!((c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='-'||c=='_'))break;
+            ++pos;
+        }
+        if(pos==start||pos-start>64)return false;
+        out=html.mid(start,pos-start).toLower();return true;
+    }
+    void ws(){while(pos<html.size()&&html.at(pos).isSpace())++pos;}
+    bool take(QChar c){if(pos<html.size()&&html.at(pos)==c){++pos;return true;}return false;}
+    bool tag(){
+        if(++tagCount>2000000||!take(u'<'))return false;
+        const bool closing=take(u'/');QString n;if(!name(n))return false;
+        if(closing){ws();if(!take(u'>')||stack.size()==1||stack.back().tag!=n)return false;stack.pop_back();return true;}
+        if(n!="span"&&n!="div"&&n!="p"&&n!="br"&&n!="b"&&n!="strong"&&n!="i"&&n!="em"&&n!="u"&&n!="s"&&n!="strike"&&n!="font")return false;
+        QHash<QString,QString> a;bool self=false;
+        while(true){
+            ws();if(take(u'>'))break;
+            if(take(u'/')){if(!take(u'>'))return false;self=true;break;}
+            QString k;if(!name(k)||a.contains(k)||a.size()>=16)return false;
+            ws();if(!take(u'='))return false;ws();
+            if(pos>=html.size())return false;const auto quote=html.at(pos++);
+            if(quote!=u'"'&&quote!=u'\'')return false;
+            const auto end=html.indexOf(quote,pos);
+            if(end<0||end-pos>16384)return false;
+            QString v;if(!htmlEntities(html.mid(pos,end-pos),v))return false;pos=end+1;a.insert(k,v);
+        }
+        if(self&&n!="br")return false;
+        auto f=stack.back();f.tag=n;
+        if(n=="b"||n=="strong")f.chars.insert("weight",700);
+        if(n=="i"||n=="em")f.chars.insert("italic",true);
+        if(n=="u")f.chars.insert("underline",true);
+        if(n=="s"||n=="strike")f.chars.insert("strike",true);
+        if(!attrs(f,a))return false;
+        if(n=="br")return append(QStringLiteral("\n"),f);
+        // Match extractCleanPlainTextFromDOM's *opening* DIV/P boundary.
+        if((n=="div"||n=="p")&&!rebuilt.isEmpty()&&!rebuilt.endsWith(u'\n'))
+            if(!append(QStringLiteral("\n"),stack.back()))return false;
+        if(stack.size()>=64)return false;stack.append(f);return true;
+    }
+public:
+    LegacyHtml(const QString &h,const QString &b,double sc,const QJsonObject &s):html(h),body(b),scale(sc),settings(s){
+        LegacyFrame root;root.row=s.value("rowFactor").toDouble();root.align=s.value("alignment").toString();stack.append(root);
+    }
+    bool run(Script &out,QStringList &warnings){
+        if(html.size()>16ll*1024*1024||!validUnicode(html))return false;
+        rebuilt.reserve(body.size());
+        while(pos<html.size()){
+            if(html.at(pos)==u'<'){if(!tag())return false;}
+            else{
+                auto end=html.indexOf(u'<',pos);if(end<0)end=html.size();
+                QString decoded;if(!htmlEntities(html.mid(pos,end-pos),decoded)||!append(decoded,stack.back()))return false;pos=end;
+            }
+        }
+        if(stack.size()!=1||rebuilt!=body)return false;
+        finishPara(stack.back());
+        Script candidate=out;candidate.characterRuns=std::move(runs);candidate.paragraphs=std::move(paras);
+        if(!rangesValid(candidate,int(body.size()),true)||!encode(candidate,true).ok())return false;
+        out=std::move(candidate);warnings.append(notices);return true;
+    }
+};
+
 }
 QString header(){return Marker;}
 QString footer(){return End;}
@@ -391,7 +628,13 @@ DecodeResult importLegacy(const QByteArray &bytes){
     if(meta.contains("h")){
         if(!isCompact)warnings.append(QStringLiteral("older delimiter does not restore HTML; positional styles not imported"));
         else if(meta.value("p").toString()!=body)warnings.append(QStringLiteral("legacy body changed; positional styles not imported"));
-        else warnings.append(QStringLiteral("legacy partial HTML conversion pending; positional styles not imported"));
+        else {
+            double width=1920,raw=0;
+            if(legacyScalar(config.toObject().value("canvasWidth"),raw)&&raw>=1&&raw<=16384)width=raw;
+            const auto html=meta.value("h").toString();
+            LegacyHtml reader(html,body,960.0/width,settings);
+            if(!reader.run(d.script,warnings))warnings.append(QStringLiteral("legacy HTML unsupported, unsafe or text mismatch; positional styles not imported"));
+        }
     }
     d.diagnostic=warnings.join(QStringLiteral("; "));
     return d;

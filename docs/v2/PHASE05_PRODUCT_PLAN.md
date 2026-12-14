@@ -53,3 +53,6 @@ Inspect professional dark style, toolbar order, editor/preview split, bottom pla
 
 ## PHASE05-03C1 candidate
 - v0.5.7 accepted (run 49299879433 both OS 52 TXT + 225 integration and engine regressions). Split C into C1 legacy envelope/global conversion, C2 bounded inert HTML positional import. v0.5.8 C1 candidate; CP949/EUC-KR and real legacy DOM fixtures still open. No file lifecycle enabled; CI pending.
+
+## PHASE05-03C2 candidate
+- C1 accepted both OS 52 native TXT/28 legacy/225 integration. v0.5.9 inert legacy HTML subset converter and additional tests; no executable import, exact text check, unsupported format warnings. Actual browser-derived fixtures, explicit Korean legacy encoding review, and native document capture/restore still pending. File lifecycle remains 05-04. CI pending.

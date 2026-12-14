@@ -25,3 +25,6 @@ Direct GitHub connector analysis, source changes, tests, docs, version consisten
 
 ## PHASE05-03C1 candidate
 - 05-03B accepted source 25fd0771c7d83ab8019a2f6b7155dcbc971209d6 run 49299879433, both OS CTest 2/2, TXT 52/52 and integration 225/225. See STATUS for evidence. v0.5.8 candidate explicit legacy envelope/global import and dedicated tests; dual OS CI pending. C2 inert HTML parsing and exact text/range validation next only after pass, then remaining encoding compatibility review and 05-03D document integration. No original file writes or actual file UI. Main/physical/performance gates unchanged.
+
+## PHASE05-03C2 candidate
+- C1 accepted v0.5.8 source 63f0713ced697c16812fd70c8c9c5904609bf3e0 run 49303744976 both OS CTest 3/3, TXT52, legacy28, integration225. C2 v0.5.9 adds inert bounded legacy HTML subset conversion, exact body comparison and atomic fallback; dual OS CI pending. Next after verified pass: remaining encoding compatibility (CP949/EUC-KR explicit choice, no guessing), actual writer/DOM fixture gate, then 05-03D native document integration. No original writes, no actual file UI, no physical test or performance waiver.

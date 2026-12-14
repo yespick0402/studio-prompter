@@ -122,3 +122,6 @@
 
 ## PHASE05-03C1 candidate
 - 05-03B accepted both OS 52 TXT/225 integration plus engine tests. v0.5.8 C1 legacy global conversion candidate, then C2 partial HTML mapping after dual OS gate; encoding review, 05-03D document integration and 05-04 lifecycle remain. No performance waiver.
+
+## PHASE05-03C2 candidate
+- C1 accepted v0.5.8 52/28/225 both OS. C2 v0.5.9 inert HTML subset conversion and regression tests; after dual OS pass finish remaining encoding/actual DOM fixture evidence before 05-03D. File lifecycle 05-04, physical gates unchanged.
