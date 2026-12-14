@@ -1,0 +1,30 @@
+#pragma once
+#include "script_txt.hpp"
+#include <QTextDocument>
+#include <QColor>
+#include <memory>
+
+namespace prompter::txt {
+// Caller-owned document-wide choices (never sampled from caret/selection).
+// Font and blank spacing are captured from the actual document.
+struct DocumentBaseline {
+    QJsonObject settings;
+};
+struct CaptureResult {
+    Script script;
+    QString diagnostic;
+    bool ok() const {return diagnostic.isEmpty();}
+};
+struct StagedDocument {
+    std::unique_ptr<QTextDocument> document;
+    QJsonObject settings;
+    QColor background;
+    QString diagnostic;
+    bool ok() const {return bool(document)&&diagnostic.isEmpty();}
+};
+// Read-only, document owner's thread. Explicit baseline for brushes/row/align.
+CaptureResult captureDocument(const QTextDocument &document,const DocumentBaseline &baseline,const QColor &background);
+// Builds a detached document. Plain input uses only supplied global baseline.
+// Never touches a live document, its cursor, history, dirty state or renderer.
+StagedDocument stageDocument(const Script &script,const DocumentBaseline &plainBaseline);
+}
