@@ -21,6 +21,8 @@
 #include <QProxyStyle>
 #include <QStyleOptionSlider>
 #include <QFontInfo>
+#include <QFontMetrics>
+#include <QSizePolicy>
 #include <QStringList>
 #include <QPixmap>
 #include <QIcon>
@@ -130,14 +132,31 @@ static ToolbarFormat toolbarFormat(const QTextDocument &doc,const QTextCharForma
     if(format.background().style()!=Qt::NoBrush&&format.background().color().alpha()>0)f.background=format.background().color();
     return f;
 }
-static std::array<QString,9> formatKeys(const ToolbarFormat &f){
-    return {f.font.family(),QString::number(f.size),QString::number(f.spacing,'g',12),QString::number(f.row,'g',12),
-        QString::number(f.bold),QString::number(f.italic),QString::number(f.underline),QString::number(f.strike),f.foreground.name(QColor::HexArgb)+"/"+(f.background.isValid()?f.background.name(QColor::HexArgb):QStringLiteral("none"))};
+// Typed comparisons avoid allocating strings for every fragment of long selections.
+using MixedFields=std::array<bool,10>;
+static void compareFormats(MixedFields &mixed,const ToolbarFormat &a,const ToolbarFormat &b){
+    mixed[0]|=a.font.family()!=b.font.family();
+    mixed[1]|=a.size!=b.size;
+    mixed[2]|=std::abs(a.spacing-b.spacing)>1e-9;
+    mixed[3]|=std::abs(a.row-b.row)>1e-9;
+    mixed[4]|=a.bold!=b.bold;
+    mixed[5]|=a.italic!=b.italic;
+    mixed[6]|=a.underline!=b.underline;
+    mixed[7]|=a.strike!=b.strike;
+    mixed[8]|=a.foreground!=b.foreground;
+    mixed[9]|=a.background!=b.background;
+}
+static QStringList mixedFieldNames(const MixedFields &mixed){
+    const std::array<QString,10> names{QStringLiteral("글꼴"),QStringLiteral("글자 크기"),QStringLiteral("자간"),QStringLiteral("행간"),
+        QStringLiteral("굵기"),QStringLiteral("기울임"),QStringLiteral("밑줄"),QStringLiteral("취소선"),QStringLiteral("글자색"),QStringLiteral("글자 음영")};
+    QStringList result;
+    for(size_t i=0;i<mixed.size();++i)if(mixed[i])result.append(names[i]);
+    return result;
 }
 class Lab final : public QWidget {
 public:
     Lab(){
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — ENGINE LAB (PHASE 04 R6 · v0.4.6)"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — ENGINE LAB (PHASE 04 R7 · v0.4.7)"));resize(1280,760);
         auto *main=new QVBoxLayout(this);auto *top=new QHBoxLayout;
         main->addWidget(new QLabel(QStringLiteral("핵심 엔진 검증용 · 실제 방송 사용 금지 · 저장 기능 미구현")));
         main->addLayout(top);
@@ -156,7 +175,13 @@ public:
         auto *shade=new QPushButton(QStringLiteral("글자 음영"));shade->setObjectName("shade");extra->addWidget(shade);
         auto *clearShade=new QPushButton(QStringLiteral("음영 없음"));clearShade->setObjectName("clearShade");extra->addWidget(clearShade);
         auto *background=new QPushButton(QStringLiteral("프롬프터 배경"));background->setObjectName("background");extra->addWidget(background);
-        auto *mixed=new QLabel;mixed->setObjectName("mixedFormat");mixed->setToolTip(QStringLiteral("여러 서식이 섞이면 첫 선택 글자의 값을 표시합니다. 변경한 항목만 적용됩니다."));extra->addWidget(mixed,1);
+        extra->addStretch();
+        // Dedicated full-width status row; no competition with color buttons.
+        auto *mixed=new QLabel;mixed->setObjectName("mixedFormat");mixed->setTextFormat(Qt::PlainText);
+        mixed->setWordWrap(true);mixed->setMargin(6);
+        mixed->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Minimum);
+        mixed->setMinimumHeight(QFontMetrics(mixed->font()).lineSpacing()*2+14);
+        main->addWidget(mixed);
         auto *editorOptions=new QHBoxLayout;
         followEditorToggle_=new QCheckBox(QStringLiteral("재생 중 편집창 따라가기"));
         followEditorToggle_->setObjectName("followEditor");followEditorToggle_->setChecked(true);
@@ -372,15 +397,34 @@ private:
         size->setValue(f.size);spacing->setValue(f.spacing);row->setValue(f.row);bold->setChecked(f.bold);italic->setChecked(f.italic);underline->setChecked(f.underline);strike->setChecked(f.strike);
         showSwatch(findChild<QPushButton*>("color"),QStringLiteral("글자색"),f.foreground);
         showSwatch(findChild<QPushButton*>("shade"),QStringLiteral("글자 음영"),f.background);
-        auto cursor=editor_->textCursor();bool mixed=false;
+        const auto cursor=editor_->textCursor();
+        MixedFields mixed{};
         if(cursor.hasSelection()){
-            const auto keys=formatKeys(f);const int lo=cursor.selectionStart(),hi=cursor.selectionEnd();
-            for(auto block=editor_->document()->findBlock(lo);block.isValid()&&block.position()<hi&&!mixed;block=block.next()){
-                if(std::abs(rowFactor(block)-f.row)>1e-9){mixed=true;break;}
-                for(auto it=block.begin();!it.atEnd();++it){const auto fragment=it.fragment();if(fragment.isValid()&&fragment.position()<hi&&fragment.position()+fragment.length()>lo&&formatKeys(toolbarFormat(*editor_->document(),fragment.charFormat(),rowFactor(block)))!=keys){mixed=true;break;}}
+            const int lo=cursor.selectionStart(),hi=cursor.selectionEnd();
+            for(auto block=editor_->document()->findBlock(lo);block.isValid()&&block.position()<hi;block=block.next()){
+                const double paragraphRow=rowFactor(block);
+                mixed[3]|=std::abs(paragraphRow-f.row)>1e-9;
+                for(auto it=block.begin();!it.atEnd();++it){
+                    const auto fragment=it.fragment();
+                    if(fragment.isValid()&&fragment.position()<hi&&fragment.position()+fragment.length()>lo)
+                        compareFormats(mixed,f,toolbarFormat(*editor_->document(),fragment.charFormat(),paragraphRow));
+                }
+                // Empty paragraphs have a paragraph row factor but no visible glyph style.
+                if(std::all_of(mixed.begin(),mixed.end(),[](bool v){return v;}))break;
             }
         }
-        findChild<QLabel*>("mixedFormat")->setText(mixed?QStringLiteral("혼합 서식 · 첫 글자 기준"):QString());
+        const auto fields=mixedFieldNames(mixed);
+        auto *notice=findChild<QLabel*>("mixedFormat");
+        const bool hasMixed=!fields.isEmpty();
+        const QString message=hasMixed
+            ?QStringLiteral("혼합 서식: %1\n첫 글자의 값 표시 · 변경한 항목만 선택 영역에 적용").arg(fields.join(QStringLiteral(", ")))
+            :(cursor.hasSelection()?QStringLiteral("선택 영역: 동일 서식\n변경한 항목만 선택 영역에 적용"):QStringLiteral("커서 위치의 서식\n선택 없이 변경하면 전체 대본에 적용"));
+        if(notice->text()!=message){notice->setText(message);notice->setToolTip(message);notice->setAccessibleName(message);}
+        // The state is also conveyed in text; color is only a redundant cue.
+        if(notice->property("mixedNotice").toBool()!=hasMixed){
+            notice->setProperty("mixedNotice",hasMixed);
+            notice->setStyleSheet(hasMixed?QStringLiteral("QLabel { color:#392700; background:#fff0c2; border:1px solid #bb8b26; border-radius:4px; }"):QString());
+        }
     }
     void setPromptBackground(const QColor &value){
         if(!value.isValid())return;
@@ -547,7 +591,20 @@ int Lab::integration(QTextStream &log){
         check(spin("spacing")->value()==5&&findChild<QSpinBox*>("size")->value()==64&&toggle("bold")->isChecked()&&button("color")->text().contains("#FF0000"),"toolbar displays actual selected character settings");
         select(5,5);
         check(spin("spacing")->value()!=5&&findChild<QSpinBox*>("size")->value()!=64&&!toggle("bold")->isChecked(),"toolbar switches to unformatted character settings");
-        select(0,5);check(!findChild<QLabel*>("mixedFormat")->text().isEmpty()&&spin("spacing")->value()==5,"mixed selection labeled with first character values");
+        // Exercise the actual queued selection/cursor signal path (no helper refresh).
+        auto *mixedNotice=findChild<QLabel*>("mixedFormat");
+        QTextCursor mixedCursor(editor_->document());mixedCursor.setPosition(0);mixedCursor.setPosition(5,QTextCursor::KeepAnchor);
+        editor_->setTextCursor(mixedCursor);
+        check(until([&]{return mixedNotice->text().startsWith(QStringLiteral("혼합 서식:"))&&spin("spacing")->value()==5;}),"queued mixed selection labeled with first character values");
+        const auto mixedText=mixedNotice->text();
+        check(mixedText.contains(QStringLiteral("글자 크기"))&&mixedText.contains(QStringLiteral("자간"))&&mixedText.contains(QStringLiteral("굵기"))&&mixedText.contains(QStringLiteral("글자색"))&&!mixedText.contains(QStringLiteral("행간"))&&!mixedText.contains(QStringLiteral("글자 음영")),"mixed notice names only differing attributes");
+        check(mixedNotice->isVisibleTo(this)&&mixedNotice->width()>=width()-layout()->contentsMargins().left()-layout()->contentsMargins().right()-2&&mixedNotice->height()>=mixedNotice->heightForWidth(mixedNotice->width()),"mixed notice full-width visible without clipping");
+        mixedCursor.setPosition(5);mixedCursor.setPosition(0,QTextCursor::KeepAnchor);editor_->setTextCursor(mixedCursor);
+        check(until([&]{return mixedNotice->text()==mixedText&&spin("spacing")->value()==5;}),"reverse selection retains same mixed fields");
+        mixedCursor.setPosition(0);mixedCursor.setPosition(2,QTextCursor::KeepAnchor);editor_->setTextCursor(mixedCursor);
+        check(until([&]{return mixedNotice->text().startsWith(QStringLiteral("선택 영역: 동일 서식"));}),"uniform selection does not report mixed");
+        mixedCursor.clearSelection();editor_->setTextCursor(mixedCursor);
+        check(until([&]{return mixedNotice->text().startsWith(QStringLiteral("커서 위치의 서식"));}),"clearing selection clears mixed warning");
         check(revision_==beforeCursorRevision,"cursor and selection display never mutate document");
         select(0,0);spin("spacing")->setValue(2);
         check(fmtAt(0).fontLetterSpacing()==2&&fmtAt(4).fontLetterSpacing()==2&&fmtAt(0).foreground().color()==QColor(Qt::red)&&fmtAt(0).fontWeight()==QFont::Bold,"whole spacing overwrites only spacing");
@@ -555,6 +612,8 @@ int Lab::integration(QTextStream &log){
         check(rowFactor(editor_->document()->begin())==2&&rowFactor(editor_->document()->begin().next())==DefaultRowFactor,"selected paragraph line height");
         select(1,1);check(spin("row")->value()==2,"toolbar reads selected paragraph spacing");
         const int nextParagraph=editor_->document()->begin().next().position()+1;select(nextParagraph,nextParagraph);check(spin("row")->value()==DefaultRowFactor,"toolbar reads next paragraph spacing");
+        QTextCursor paragraphSelection(editor_->document());paragraphSelection.setPosition(5);paragraphSelection.setPosition(nextParagraph,QTextCursor::KeepAnchor);editor_->setTextCursor(paragraphSelection);
+        check(until([&]{return mixedNotice->text().startsWith(QStringLiteral("혼합 서식: 행간\n"));}),"paragraph-only mixed spacing detected by queued selection");
         select(0,2);spin("blank")->setValue(.5);
         check(blankFactor(*editor_->document())==.5&&!findChild<QPushButton*>("blankSelect"),"blank control always global and individual button removed");
         check(waitLayout()&&renderReady(),"global blank and paragraph formatting published");
@@ -742,6 +801,8 @@ int Lab::integration(QTextStream &log){
         auto styled=fmtAt(0),plain=fmtAt(6);
         check(styled.fontItalic()&&styled.fontUnderline()&&styled.fontStrikeOut()&&styled.background().color()==QColor("#20D040")&&!plain.fontItalic()&&!plain.fontUnderline()&&!plain.fontStrikeOut()&&plain.background().style()==Qt::NoBrush,"new styles selected only");
         select(1,1);check(toggle("italic")->isChecked()&&toggle("underline")->isChecked()&&toggle("strike")->isChecked()&&button("shade")->text().contains("#20D040"),"toolbar shows decoration and shade at caret");
+        QTextCursor decoSelection(editor_->document());decoSelection.setPosition(0);decoSelection.setPosition(7,QTextCursor::KeepAnchor);editor_->setTextCursor(decoSelection);
+        check(until([&]{auto text=mixedNotice->text();return text.startsWith(QStringLiteral("혼합 서식:"))&&text.contains(QStringLiteral("기울임"))&&text.contains(QStringLiteral("밑줄"))&&text.contains(QStringLiteral("취소선"))&&text.contains(QStringLiteral("글자 음영"))&&!text.contains(QStringLiteral("글자색"));}),"mixed decorations and shade separately identified");
         select(7,7);check(!toggle("italic")->isChecked()&&!toggle("underline")->isChecked()&&!toggle("strike")->isChecked()&&button("shade")->text().contains(QStringLiteral("없음")),"toolbar shows no decoration and shade outside selection");
         // Check actual rendered highlight colors; not just document attributes.
         auto hasColor=[](const QImage &image,QColor target){int n=0;for(int y=0;y<image.height();y+=2)for(int x=0;x<image.width();x+=2){const auto p=image.pixelColor(x,y);if(std::abs(p.red()-target.red())<=8&&std::abs(p.green()-target.green())<=8&&std::abs(p.blue()-target.blue())<=8&&++n>30)return true;}return false;};

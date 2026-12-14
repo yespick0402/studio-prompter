@@ -1,11 +1,11 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-14 KST
-현재 단계: PHASE 04 — R6 서식 표시·추가 서식·배경·재생바 개선 및 CI 검증
+현재 단계: PHASE 04 — R7 혼합 서식 안내 개선 및 CI 검증
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
 정식 2.0 배포: 없음
-신규 C++/Qt: Qt 6.12.1; v0.4.5 양 OS 통합 98/98 PASS 및 Windows 1–12 성공; v0.4.6 후보
+신규 C++/Qt: Qt 6.12.1; v0.4.6 양 OS 115/115 PASS, Windows 혼합 안내만 실패; v0.4.7 후보
 
 ## 확정된 사항
 - 기존 기능은 참고하고 UI/내부 엔진은 새로 설계한다. C++ + Qt 6 + CMake 방향, 웹 브라우저 엔진 미사용.
@@ -19,7 +19,7 @@
 | 01 기능 기획 | 완료 | 사용자 R1 기능 범위 승인 및 R2 A안 확정; PHASE01_FEATURE_PLAN.md |
 | 02 UI·UX | 기획 완료 | R2 이후 사용자 다음 진행 지시, R2 구현 기준 채택; 개별 사용자 실검증 미보고 |
 | 03 핵심 엔진 | 완료 | 03A–D 양 OS CI, 패키지 및 통합 검사 36/36 PASS; run 48750682947 |
-| 04 핵심 엔진 실사용 검증 | R6 수정 중 | R5 Windows 1–12 성공, 57.4 FPS/긴 정지 1; R6 CI 및 Mac 실사용 대기 |
+| 04 핵심 엔진 실사용 검증 | R7 수정 중 | R6 Windows 기능 16/17 성공, 혼합 안내 실패, 59.6 FPS/긴 정지 2; R7 CI 및 Mac 실사용 대기 |
 | 05 편집 | 미착수 | |
 | 06 송출 | 미착수 | |
 | 07 부가 기능 | 미착수 | |
@@ -28,8 +28,8 @@
 | 10 정식 배포 | 미착수 | |
 
 ## 다음 작업 (순서)
-1. R6 v0.4.6 양 OS CI 및 새 서식/배경/재생바 실제 렌더링 회귀 확인. 성공 패키지와 체크섬 확정.
-2. R6 영향 범위 사용자 검사, 실제 Mac 및 성능/긴 정지 원인 확인. Mac OS 단축키 충돌만 PHASE 07 이관.
+1. R7 v0.4.7 양 OS CI 및 혼합 안내 실제 표시 회귀 확인. 검증된 패키지와 체크섬 확정.
+2. R7 혼합 안내에 한정한 사용자 재검사. 기존 통과 항목 유지. 실제 Mac 및 긴 정지/전체 서식 지연 검증 유지. Mac OS 단축키 충돌만 PHASE 07 이관.
 3. PHASE 04 통과 또는 명시 예외 승인 후 PHASE 05. 기존 main 유지.
 
 ## 결정·변경 기록
@@ -247,3 +247,18 @@ Engine Lab 0.4.5 · Qt 6.12.1 · windows
 
 ## R6 CI checkpoint (2026-12-14)
 - Source 2c4936c6f331187d723b1af9ffdeedd6bb1117ac; run https://github.com/yespick0402/studio-prompter/actions/runs/49196731222. Observed source-notices in_progress/pending. Main verified unchanged. R5 last accepted sample package. R6 not yet accepted: check both OS compilation/core/integration, exact cursor format and signal blocker behavior, actual highlight pixels (QTextLine::draw implementation must be verified by CI), background pixels and track click tests. Existing automated select helper refreshes toolbar synchronously for deterministic test setup; separately test queued user updates if necessary. Mixed selection shows first value and warning, not per-property mixed sentinel; user actual dialogs and focus behavior remain physical tests. No claim new version passed. User already passed R5 1–12; preserve results; only changed functionality and performance/actual Mac checks remain. R5 rolling 57.4 FPS and stall 1 require further profiling; no approved exception.
+
+## PHASE 04 R6 accepted CI / Windows user feedback and R7 (2026-12-14)
+- R6 source 2c4936c6f331187d723b1af9ffdeedd6bb1117ac run https://github.com/yespick0402/studio-prompter/actions/runs/49196731222; both OS source/core/extracted package/integration success 115/115 each. Windows job 151344699463 artifact 16709929179 inner SHA256 2e638bb0d7109b534e8130cbcdf902f7f415682b43daa8dea14928b41d671b6b evidence 16710995952 core 16710831450; Mac job 151344699456 artifact 16711081960 inner SHA256 3c5cd8eaedb6979ddec61064687202b70f820537347f56372e0784e9d93ed14d evidence 16710922797 core 16710468481; Qt source 16710054303/notices 16710298107. R6 accepted for sample-only testing; user reports actual v0.4.6 Windows.
+- R6 user checklist 1–5,7–17 SUCCESS; 6 mixed formatting notice FAIL (needs clear notice); 18 diagnostic supplied. Prior successful R5 tests retained. R6 test only proved nonempty label and first value, with synchronous refresh helper; did not prove real queued selection signals or that text fits. Original label shared a crowded horizontal row. Exact physical failure cause unknown; improve visibility and detection together rather than claim proven clipping.
+- Exact Windows diagnostic:
+```text
+Engine Lab 0.4.6 · Qt 6.12.1 · windows
+레이아웃 51/51 반영됨 · 위치 46288.2/559993.5 · 긴 정지 2
+재생 중 편집창 따라가기: OFF
+문서 복사 4.0 ms · 계산 14.8 ms · 변경→반영 33.5 ms · 압축 캐시 24.4 MiB · 재사용 문단 3428
+프리뷰: 59.6 FPS · p95 17.6 ms · 최대 33.8 ms · 지연 2/240 (주사율 60 Hz) | 송출: 59.6 FPS · p95 17.9 ms · 최대 33.7 ms · 지연 2/240 (주사율 60 Hz)
+```
+- Latest rolling sample near 60 FPS, p95 under 20ms, late 2/240 each (0.83%), incremental publish 33.5ms with 3428 reused paragraphs. Cumulative long safety stall 2 remains unresolved (not necessarily occurred in the 5-min test). R6 hosted whole-style Win 2743.68ms Mac 2668.79ms, incremental Win 27.4293ms Mac 62.4823ms; real global delay and Mac physical tests remain open. No causal claim about follow OFF or version improvement due to differing conditions; no performance exception approved.
+- R7 v0.4.7: move notice to dedicated full-width two-line word-wrapped area with clear text plus high-contrast warning style, keep stable minimum height, show normal selection/caret states rather than empty label. List actual differing properties separately (family, size, spacing, row, bold, italic, underline, strike, foreground, highlight). Typed comparisons replace combined color string/early exit, preserve first selected character values and existing property-only apply rule, no document mutation from refresh. Paragraph rows included even for empty paragraphs; glyph styles compare actual overlapping text fragments. No per-control mixed sentinel; display exact mixed attributes in notice. Tests exercise queued selection path without synchronous refresh helper, named mixed fields, visibility and fitting geometry, reversed range, uniform and cleared selection, paragraph-only and decoration/highlight differences, unchanged revision. Prior 115 integration checks retained with stronger mixed assertion. No UI redesign or performance optimization outside this issue. CI pending.
+- Next only test R7 affected notice, plus outstanding performance evidence/Mac physical gate. Keep PHASE 04 until gate or explicit exception, no main change. Qt 6.12.1.

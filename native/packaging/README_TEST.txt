@@ -1,4 +1,4 @@
-Studio Prompter PRO 2.0 — ENGINE LAB v0.4.6 (PHASE 04 R6)
+Studio Prompter PRO 2.0 — ENGINE LAB v0.4.7 (PHASE 04 R7)
 핵심 엔진 시험 전용. 실제 방송 및 업무 대본 사용 금지. 정식 배포 아님.
 Windows x64: ZIP 전체를 풀고 PrompterEngineLab.exe 실행. DLL과 platforms 폴더를 분리하지 마십시오. Qt/개발 환경 설치 불필요. Microsoft Visual C++ v14 x64 런타임이 없는 PC는 Microsoft 공식 재배포 패키지 설치 필요: https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist
 macOS: Apple Silicon, macOS 14.4 이상. ZIP 전체를 풀고 PrompterEngineLab.app 실행. ad-hoc 서명(Developer ID/공증 없음). Gatekeeper 경고가 발생할 수 있으며 시스템 보안 기능 전체 해제 금지.
@@ -19,3 +19,5 @@ R4: 재생 중 편집창 따라가기 체크 ON/OFF. 기본 ON(실행마다). OF
 R5: 전체 빈 줄 설정만 유지(새 Enter 빈 줄에도 적용), 개별 빈 줄은 줄바꿈을 선택한 뒤 행간 조절. Space 역재생 일시정지/재개 시 음수 유지; 앱 전환 시 재생 유지. Backspace 및 시작 도달/긴 지연 안전 정지 유지. 좌우·상하 반전 독립, 송출창만 적용.
 
 R6: 커서/선택 서식 표시, 혼합 선택 첫 글자 기준 안내, 기울임/밑줄/취소선, 글자 음영/음영 없음, 프롬프터 배경색, 하단 재생바 트랙 클릭 이동. 파일 저장/색상 즐겨찾기/최종 UI 미구현.
+
+R7: 혼합 서식 독립 안내 행, 서로 다른 서식 항목 목록 표시, 동일 선택/커서 상태 안내, 첫 글자 값과 선택/전체 적용 규칙 유지.
