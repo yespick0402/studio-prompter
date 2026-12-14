@@ -1,11 +1,11 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-14 KST
-현재 단계: PHASE 04 — R9 전체 서식 처리 최적화 및 CI 검증
+현재 단계: PHASE 04 — R9 자동검사 완료 / 추가 응답성 개선 방안 제안
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
 정식 2.0 배포: 없음
-신규 C++/Qt: Qt 6.12.1; v0.4.8 양 OS 125/125 PASS, Windows 긴 정지 0·약 60FPS; v0.4.9 후보
+신규 C++/Qt: Qt 6.12.1; v0.4.9 양 OS 125/125 PASS, Windows 실장비 추가 검증 대기
 
 ## 확정된 사항
 - 기존 기능은 참고하고 UI/내부 엔진은 새로 설계한다. C++ + Qt 6 + CMake 방향, 웹 브라우저 엔진 미사용.
@@ -19,7 +19,7 @@
 | 01 기능 기획 | 완료 | 사용자 R1 기능 범위 승인 및 R2 A안 확정; PHASE01_FEATURE_PLAN.md |
 | 02 UI·UX | 기획 완료 | R2 이후 사용자 다음 진행 지시, R2 구현 기준 채택; 개별 사용자 실검증 미보고 |
 | 03 핵심 엔진 | 완료 | 03A–D 양 OS CI, 패키지 및 통합 검사 36/36 PASS; run 48750682947 |
-| 04 핵심 엔진 실사용 검증 | R9 전체 서식 최적화 | Windows 기능 통과, R8 긴 정지 0; 전체 자간 체감 3초, Mac 실장비 PHASE 09 이관 |
+| 04 핵심 엔진 실사용 검증 | R9 자동검사 완료 | Windows 기능 통과, 전체 자간 병렬 CI 개선, 화면 우선 계산 제안; Mac 실장비 PHASE 09 이관 |
 | 05 편집 | 미착수 | |
 | 06 송출 | 미착수 | |
 | 07 부가 기능 | 미착수 | |
@@ -28,9 +28,9 @@
 | 10 정식 배포 | 미착수 | |
 
 ## 다음 작업 (순서)
-1. R9 v0.4.9 양 OS CI, 순차/병렬 동일 입력 성능 및 전체 결과 동등성, 패키지 무결성 검사. 실제 성능 효과 기록.
-2. 검증된 후보로 Windows 전체 자간 변경/재생 집중 검사. 기존 기능 반복 검사 불필요. Mac 실장비 검사는 사용자 승인으로 PHASE 09 이관, 양 OS 자동 CI 유지.
-3. Windows 전체 서식 지연 통과 또는 명시 예외 승인 후 PHASE 05 제품 UI 시안 검토 및 편집/대본 관리. 기존 main 보존.
+1. R9 확정 패키지(run 49232280307) 실장비 성능 확인 또는 사용자 승인 후 화면 우선 계산 구조 검증. 현재 제안은 미구현.
+2. Windows 실사용 전체 서식 지연/송출 안정성 검증. Mac 실장비 PHASE 09 이관, 양 OS 자동 CI 유지.
+3. PHASE 04 통과 또는 명시 예외 승인 후 PHASE 05 제품 UI 시안 및 편집/대본 관리. 기존 main 보존.
 
 ## 결정·변경 기록
 - 2026-12-11: 기존 프로그램은 기능 만족도가 높지만 설정 복잡성, 송출 끊김 및 부분 서식 오류가 있어 신규 엔진/화면 재개발 방향을 합의했다. 최종 목표와 단계별 검증 계획을 GitHub에 저장하도록 요청받았다.
@@ -290,3 +290,8 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 - All four samples cumulative long stop 0, near-60 FPS rolling 240 intervals, p95 below 20ms. No evidence of material follow-related performance penalty in these samples, but differing positions/revisions and accumulated maxima mean not a controlled comparison. No continuous five-minute FPS log; no subjective no-stutter claim beyond supplied diagnostics. Whole-style latency remains >1s investigation threshold, user reports ~3s, not solved. The measured 1743.8ms is internal change-to-publication, not guaranteed visual end-to-end.
 - R9 v0.4.9 performance candidate: at most two simultaneous layout lanes for fresh large layout (>=256 blocks, hardware_concurrency >=2, incompatible previous snapshot), process bounded pairs of 32-block slices, each lane owns independent Qt value data/QTextLayout/QImage, merge in original block order with sequential y accumulation. Existing compatible previous snapshot/partial edit stays serial reuse; no new concurrent GUI/render calls. Retain cancellation, generation checks, row/cache bounds, existing published layout until entire new snapshot completes. No persistent extra cache; transient batch memory and CPU/thread creation overhead may increase, measure before acceptance. If async thread creation fails, serial fallback; worker calculation errors still propagate. Qt official threading references https://doc.qt.io/qt-6/threads-modules.html and https://doc.qt.io/qt-6/qtextlayout.html support independent image painting and reentrant layout instances. No claims of measured speedup before CI.
 - New same captured 100k input serial compact vs parallel compact benchmark, exact all row geometry/encoded raster bytes and paragraph spans equality, existing serial full ARGB reference/sampled raster comparison retained, incremental reuse stays serial, integration prior 125 checks retained. Record actual LANE_METRICS and whole-style publish times per OS, parallel batch count and active/idle gaps. Reject if regressions or meaningful slowdown, investigate alternative if benefit insufficient. User retest focused on whole-style latency, actual playback. Qt6.12.1 and main unchanged. PHASE 04 stays open for Windows whole-style optimization or explicit exception; Mac physical gate deferred by user to PHASE 09. PHASE 05 product UI design review and native editing/file work next after this gate.
+
+## PHASE 04 R9 accepted / further latency proposal (2026-12-14)
+- R9 source 098588d6333813a2c90c71cfd7eab26690c800df; run https://github.com/yespick0402/studio-prompter/actions/runs/49232280307 success. Both OS core, extracted-app 125/125 integration and package integrity PASS. Windows job 151459110480 artifact 16726111635 inner SHA256 dffacf2d014c417905f2c23a78bf923ebcc7bf08bc65f96bd905c10cdf268e3f evidence 16726365639 core 16725956293; Mac job 151459110525 artifact 16726230508 inner SHA256 f0965518aaeaf1e459bbc4f3522f6078d06bc2672bf178bc89844d60fa83ced6 evidence 16725528343 core 16725658342. Qt source 16725801162/notices 16725896754. R9 accepted sample-only, not production.
+- Same captured input serial/parallel compact 684.846/373.488ms Windows (~45.5% shorter), 1190.21/995.449ms Mac (~16.4% shorter), 67 parallel batches each; exact geometry, compressed raster bytes and spans equal. One hosted comparison per OS, fixed order, not repeated benchmark. GUI full/incremental/whole-style publish Windows 2540.74/34.3273/1301.89ms, Mac 2531.33/61.1961/1839.82ms; whole style 67 batches, initial fixture 0 batches, incremental 4304 reused. Compared to R8 whole 3302.15/3277.51ms, observed ~60.6%/43.9% lower across different hosted runs, not physical guarantee. Active/paused >250ms gaps 0/1 both, max tick 5.7077/5.58429ms. R9 actual Windows test not yet reported; >1s whole-style investigation target remains open. Mac actual deferred PHASE 09.
+- User asks whether faster response is possible. Proposed next architecture (not yet approved or implemented): separate lightweight whole-document line geometry from costly raster generation, pre-render shared current viewport plus forward/reverse lookahead and publish coherently to both surfaces only when new geometry and required raster region ready; generation-tagged bounded worker cache for other pages, prioritize seeks, cancellation/latest-wins, no blank or mixed-revision display. Preserve anchor, reverse, scrolling, accurate timeline/end, decorated/multicolor text, cache bounds; never move heavy rendering into GUI/render callback, retain old complete layout until safe switch and fallback if missing. Stage timings and test true first-visible new frame, full geometry readiness, cache completion separately, including rapid restyles, reverse/seek beyond cache, output reopen, memory, 60Hz cadence. Geometry-only restyles (paragraph/blank height) can reuse existing raster when font/wrap unchanged; color-only paths may reuse exact alpha masks when safe, fallback for complex colors. Candidate targets visible response 100–200ms typical, full update under 1s on 100k sample, not guaranteed or relaxed acceptance. More threads alone not preferred because CPU/render contention. Major cache/snapshot contract change requires user approval before implementation. R9 remains last verified package, existing main unchanged. PHASE 04 remains active.
