@@ -1,4 +1,4 @@
-Studio Prompter PRO 2.0 — ENGINE LAB v0.5.30 (PHASE 06-02D3B1)
+Studio Prompter PRO 2.0 — ENGINE LAB v0.5.31 (PHASE 06-02D3B2)
 핵심 엔진 시험 전용. 실제 방송 및 업무 대본 사용 금지. 정식 배포 아님.
 Windows x64: ZIP 전체를 풀고 PrompterEngineLab.exe 실행. DLL과 platforms 폴더를 분리하지 마십시오. Qt/개발 환경 설치 불필요. Microsoft Visual C++ v14 x64 런타임이 없는 PC는 Microsoft 공식 재배포 패키지 설치 필요: https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist
 macOS: Apple Silicon, macOS 14.4 이상. ZIP 전체를 풀고 PrompterEngineLab.app 실행. ad-hoc 서명(Developer ID/공증 없음). Gatekeeper 경고가 발생할 수 있으며 시스템 보안 기능 전체 해제 금지.
@@ -107,3 +107,5 @@ PHASE 06-02D2B: 송출 설정 Qt 위젯 구현 및 자동 검사. TXT v2 파일/
 PHASE 06-02D3A: 복구 저장소의 명시적 TXT v2 지원 및 구버전 복구 데이터 호환 검사. 실제 사용자 설정 활성화는 아직 보류.
 
 PHASE 06-02D3B1: 실제 문서 파일/복구 컨트롤러의 TXT v2 선택 경로 자동 검증. 일반 실행에서는 기존 형식 유지. 사용자 설정 활성화는 후속.
+
+PHASE 06-02D3B2: 일반 실행에서 TXT v2 및 화면·송출 설정 활성화. 기존 v1/일반 TXT/레거시 가져오기 지원. v2 설정 포함 TXT는 기존 클래식 엔진에서 열 수 없으므로 필요한 경우 순수 TXT 내보내기 사용. 실방송 금지, 물리 장비 검증은 별도.

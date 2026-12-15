@@ -73,6 +73,7 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFormLayout>
+#include <QScrollArea>
 #include <QKeySequenceEdit>
 #include <QSettings>
 #include <QScrollBar>
@@ -400,8 +401,9 @@ private:
 };
 class Lab final : public QWidget {
 public:
-    Lab(){
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.30"));resize(1280,760);
+    explicit Lab(txt::OutputSchema schema=txt::OutputSchema::Geometry):storageSchema_(schema){
+        if(schema==txt::OutputSchema::Geometry)outputGeometry_=output::Geometry{};
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.31"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *header=new QHBoxLayout;header->setSpacing(7);main->addLayout(header);
@@ -632,7 +634,7 @@ public:
         connect(timeline_,&QSlider::valueChanged,this,[this](int v){pendingFollow_=-1;playback_.seek(playback_.end()*v/10000.0);syncEditorFromPreview();refreshDisplay();});
         initializeScreenInventory();
         refreshToolbar();applyPromptBackground(Qt::black);markFileClean();
-        connect(&recoveryTimer_,&QTimer::timeout,this,[this]{if(!QApplication::activeModalWidget())checkpointRecovery();});
+        connect(&recoveryTimer_,&QTimer::timeout,this,[this]{if(!QApplication::activeModalWidget()||geometrySettingsOpen_)checkpointRecovery();});
         setFocusPolicy(Qt::StrongFocus);qApp->installEventFilter(this);
         changeClock_.start();startLayout();clock_.start();timer_.setTimerType(Qt::PreciseTimer);timer_.setInterval(8);
         connect(&timer_,&QTimer::timeout,this,[this]{tick();});timer_.start();
@@ -685,7 +687,11 @@ public:
             return txt::writeFileAtomic(txt::readFile(report).stamp,result).ok();
         };
         QString why;
-        txt::Script fixture;fixture.settings=txt::defaultSettings();
+        txt::Script fixture;fixture.settings=txt::defaultSettings(storageSchema_);
+        output::Geometry probeGeometry;probeGeometry.canvasHeight=720;probeGeometry.marginLeft=1234;probeGeometry.marginRight=1800;
+        probeGeometry.leadVisible=false;probeGeometry.leadPosition=3500;probeGeometry.leadColor="#FF2468AC";probeGeometry.leadOpacity=63;
+        probeGeometry.startMode="custom";probeGeometry.startPosition=9500;probeGeometry.endMode="top";
+        if(storageSchema_==txt::OutputSchema::Geometry)fixture.settings->insert("output",probeGeometry.json());
         fixture.text=QStringLiteral("강제 종료 복구 ABC\n\n마지막 😀");
         fixture.characterRuns={{0,2,QJsonObject{{"foreground","#FFFF3333"}}}};
         fixture.settings->insert("background","#FF123456");
@@ -701,7 +707,9 @@ public:
                 QThread::msleep(5);
             }
             const auto saved=recovery_->read();
-            if(saved.state!=txt::RecoveryState::Ready||txt::decode(saved.draft.nativeBytes).script.text!=fixture.text||
+            const auto decoded=decodeCurrentFile(saved.draft.nativeBytes);
+            if(saved.state!=txt::RecoveryState::Ready||decoded.kind!=txt::Kind::Native||decoded.script.text!=fixture.text||
+               (storageSchema_==txt::OutputSchema::Geometry&&decoded.script.settings->value("output").toObject()!=probeGeometry.json())||
                saved.draft.sourceHint!=sentinel.stamp.path||!finish("READY"))return 6;
             // The parent must kill this process, not request a normal exit.
             return -1;
@@ -713,6 +721,8 @@ public:
             QTextCursor c(editor_->document());c.setPosition(0);c.setPosition(1,QTextCursor::KeepAnchor);
             if(!recoveredDraft_||!sourceProtected_||activeFile_||!dirtyCurrent()||editor_->toPlainText()!=fixture.text||
                c.charFormat().foreground().color()!=QColor("#FF3333")||background_!=QColor("#123456")||
+               (storageSchema_==txt::OutputSchema::Geometry&&(!outputGeometry_||outputGeometry_->json()!=probeGeometry.json()||lead_||
+                findChild<QCheckBox*>("lead")->isChecked()||playback_.mode()!=Playback::Mode::Paused||(output_&&output_->isVisible())))||
                txt::readFile(sentinel.stamp.path).bytes!="original bytes"||
                persistObserved(sentinel.stamp,false,why)||!finish("RESTORE_PASS"))return 8;
             recoveryTimer_.stop();return 0;
@@ -1368,8 +1378,19 @@ private:
                 QMessageBox::warning(this,QStringLiteral("모니터 선택 실패"),QStringLiteral("모니터 연결 상태가 변경되었습니다. 다시 선택하세요."));
         }
     }
+    std::optional<QSize> selectedMonitorRatio(){
+        refreshScreenInventory();
+        if(!monitorResolution_.ready())return {};
+        auto *screen=screenForToken(monitorResolution_.token);
+        if(!screen)return {};
+        const QSize size=screen->geometry().size();
+        if(!output::Geometry::heightForRatio(size.width(),size.height()))return {};
+        return size;
+    }
     void showProductSettings(){
-        QDialog dialog(this);dialog.setWindowTitle(QStringLiteral("환경설정"));dialog.resize(580,380);
+        QScopedValueRollback<bool> settingsGuard(geometrySettingsOpen_,storageSchema_==txt::OutputSchema::Geometry);
+        QDialog dialog(this);dialog.setObjectName("productSettingsDialog");dialog.setWindowTitle(QStringLiteral("환경설정"));
+        dialog.resize(storageSchema_==txt::OutputSchema::Geometry?900:580,storageSchema_==txt::OutputSchema::Geometry?540:380);
         auto *layout=new QVBoxLayout(&dialog);auto *tabs=new QTabWidget;layout->addWidget(tabs,1);
         auto page=[&](const QString &title,const QString &description){
             auto *w=new QWidget;auto *v=new QVBoxLayout(w);auto *l=new QLabel(description);l->setWordWrap(true);v->addWidget(l);v->addStretch();tabs->addTab(w,title);return v;
@@ -1377,6 +1398,14 @@ private:
         refreshScreenInventory();
         auto *screensPage=page(QStringLiteral("화면·송출"),QStringLiteral("상단 모니터 메뉴에서 송출 대상을 선택합니다. 모니터가 한 대면 창모드, 여러 대면 전체화면으로 시작합니다. 송출 중 전체화면 버튼으로 전환할 수 있습니다."));
         auto *screenDetail=new QLabel(monitorDescription());screenDetail->setTextFormat(Qt::PlainText);screenDetail->setWordWrap(true);screensPage->insertWidget(1,screenDetail);
+        if(storageSchema_==txt::OutputSchema::Geometry){
+            auto *scroll=new QScrollArea;scroll->setWidgetResizable(true);
+            auto *controls=new GeometryControls(outputGeometry_.value_or(output::Geometry{}),
+                [this](const output::Geometry &value){return setOutputGeometry(value);},
+                [this]{return selectedMonitorRatio();});
+            controls->setObjectName("productGeometryControls");scroll->setWidget(controls);
+            screensPage->insertWidget(2,scroll,1);screensPage->setStretch(screensPage->count()-1,0);
+        }
         auto *keys=page(QStringLiteral("재생·단축키"),QStringLiteral("현재 검증된 줄 이동 설정을 사용할 수 있습니다. 전체 단축키는 PHASE 07에서 구현합니다."));
         auto *line=new QPushButton(QStringLiteral("줄 이동 설정"));line->setObjectName("lineSettings");keys->insertWidget(1,line);connect(line,&QPushButton::clicked,this,[this]{editLineKeys();});
         page(QStringLiteral("프리셋"),QStringLiteral("사용자 프리셋 관리, 기본 지정 및 TXT 입출력은 PHASE 07에서 구현합니다."));
@@ -1553,8 +1582,7 @@ private:
         if(geometry->startMode=="lead")key.remove("startPosition");
         return key;
     }
-    // Internal controller entry point; no user-facing v2 file/settings path
-    // until the document, undo, dirty-state and recovery integration is ready.
+    // Shared validated controller for portable document geometry.
     bool applyOutputGeometry(std::optional<output::Geometry> geometry){
         if(geometry&&!geometry->valid())return false;
         const bool changed=layoutGeometryKey(outputGeometry_)!=layoutGeometryKey(geometry);
@@ -1566,7 +1594,6 @@ private:
         return true;
     }
     // Native history entry for an already validated portable geometry value.
-    // Internal only until the complete file/recovery path preserves geometry.
     bool setOutputGeometry(const output::Geometry &geometry){
         if(!geometry.valid())return false;
         if(outputGeometry_&&outputGeometry_->json()==geometry.json())return true;
@@ -1775,8 +1802,10 @@ private:
     QPushButton *fullscreenButton_=nullptr,*gatherButton_=nullptr;QLabel *outputNotice_=nullptr;output::Selection outputTarget_;
     QRect normalOutputBounds_;bool outputFullscreen_=false,outputTransition_=false,outputGathered_=false;
     quint64 outputSession_=0;std::unique_ptr<QQuickWindow> output_;SnapshotPtr snapshot_;Playback playback_;QElapsedTimer clock_;QTimer timer_;
-    // Classic remains the production setting until the full activation gate.
-    txt::OutputSchema storageSchema_=txt::OutputSchema::Classic;
+    // Normal launches use geometry; the historical integration path
+    // explicitly selects Classic before exercising both storage modes.
+    txt::OutputSchema storageSchema_=txt::OutputSchema::Geometry;
+    bool geometrySettingsOpen_=false;
     std::optional<output::Geometry> outputGeometry_;
     SnapshotPtr displaySnapshot_,priorityView_;double displayPosition_=0,firstViewportMs_=0,firstSceneMs_=0,viewportHoldMs_=0;
     int viewportHolds_=0;bool holdingViewport_=false;QElapsedTimer holdClock_;
@@ -2664,7 +2693,7 @@ int Lab::integration(QTextStream &log){
             log<<"CRASH_RESTORE_CHILD exit="<<reader.exitCode()<<" result="<<childResult.bytes<<"\n";log.flush();
             check(reader.exitStatus()==QProcess::NormalExit&&reader.exitCode()==0&&childResult.bytes=="RESTORE_PASS","killed-process recovery restores actual editor and reclaims stale lock");
             check(txt::sameStamp(committed.stamp,txt::readFile(crashSlot).stamp)&&txt::readFile(root.filePath("original.txt")).bytes=="original bytes","restart leaves original and recovery checkpoint intact");
-            log<<"RECOVERY_CRASH_PROCESS_PASS killed=1 actual_app=1 isolated=1\n";log.flush();
+            log<<"RECOVERY_CRASH_PROCESS_PASS killed=1 actual_app=1 isolated=1 geometry=1\n";log.flush();
         }
 
         // C3: same long mixed-format document, measured while the real
@@ -3057,6 +3086,29 @@ int Lab::integration(QTextStream &log){
             const auto oldRead=txt::readFile(oldPath);
             check(loadObserved(oldRead,decodeCurrentFile(oldRead.bytes),false,allow,why)&&waitLayout()&&outputGeometry_->json()==output::Geometry{}.json()&&toggle("lead")->isChecked()&&!dirtyCurrent()&&txt::readFile(oldPath).bytes==oldBytes.bytes,"v1 reopen uses historical defaults without touching disk");
             check(loadObserved(saved,decoded,false,allow,why)&&waitLayout(),"reload v2 before checkpoint");
+            // Exercise the actual modal environment settings entry, not just
+            // an independently constructed widget. All edits use native history.
+            bool dialogSeen=false,dialogChanged=false,monitorRatioChecked=false;
+            QTimer::singleShot(0,this,[&]{
+                auto *dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if(!dialog||dialog->objectName()!="productSettingsDialog"){if(dialog)dialog->reject();return;}
+                auto *controls=dialog->findChild<QWidget*>("productGeometryControls");
+                dialogSeen=controls&&geometrySettingsOpen_;
+                if(controls){
+                    auto *opacity=controls->findChild<QSpinBox*>("geometryLeadOpacity");
+                    if(opacity){opacity->setValue(41);dialogChanged=outputGeometry_&&outputGeometry_->leadOpacity==41;}
+                    const auto size=selectedMonitorRatio();
+                    auto *monitor=controls->findChild<QPushButton*>("geometryMonitorRatio");
+                    if(size&&monitor){
+                        const auto height=output::Geometry::heightForRatio(size->width(),size->height());
+                        monitor->click();monitorRatioChecked=height&&outputGeometry_&&outputGeometry_->canvasHeight==*height;
+                    }
+                }
+                dialog->reject();
+            });
+            showProductSettings();
+            check(dialogSeen&&dialogChanged&&monitorRatioChecked&&!geometrySettingsOpen_&&dirtyCurrent()&&waitLayout(),"actual settings modal commits geometry and resolved monitor ratio");
+            check(loadObserved(saved,decoded,false,allow,why)&&waitLayout()&&outputGeometry_->json()==g.json(),"reopen after actual settings restores saved geometry");
             const auto recoveryDir=box.filePath("recovery");
             check(attachRecovery(recoveryDir,[](const txt::RecoveryRead &){return RecoveryChoice::Cancel;},why,10000),"geometry live recovery attaches isolated store");
             recoveryTimer_.stop();
@@ -3122,8 +3174,9 @@ QTabBar::tab { background:#252930; padding:8px 12px; }
 QTabBar::tab:selected { background:#31465c; }
 )QSS"));
 }
-int main(int argc,char **argv){QApplication app(argc,argv);applyProductTheme(app);app.setApplicationName("StudioPrompterEngineLab");app.setApplicationVersion(QStringLiteral(PROMPTER_LAB_VERSION));app.setOrganizationName("StudioPrompterV2Lab");Lab lab;
+int main(int argc,char **argv){QApplication app(argc,argv);applyProductTheme(app);app.setApplicationName("StudioPrompterEngineLab");app.setApplicationVersion(QStringLiteral(PROMPTER_LAB_VERSION));app.setOrganizationName("StudioPrompterV2Lab");
     const auto args=app.arguments();const int test=args.indexOf("--integration");
+    Lab lab(test>=0?txt::OutputSchema::Classic:txt::OutputSchema::Geometry);
     const int probe=args.indexOf("--recovery-probe");
     if(probe>=0){
         if(probe+2>=args.size())return 2;
