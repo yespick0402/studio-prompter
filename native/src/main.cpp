@@ -52,6 +52,7 @@
 #include <QComboBox>
 #include <QLineEdit>
 #include <QScreen>
+#include <QCursor>
 #include <QHash>
 #include <QSet>
 #include <QSignalBlocker>
@@ -275,7 +276,7 @@ private:
 class Lab final : public QWidget {
 public:
     Lab(){
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.20"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.21"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *header=new QHBoxLayout;header->setSpacing(7);main->addLayout(header);
@@ -301,7 +302,7 @@ public:
         auto *settingsButton=new QPushButton(QStringLiteral("설정"));settingsButton->setObjectName("productSettings");header->addWidget(settingsButton);
         monitorButton_=new QPushButton(QStringLiteral("모니터"));monitorButton_->setObjectName("outputMonitor");monitorButton_->setFixedWidth(104);header->addWidget(monitorButton_);
         connect(monitorButton_,&QPushButton::clicked,this,[this]{showMonitorMenu();});
-        auto *output=new QPushButton(QStringLiteral("송출 테스트창"));output->setObjectName("output");output->setProperty("primary",true);header->addWidget(output);
+        auto *output=new QPushButton(QStringLiteral("송출 시작"));output->setObjectName("output");output->setProperty("primary",true);header->addWidget(output);
         auto *top=new QHBoxLayout;top->setSpacing(6);main->addLayout(top);
         auto *undoButton=new QPushButton(QStringLiteral("↶"));undoButton->setObjectName("undoEdit");undoButton->setToolTip(QStringLiteral("실행 취소 · Ctrl/Cmd+Z"));undoButton->setAccessibleName(QStringLiteral("실행 취소"));undoButton->setEnabled(false);top->addWidget(undoButton);
         auto *redoButton=new QPushButton(QStringLiteral("↷"));redoButton->setObjectName("redoEdit");redoButton->setToolTip(QStringLiteral("다시 실행 · Ctrl/Cmd+Shift+Z"));redoButton->setAccessibleName(QStringLiteral("다시 실행"));redoButton->setEnabled(false);top->addWidget(redoButton);
@@ -423,6 +424,8 @@ public:
         auto *mirror=new QCheckBox(QStringLiteral("좌우반전"));mirror->setObjectName("mirror");previewHeader->addWidget(mirror);
         auto *mirrorY=new QCheckBox(QStringLiteral("상하반전"));mirrorY->setObjectName("mirrorY");previewHeader->addWidget(mirrorY);
         controls->addStretch();
+        fullscreenButton_=new QPushButton(QStringLiteral("전체화면"));fullscreenButton_->setObjectName("outputFullscreen");fullscreenButton_->setEnabled(false);controls->addWidget(fullscreenButton_);
+        connect(fullscreenButton_,&QPushButton::clicked,this,[this]{toggleOutputFullscreen();});
         viewModes_=new QButtonGroup(this);viewModes_->setExclusive(true);
         const std::array<QString,3> viewNames{QStringLiteral("분할"),QStringLiteral("편집"),QStringLiteral("프리뷰")};
         for(int i=0;i<3;++i){auto *b=new QPushButton(viewNames[i]);b->setObjectName(QString("viewMode%1").arg(i));b->setCheckable(true);viewModes_->addButton(b,i);controls->addWidget(b);}
@@ -431,6 +434,7 @@ public:
         auto *statusRow=new QHBoxLayout;main->addLayout(statusRow);
         status_=new QLabel;status_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);statusRow->addWidget(status_,1);
         recoveryStatus_=new QLabel(QStringLiteral("자동 복구 대기"));recoveryStatus_->setObjectName("recoveryStatus");recoveryStatus_->setTextFormat(Qt::PlainText);statusRow->addWidget(recoveryStatus_);
+        outputNotice_=new QLabel;outputNotice_->setObjectName("outputNotice");outputNotice_->setTextFormat(Qt::PlainText);outputNotice_->hide();statusRow->addWidget(outputNotice_);
         auto *testNotice=new QLabel(QStringLiteral("개발용 · 실제 방송 금지"));testNotice->setObjectName("testNotice");statusRow->addWidget(testNotice);
         auto *diagnosticButton=new QPushButton(QStringLiteral("진단"));diagnosticButton->setObjectName("showDiagnostics");statusRow->addWidget(diagnosticButton);
         diagnostics_=new QDialog(this);diagnostics_->setObjectName("diagnosticsDialog");diagnostics_->setWindowTitle(QStringLiteral("성능 진단 · 개발용"));diagnostics_->setModal(false);diagnostics_->resize(800,260);
@@ -491,16 +495,7 @@ public:
         connect(enter,&QCheckBox::toggled,this,[this](bool v){enter_=v;options();});
         connect(mirror,&QCheckBox::toggled,this,[this](bool v){mirror_=v;options();});
         connect(mirrorY,&QCheckBox::toggled,this,[this](bool v){mirrorY_=v;options();});
-        connect(output,&QPushButton::clicked,this,[this]{
-            if(output_&&output_->isVisible()){output_->close();return;}
-            if(output_&&!output_->isVisible()){
-                // A closed native surface may have lost its graphics resources.
-                // Recreate the test window on reopen instead of reusing a stale scene graph.
-                outSurface_=nullptr;output_.reset();outputMeter_=std::make_shared<FrameMeter>();
-            }
-            if(!output_){++outputSession_;output_=std::make_unique<QQuickWindow>();output_->setTitle(QStringLiteral("송출 엔진 테스트 — 정식 송출 아님"));output_->setColor(Qt::black);outSurface_=makeSurface(output_.get());attachMeter(output_.get(),outputMeter_);output_->resize(960,540);if(displaySnapshot_)outSurface_->setSnapshot(displaySnapshot_);}
-            options();outSurface_->setPosition(displayPosition_);output_->show();
-        });
+        connect(output,&QPushButton::clicked,this,[this]{if(output_&&output_->isVisible())stopOutput();else startOutput();});
         connect(timeline_,&QSlider::valueChanged,this,[this](int v){pendingFollow_=-1;playback_.seek(playback_.end()*v/10000.0);syncEditorFromPreview();refreshDisplay();});
         initializeScreenInventory();
         refreshToolbar();applyPromptBackground(Qt::black);markFileClean();
@@ -591,7 +586,7 @@ public:
         }
         return 2;
     }
-    ~Lab() override{recoveryTimer_.stop();timer_.stop();if(recoveryJob_.valid())recoveryJob_.wait();qApp->removeEventFilter(this);worker_.cancel();}
+    ~Lab() override{recoveryTimer_.stop();timer_.stop();if(recoveryJob_.valid())recoveryJob_.wait();qApp->removeEventFilter(this);if(output_){QObject::disconnect(output_.get(),nullptr,this,nullptr);outSurface_=nullptr;output_.reset();}worker_.cancel();}
 protected:
     void closeEvent(QCloseEvent *e) override{
         if(!confirmLeave()){e->ignore();return;}
@@ -947,6 +942,98 @@ private:
         if(auto *b=viewModes_->button(mode))b->setChecked(true);
         setFocus();
     }
+    QScreen *screenForToken(quint64 token)const{
+        if(!token)return nullptr;
+        for(auto *screen:QGuiApplication::screens())
+            if(screen&&!removedScreens_.contains(screen)&&screenTokens_.value(screen)==token)return screen;
+        return nullptr;
+    }
+    static QRect normalOutputRect(QScreen *screen){
+        auto area=screen->availableGeometry();if(!area.isValid())area=screen->geometry();
+        const int w=std::min(960,std::max(1,area.width()-32));
+        const int h=std::min(540,std::max(1,area.height()-80));
+        const double scale=std::min(w/960.0,h/540.0);
+        const QSize size(std::max(1,int(960*scale)),std::max(1,int(540*scale)));
+        return QRect(area.x()+(area.width()-size.width())/2,area.y()+(area.height()-size.height())/2,size.width(),size.height());
+    }
+    static QRect constrainedOutputRect(const QRect &rect,QScreen *screen){
+        auto area=screen->availableGeometry();if(!area.isValid())area=screen->geometry();
+        if(!rect.isValid()||!area.isValid())return normalOutputRect(screen);
+        const int w=std::min(rect.width(),area.width()),h=std::min(rect.height(),area.height());
+        return QRect(std::clamp(rect.x(),area.left(),area.right()-w+1),std::clamp(rect.y(),area.top(),area.bottom()-h+1),w,h);
+    }
+    void outputMessage(const QString &message){
+        outputNotice_->setText(message);outputNotice_->setVisible(!message.isEmpty());
+    }
+    void stopOutput(){
+        if(output_)output_->close();
+        outputTarget_={};outputFullscreen_=false;refreshControls();
+    }
+    void failOutput(const QString &message){
+        // Hide first: never intentionally continue sending to a fallback
+        // monitor. The operator decides whether to start again.
+        playback_.pause();if(output_)output_->hide();stopOutput();outputMessage(message);
+    }
+    void validateOutputTarget(){
+        if(outputTransition_||!output_||!output_->isVisible())return;
+        const auto resolved=output::resolve(screenInventory_,outputTarget_);
+        auto *screen=resolved.ready()?screenForToken(resolved.token):nullptr;
+        if(!screen||output_->screen()!=screen){
+            failOutput(QStringLiteral("송출 대상 변경 · 재생 정지"));
+        }
+    }
+    bool startOutput(){
+        if(output_&&output_->isVisible())return true;
+        refreshScreenInventory();
+        if(!monitorResolution_.ready()){
+            outputMessage(QStringLiteral("모니터를 다시 선택하세요"));return false;
+        }
+        auto *screen=screenForToken(monitorResolution_.token);
+        const auto it=std::find_if(screenInventory_.cbegin(),screenInventory_.cend(),[&](const auto &s){return s.token==monitorResolution_.token;});
+        if(!screen||it==screenInventory_.cend()){
+            outputMessage(QStringLiteral("송출 대상 연결 확인 필요"));return false;
+        }
+        const auto pinned=output::choose(*it);
+        {
+            QScopedValueRollback<bool> transition(outputTransition_,true);
+            if(output_)QObject::disconnect(output_.get(),nullptr,this,nullptr);
+            outSurface_=nullptr;output_.reset();outputMeter_=std::make_shared<FrameMeter>();
+            ++outputSession_;outputTarget_=pinned;
+            output_=std::make_unique<QQuickWindow>();output_->setTitle(QStringLiteral("Studio Prompter — 송출 개발용"));
+            output_->setColor(Qt::black);output_->setCursor(QCursor(Qt::BlankCursor));
+            // Assign screen before native creation, then set logical bounds;
+            // setScreen alone does not reposition a window on a shared desktop.
+            output_->setScreen(screen);normalOutputBounds_=normalOutputRect(screen);
+            output_->setGeometry(normalOutputBounds_);
+            outSurface_=makeSurface(output_.get());attachMeter(output_.get(),outputMeter_);
+            if(displaySnapshot_)outSurface_->setSnapshot(displaySnapshot_);
+            options();outSurface_->setPosition(displayPosition_);
+            connect(output_.get(),&QWindow::screenChanged,this,[this](QScreen *){validateOutputTarget();});
+            connect(output_.get(),&QWindow::visibleChanged,this,[this](bool visible){if(!visible&&!outputTransition_){outputFullscreen_=false;refreshControls();}});
+            // Existing packaged regression suite deliberately starts windowed
+            // even on a hosted multi-monitor machine. Real launch uses defaults.
+            outputFullscreen_=!isolatedRun()&&screenInventory_.size()>1;
+            if(outputFullscreen_){output_->setGeometry(screen->geometry());output_->showFullScreen();}
+            else output_->show();
+        }
+        outputMessage({});validateOutputTarget();refreshControls();return output_&&output_->isVisible();
+    }
+    bool toggleOutputFullscreen(){
+        if(!output_||!output_->isVisible())return false;
+        validateOutputTarget();if(!output_->isVisible())return false;
+        auto *screen=screenForToken(outputTarget_.token);if(!screen)return false;
+        {
+            QScopedValueRollback<bool> transition(outputTransition_,true);
+            if(!outputFullscreen_){
+                normalOutputBounds_=output_->geometry();outputFullscreen_=true;
+                output_->setGeometry(screen->geometry());output_->showFullScreen();
+            }else{
+                outputFullscreen_=false;output_->showNormal();
+                output_->setGeometry(constrainedOutputRect(normalOutputBounds_,screen));
+            }
+        }
+        validateOutputTarget();refreshControls();return output_->isVisible();
+    }
     static bool isolatedRun(){
         const auto args=QCoreApplication::arguments();
         return args.contains("--integration")||args.contains("--smoke")||args.contains("--recovery-probe");
@@ -1003,6 +1090,7 @@ private:
             else monitorChoice_.requireConfirmation=true;
         }
         refreshMonitorLabel();
+        validateOutputTarget();
     }
     QString monitorDescription()const{
         for(int i=0;i<screenInventory_.size();++i)if(monitorResolution_.ready()&&screenInventory_[i].token==monitorResolution_.token)
@@ -1022,7 +1110,7 @@ private:
             text=(monitorChoice_.automatic?QStringLiteral("자동 · "):QStringLiteral("선택 · "))+QString::number(i+1)+QStringLiteral("번");break;
         }
         monitorButton_->setText(text);
-        monitorButton_->setToolTip(monitorDescription()+QStringLiteral("\n다음 송출 기능에서 적용됩니다. 현재 송출 테스트창은 기존 창모드입니다."));
+        monitorButton_->setToolTip(monitorDescription()+QStringLiteral("\n송출 시작 시 적용 · 변경하려면 송출을 종료하세요."));
         monitorButton_->setAccessibleName(QStringLiteral("송출 대상 모니터 · ")+text);
     }
     bool selectMonitor(quint64 token){
@@ -1055,7 +1143,7 @@ private:
             action->setChecked(!monitorChoice_.automatic&&monitorResolution_.ready()&&monitorResolution_.token==screen.token);
             action->setData(QVariant::fromValue<qulonglong>(screen.token));
         }
-        menu.addSeparator();auto *notice=menu.addAction(QStringLiteral("현재는 모니터 선택만 지원 · 실제 송출 연결은 다음 단계"));notice->setEnabled(false);
+        menu.addSeparator();auto *notice=menu.addAction(QStringLiteral("송출 시작 시 선택한 화면에 배치합니다."));notice->setEnabled(false);
         if(auto *action=menu.exec(monitorButton_->mapToGlobal(QPoint(0,monitorButton_->height())))){
             if(action->data().isValid()&&!selectMonitor(action->data().toULongLong()))
                 QMessageBox::warning(this,QStringLiteral("모니터 선택 실패"),QStringLiteral("모니터 연결 상태가 변경되었습니다. 다시 선택하세요."));
@@ -1068,7 +1156,7 @@ private:
             auto *w=new QWidget;auto *v=new QVBoxLayout(w);auto *l=new QLabel(description);l->setWordWrap(true);v->addWidget(l);v->addStretch();tabs->addTab(w,title);return v;
         };
         refreshScreenInventory();
-        auto *screensPage=page(QStringLiteral("화면·송출"),QStringLiteral("상단 모니터 메뉴에서 대상 장치를 선택할 수 있습니다. 실제 송출창 연결과 전체화면은 다음 단계입니다."));
+        auto *screensPage=page(QStringLiteral("화면·송출"),QStringLiteral("상단 모니터 메뉴에서 송출 대상을 선택합니다. 모니터가 한 대면 창모드, 여러 대면 전체화면으로 시작합니다. 송출 중 전체화면 버튼으로 전환할 수 있습니다."));
         auto *screenDetail=new QLabel(monitorDescription());screenDetail->setTextFormat(Qt::PlainText);screenDetail->setWordWrap(true);screensPage->insertWidget(1,screenDetail);
         auto *keys=page(QStringLiteral("재생·단축키"),QStringLiteral("현재 검증된 줄 이동 설정을 사용할 수 있습니다. 전체 단축키는 PHASE 07에서 구현합니다."));
         auto *line=new QPushButton(QStringLiteral("줄 이동 설정"));line->setObjectName("lineSettings");keys->insertWidget(1,line);connect(line,&QPushButton::clicked,this,[this]{editLineKeys();});
@@ -1242,8 +1330,10 @@ private:
         const QString label=playback_.mode()==Playback::Mode::Paused?QStringLiteral("재생"):QStringLiteral("정지");
         if(play_->text()!=label)play_->setText(label);
         if(monitorButton_){const bool allowed=!output_||!output_->isVisible();if(monitorButton_->isEnabled()!=allowed)monitorButton_->setEnabled(allowed);}
+        if(fullscreenButton_){const bool active=output_&&output_->isVisible();if(fullscreenButton_->isEnabled()!=active)fullscreenButton_->setEnabled(active);
+            const auto label=outputFullscreen_&&active?QStringLiteral("창모드"):QStringLiteral("전체화면");if(fullscreenButton_->text()!=label)fullscreenButton_->setText(label);}
         if(auto *button=findChild<QPushButton*>("output")){
-            const auto text=output_&&output_->isVisible()?QStringLiteral("송출 테스트 종료"):QStringLiteral("송출 테스트창");
+            const auto text=output_&&output_->isVisible()?QStringLiteral("송출 종료"):QStringLiteral("송출 시작");
             if(button->text()!=text)button->setText(text);
         }
     }
@@ -1423,6 +1513,8 @@ private:
     EditorZoomView *editorView_=nullptr;ScriptEdit *editor_=nullptr;Surface *preview_=nullptr,*outSurface_=nullptr;QPushButton *play_=nullptr;QSpinBox *speed_=nullptr;QSlider *timeline_=nullptr;QLabel *status_=nullptr;QPlainTextEdit *metrics_=nullptr;QQuickWindow *previewWindow_=nullptr;
     QPushButton *monitorButton_=nullptr;QHash<QScreen*,quint64> screenTokens_;QSet<QScreen*> removedScreens_;quint64 nextScreenToken_=0;
     QVector<output::ScreenInfo> screenInventory_;output::Selection monitorChoice_;output::Resolution monitorResolution_;
+    QPushButton *fullscreenButton_=nullptr;QLabel *outputNotice_=nullptr;output::Selection outputTarget_;
+    QRect normalOutputBounds_;bool outputFullscreen_=false,outputTransition_=false;
     quint64 outputSession_=0;std::unique_ptr<QQuickWindow> output_;SnapshotPtr snapshot_;Playback playback_;QElapsedTimer clock_;QTimer timer_;
     SnapshotPtr displaySnapshot_,priorityView_;double displayPosition_=0,firstViewportMs_=0,firstSceneMs_=0,viewportHoldMs_=0;
     int viewportHolds_=0;bool holdingViewport_=false;QElapsedTimer holdClock_;
@@ -2372,7 +2464,7 @@ int Lab::integration(QTextStream &log){
         }
 
         // PHASE06-01B: enumerate actual Qt screens on the hosted desktop.
-        // Routing stays on the existing test window until 06-01C.
+        // 06-01C1 also binds the actual native window to the selected target.
         {
             refreshScreenInventory();
             check(!screenInventory_.isEmpty()&&monitorResolution_.ready()&&monitorChoice_.automatic&&monitorButton_&&monitorButton_->toolTip().contains(QStringLiteral("논리")),"actual Qt monitor inventory and automatic target");
@@ -2390,7 +2482,40 @@ int Lab::integration(QTextStream &log){
             check(output_&&output_->isVisible()&&!monitorButton_->isEnabled()&&!selectMonitor(0)&&monitorResolution_.token==selected,"monitor change refused while test window active");
             output_->close();refreshControls();
             check(monitorButton_->isEnabled()&&selectMonitor(0)&&monitorChoice_.automatic&&monitorResolution_.ready(),"explicit automatic selection restored after close");
-            log<<"OUTPUT_SCREEN_INVENTORY_PASS screens="<<screenInventory_.size()<<" routing=deferred isolated=1\n";log.flush();
+            log<<"OUTPUT_SCREEN_INVENTORY_PASS screens="<<screenInventory_.size()<<" routing=active isolated=1\n";log.flush();
+        }
+
+        // Native window routing / fullscreen on the real hosted desktop.
+        // Actual taskbar/Dock, multi-monitor and mixed-DPI validation later.
+        {
+            txt::Script fixture;fixture.text=QStringLiteral("송출 화면 검사 ABC\n\n마지막");
+            check(replaceDraft(fixture,false,allow,why)&&waitLayout(),"output session test fixture ready");
+            refreshScreenInventory();check(!screenInventory_.isEmpty(),"hosted output target exists");
+            const auto token=screenInventory_.front().token;check(selectMonitor(token),"select actual hosted output target");
+            const auto revision=revision_;const auto digest=scriptDigest();const auto pos=playback_.position();
+            button("output")->click();
+            check(until([&]{return output_&&output_->isVisible()&&output_->isExposed()&&output_->screen()==screenForToken(token)&&outSurface_->renderedGeneration()==revision&&outSurface_->renderedRows()>0;}),"selected native screen receives current rendered document");
+            check(outputTarget_.token==token&&!outputFullscreen_&&fullscreenButton_->isEnabled()&&output_->cursor().shape()==Qt::BlankCursor,"windowed session pinned to selected target and cursor hidden");
+            const auto normal=output_->geometry();const auto session=outputSession_;
+            fullscreenButton_->click();
+            check(until([&]{return output_->isVisible()&&output_->windowState()==Qt::WindowFullScreen&&output_->screen()==screenForToken(token)&&output_->isExposed();},15000),"native fullscreen requested and confirmed on selected screen");
+            check(outputFullscreen_&&outputSession_==session&&outSurface_->renderedGeneration()==revision,"fullscreen preserves output session and document");
+            fullscreenButton_->click();
+            check(until([&]{return output_->isVisible()&&output_->windowState()!=Qt::WindowFullScreen&&output_->screen()==screenForToken(token)&&output_->isExposed();},15000),"native fullscreen returns to windowed target");
+            check(!outputFullscreen_&&outputSession_==session&&output_->size()==constrainedOutputRect(normal,screenForToken(token)).size(),"windowed size restored without new session");
+            check(renderReady()&&requireOutputPixels("native windowed return"),"actual output pixels after fullscreen transition");
+            check(revision_==revision&&scriptDigest()==digest&&playback_.position()==pos,"output mode transitions preserve document and paused position");
+            // Simulate loss of the pinned target, not a physical hotplug.
+            // Even automatic preferences must not authorize a fallback for
+            // an existing session.
+            playback_.setSpeed(10);playback_.toggle();outputTarget_.token=nextScreenToken_+1;
+            validateOutputTarget();
+            check(!output_->isVisible()&&playback_.mode()==Playback::Mode::Paused&&!outputNotice_->text().isEmpty()&&monitorButton_->isEnabled(),"lost pinned output target stops and warns without fallback");
+            check(startOutput()&&outputSession_==session+1&&outputTarget_.token==token&&outputNotice_->text().isEmpty(),"explicit restart creates fresh pinned session");
+            const auto beforeClose=playback_.position();playback_.setSpeed(10);playback_.toggle();stopOutput();
+            check(!output_->isVisible()&&playback_.mode()==Playback::Mode::Forward&&playback_.position()==beforeClose,"normal output stop leaves rehearsal playback unchanged");
+            playback_.pause();check(selectMonitor(0),"return to automatic preference");
+            log<<"OUTPUT_NATIVE_SESSION_PASS actual_window=1 fullscreen=1 physical_hotplug=pending\n";log.flush();
         }
 
         // Destructor cancels and joins in-flight worker; CI process exit is the final check.
