@@ -1,4 +1,4 @@
-Studio Prompter PRO 2.0 — ENGINE LAB v0.5.47 (PHASE 07-01B)
+Studio Prompter PRO 2.0 — ENGINE LAB v0.5.48 (PHASE 07-02B1)
 핵심 엔진 시험 전용. 실제 방송 및 업무 대본 사용 금지. 정식 배포 아님.
 Windows x64: ZIP 전체를 풀고 PrompterEngineLab.exe 실행. DLL과 platforms 폴더를 분리하지 마십시오. Qt/개발 환경 설치 불필요. Microsoft Visual C++ v14 x64 런타임이 없는 PC는 Microsoft 공식 재배포 패키지 설치 필요: https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist
 macOS: Apple Silicon, macOS 14.4 이상. ZIP 전체를 풀고 PrompterEngineLab.app 실행. ad-hoc 서명(Developer ID/공증 없음). Gatekeeper 경고가 발생할 수 있으며 시스템 보안 기능 전체 해제 금지.
@@ -127,3 +127,5 @@ PHASE 07-01A: 운영 단축키 설정 — 재생/속도/역재생/처음/송출/
 PHASE 07-01B: 파일·편집 단축키 설정, 새 파일/열기/저장/다른 이름 저장/찾기/Undo/Redo/잘라내기/복사/일반 붙여넣기/전체 선택. 대본 입력 보호를 위해 Ctrl/Cmd 조합 또는 기능키, 기본값 복원, 운영키 충돌 검사. 실제 OS/IME 검증 별도.
 
 PHASE 07-02A: 사용자 프리셋 내부 저장 모델 및 무결성 테스트 추가. 실제 관리 화면/적용/기본 시작/공장 초기화/TXT 및 기존 JSON 입출력은 후속 단계. 기존 기능 및 사용자 데이터 변경 없음.
+
+PHASE 07-02B1: settings > presets > user preset manager. Save current global settings and same-platform keys; rename, duplicate, confirmed overwrite/delete, set/clear default reference. Applying presets, startup defaults and factory reset are pending B2. No script content or positional formatting stored.

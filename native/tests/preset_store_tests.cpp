@@ -21,6 +21,20 @@ int main(int argc,char **argv){
         check(v.valid(),"changed document defaults and environment valid");
         auto invalid=v;invalid.environment.speed=-1;check(!invalid.valid(),"negative preset speed rejected");
         invalid=v;invalid.settings.insert("scriptText","private");check(!invalid.valid(),"unknown setting and script data rejected");
+        // Local tables are optional and do not change old catalog bytes.
+        auto withKeys=v;QJsonArray operators,edits;
+        for(int i=0;i<13;++i)operators.append(QString::number(i+1));
+        for(int i=0;i<11;++i)edits.append(QStringLiteral("F%1").arg(i+1));
+        withKeys.localShortcuts={{"platform","windows"},{"operator",operators},{"edit",edits}};
+        Value parsed;
+        check(withKeys.valid()&&Value::fromJson(withKeys.json(),parsed)&&parsed.json()==withKeys.json(),"local shortcut structural roundtrip");
+        check(Value::fromJson(v.json(),parsed)&&parsed.localShortcuts.isEmpty()&&parsed.json()==v.json(),"legacy value without shortcut table unchanged");
+        auto malformed=withKeys;malformed.localShortcuts.insert("platform","unknown");
+        check(!malformed.valid(),"unknown shortcut platform refused");
+        malformed=withKeys;malformed.localShortcuts.insert("operator",QJsonArray{});
+        check(!malformed.valid(),"incomplete shortcut table refused");
+        auto raw=v.json();raw.insert("localShortcuts",QJsonObject{});
+        check(!Value::fromJson(raw,parsed),"explicit empty shortcut object refused");
         Catalog c;
         check(c.add(QStringLiteral("  방송용  "),v)&&c.entries[0].name==QStringLiteral("방송용"),"normalized Korean preset name");
         check(c.add("Studio",Value{})&&!c.add("studio",v)&&!c.add(" \n ",v),"casefold collision and empty name rejected");

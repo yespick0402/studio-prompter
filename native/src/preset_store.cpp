@@ -26,17 +26,38 @@ bool Environment::fromJson(const QJsonObject &o,Environment &out){
     e.follow=o.value("follow").toBool();e.mirrorX=o.value("mirrorX").toBool();e.mirrorY=o.value("mirrorY").toBool();
     e.enter=o.value("enter").toBool();e.showMarkers=o.value("showMarkers").toBool();out=e;return true;
 }
+static bool validLocalShortcuts(const QJsonObject &o){
+    if(o.isEmpty())return true; // old internal catalogs and portable values
+    if(o.size()!=3||!o.value("platform").isString()||
+       (o.value("platform").toString()!="windows"&&o.value("platform").toString()!="macos"&&o.value("platform").toString()!="other"))return false;
+    const auto validList=[](const QJsonValue &v,int count){
+        if(!v.isArray()||v.toArray().size()!=count)return false;
+        for(const auto &item:v.toArray()){
+            if(!item.isString()||item.toString().isEmpty()||item.toString().size()>128)return false;
+            for(auto c:item.toString())if(c.category()==QChar::Other_Control)return false;
+        }
+        return true;
+    };
+    return validList(o.value("operator"),13)&&validList(o.value("edit"),11);
+}
 bool Value::valid()const{
-    if(!environment.valid())return false;
+    if(!environment.valid()||!validLocalShortcuts(localShortcuts))return false;
     // Use the production portable script settings validator, with no body
     // and no positional runs. Avoid a second divergent style schema.
     txt::Script script;script.settings=settings;
     return txt::encode(script,true,txt::OutputSchema::Geometry).ok();
 }
-QJsonObject Value::json()const{return {{"settings",settings},{"environment",environment.json()}};}
+QJsonObject Value::json()const{
+    QJsonObject o{{"settings",settings},{"environment",environment.json()}};
+    if(!localShortcuts.isEmpty())o.insert("localShortcuts",localShortcuts);
+    return o;
+}
 bool Value::fromJson(const QJsonObject &o,Value &out){
-    if(o.size()!=2||!o.value("settings").isObject()||!o.value("environment").isObject())return false;
+    const bool hasKeys=o.contains("localShortcuts");
+    if(o.size()!=(hasKeys?3:2)||!o.value("settings").isObject()||!o.value("environment").isObject()||
+       (hasKeys&&(!o.value("localShortcuts").isObject()||o.value("localShortcuts").toObject().isEmpty())))return false;
     Value v;v.settings=o.value("settings").toObject();
+    if(hasKeys)v.localShortcuts=o.value("localShortcuts").toObject();
     if(!Environment::fromJson(o.value("environment").toObject(),v.environment)||!v.valid())return false;
     out=v;return true;
 }

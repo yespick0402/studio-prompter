@@ -20,6 +20,9 @@ struct Environment {
 struct Value {
     QJsonObject settings=txt::defaultSettings(txt::OutputSchema::Geometry);
     Environment environment;
+    // Optional same-platform shortcut snapshot; absent in 07-02A catalogs.
+    // Structural validation here, actual OS key/collision validation in Lab.
+    QJsonObject localShortcuts;
     bool valid()const;
     QJsonObject json()const;
     static bool fromJson(const QJsonObject &value,Value &out);
