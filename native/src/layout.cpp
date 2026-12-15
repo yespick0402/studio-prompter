@@ -424,7 +424,15 @@ SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width,int heigh
     return out;
 }
 SnapshotPtr buildLayoutGeometry(LayoutInput input,quint64 generation,int width,int height,int margin,const std::atomic_bool *cancel){
-    return buildLayout(std::move(input),generation,width,height,margin,{},cancel,true,true,true,false);
+    // The hosted macOS same-input geometry benchmark regressed from
+    // 48.4ms serial to 396.6ms parallel. Keep this cheap planning pass
+    // serial on macOS; independent raster waves retain their lane policy.
+#if defined(Q_OS_MACOS)
+    constexpr bool parallelPlan=false;
+#else
+    constexpr bool parallelPlan=true;
+#endif
+    return buildLayout(std::move(input),generation,width,height,margin,{},cancel,true,parallelPlan,true,false);
 }
 SnapshotPtr reuseForegroundGeometry(const LayoutInput &input,quint64 generation,SnapshotPtr previous,int width,int height,int margin,const std::atomic_bool *cancel){
     auto checkCancel=[&]{if(cancel&&cancel->load(std::memory_order_relaxed))throw LayoutCancelled();};

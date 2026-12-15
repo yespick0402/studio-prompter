@@ -458,6 +458,9 @@ int main(int argc,char **argv){
         const auto planPolicy=chooseRasterPolicy(int(planInput.blocks.size()),std::thread::hardware_concurrency());
         check(planEqual,"parallel geometry plan exact serial rows spans extent and marker");
         check(plan->parallelLanes<=planPolicy.lanes&&plan->parallelLanes*std::max(1,plan->parallelBatchBlocks)<=64,"geometry planning obeys bounded lane and wave policy");
+#if defined(Q_OS_MACOS)
+        check(plan->parallelLanes==1&&plan->parallelBatches==0,"macOS live geometry plan avoids measured parallel overhead");
+#endif
         std::cout<<"GEOMETRY_PLAN_METRICS serial_ms="<<serialPlanMs<<" adaptive_ms="<<planMs<<" actual_lanes="<<plan->parallelLanes<<" batches="<<plan->parallelBatches<<" batch_blocks="<<plan->parallelBatchBlocks<<"\n";
         check(!plan->rasterComplete&&plan->compressedBytes==0&&plan->rows.size()==full.snapshot->rows.size()&&plan->end==full.snapshot->end&&plan->rawBytes==full.snapshot->rawBytes,"100k geometry plan has full extent and no row images");
         const double current=plan->positionFor(plan->input.blocks[plan->input.blocks.size()/2].offset);
