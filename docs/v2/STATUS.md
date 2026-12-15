@@ -5,7 +5,7 @@
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
 정식 2.0 배포: 없음
-신규 C++/Qt: Qt 6.12.1; v0.4.10 양 OS 129/129 PASS, 전체 행간 26.3/45.9ms; v0.4.11 후보
+신규 C++/Qt: Qt 6.12.1; v0.5.42 양 OS 자동 검사 통과; v0.5.43 후보 검사 진행 중.
 
 ## 확정된 사항
 - 기존 기능은 참고하고 UI/내부 엔진은 새로 설계한다. C++ + Qt 6 + CMake 방향, 웹 브라우저 엔진 미사용.
@@ -689,3 +689,9 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 - Callback cadence rolling 240 intervals per window; late >1.5 actual refresh periods, unknown late unavailable, exposure/refresh changes reset cadence, start of continuous playback resets idle history. Idle >1s resets; >1s during continuous observed playback remains in rolling sample when callback resumes; no recent callback shown explicitly. GUI >250ms and viewport hold diagnostics unchanged. No playback/geometry/raster policy change.
 - Added deterministic meter checks to engine_tests; real GUI checks on both exposed windows, scene/callback order, supersession, output reopen, hidden preview, no backfill. All previous tests retained; CTest11 and 615/625 GUI baseline. CI pending. Actual Windows consolidated physical test per roadmap, Mac PHASE09. Numeric performance targets remain, main untouched, no release.
 - Changed native/src/frame_meter.hpp, surface.hpp/cpp, main.cpp, native/tests/engine_tests.cpp, CMake version, package version/manifest and v2-native workflow artifact name. Prior verified source 172e7a8; prior docs-only checkpoint 67ad308. Next verify actual dual OS logs and update all documents with current source commit/run.
+
+## PHASE06-04C — candidate source / CI checkpoint (2026-12-15 KST)
+- v0.5.43 runtime source 2f264c506b07b99fcda89cb0072d791379eb65aa, [run 49525673340](https://github.com/yespick0402/studio-prompter/actions/runs/49525673340) triggered on push. Last direct observation: in_progress; source-notices 152476442608 and legacy-dom-fixtures 152476443306 in progress, Windows/macOS jobs not yet listed. No success declaration. Recheck actual logs for CTest11/11, retained baseline GUI615/625 plus new assertions, FRAME_METER_PASS, OUTPUT_FRAME_TIMING_PASS, prior OUTPUT_POWER_PASS and package integration. Do not rerun successful jobs unnecessarily.
+- Independent exposed-surface first scene-node completion and matching frameSwapped callback timing for current layout generation; common first request on priority/final path, no retroactive timing across hidden/reopened/superseded sessions. Rolling 240 callback intervals, actual refresh when known, >1.5 periods late, unknown threshold unavailable, continuous >1s gap retained when callback resumes; no panel scanout claim. No change to playback safety, geometry or user file schema.
+- Files: native/src/frame_meter.hpp, surface.hpp/cpp, main.cpp, native/tests/engine_tests.cpp, native/CMakeLists.txt, native/packaging/README_TEST.txt, package-macos.sh, package-windows.ps1, package_checks.py, .github/workflows/v2-native.yml, STATUS and HANDOFF. Prior power gate v0.5.42 documented at 67ad308b67998fab53e5daf3b1e687b5862af18d.
+- Next action: verify actual dual OS build and regression evidence before closing 06-04C. PHASE06 physical acceptance (Windows consolidated test, Mac PHASE09 per user) and unmet numeric performance goals remain pending; do not advance past applicable gate without evidence. Main, public hosted runners, and release policy unchanged.
