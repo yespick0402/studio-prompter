@@ -46,8 +46,24 @@ int main(int argc,char **argv){
         check(shaped->rows.size()>defaults->rows.size()&&shaped->reusedBlocks==0,"horizontal change rewraps without stale cache");
         check(close(shaped->leadY(),682.8)&&close(shaped->startY(),1365.6)&&shaped->endY()==171&&close(shaped->end,shaped->contentEnd+1194.6),"start lead top-end distance");
         check(close(shaped->shiftAt(0),1365.6)&&close(shaped->readingY(0),-682.8)&&shaped->anchorAt(0)==shaped->rows.front().offset,"start below lead clamps logical anchor");
+        // Deterministic sub-pixel boundary regression independent of font
+        // metrics. 0.3 + delta - delta can round below the exact row.y.
+        Snapshot fractional;fractional.height=1707;fractional.input.outputGeometry=g;
+        fractional.rows.append(Row{0,1,0.0,0.3});
+        fractional.rows.append(Row{1,1,0.3,0.4});
+        fractional.rows.append(Row{2,1,0.7,0.0});
+        fractional.rows.append(Row{3,1,0.7,1.0});
+        fractional.contentEnd=1.7;fractional.end=fractional.scrollEnd(fractional.contentEnd);
+        const auto boundary=fractional.positionFor(1);
+        check(fractional.anchorAt(boundary)==1,"fractional scroll row boundary exact without inverse cancellation");
+        check(fractional.anchorAt(std::nextafter(boundary,-std::numeric_limits<double>::infinity()))==0&&fractional.anchorAt(std::nextafter(boundary,std::numeric_limits<double>::infinity()))==1,"adjacent representable scroll positions not rounded to next row");
+        check(fractional.anchorAt(fractional.positionFor(2))==3&&fractional.anchorAt(fractional.positionFor(3))==3,"zero-height shared boundary retains last-row ordering");
+        check(fractional.step(boundary,1)==fractional.positionFor(3)&&fractional.step(fractional.positionFor(3),-1)==boundary,"fractional row step uses same scroll domain");
+        auto above=fractional;above.input.outputGeometry->startPosition=2000;above.input.outputGeometry->endMode="lead";above.end=above.scrollEnd(above.contentEnd);
+        check(above.end==0&&above.positionFor(1)==0&&above.anchorAt(0)==3,"negative scroll offset and fully clamped short document");
         const auto off=shaped->input.blocks[2].offset;
         const auto p=shaped->positionFor(off);
+        std::cout<<"OUTPUT_ANCHOR offset="<<off<<" mapped="<<shaped->anchorAt(p)<<" scroll="<<p<<" content_y="<<shaped->rows[shaped->spans[2].first].y<<" reading_y="<<shaped->readingY(p)<<"\n";
         check(shaped->anchorAt(p)==off&&close(shaped->readingY(p),shaped->rows[shaped->spans[2].first].y),"scroll position maps row to lead");
         const auto next=shaped->step(p,1);
         check(next>p&&shaped->step(next,-1)==p&&shaped->step(0,-1)==0&&shaped->step(shaped->end,1)==shaped->end,"row steps and boundaries");

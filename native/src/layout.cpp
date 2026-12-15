@@ -164,17 +164,21 @@ std::pair<int,int> Snapshot::viewportRange(double position,double prefetch)const
 }
 int Snapshot::anchorAt(double y) const {
     if(rows.isEmpty())return 0;
-    y=readingY(y);
-    auto it=std::upper_bound(rows.cbegin(),rows.cend(),y,[](double p,const Row &r){return p<r.y;});
+    // Compare in the exact same scroll-coordinate domain as positionFor.
+    // Inverting a fractional start/lead offset can round just below a
+    // row boundary (and select its predecessor). No epsilon or snapping:
+    // distinct representable positions retain their ordering.
+    const double delta=startY()-leadY();
+    auto it=std::upper_bound(rows.cbegin(),rows.cend(),y,[delta](double p,const Row &r){return p<r.y+delta;});
     return it==rows.cbegin()?rows.front().offset:(--it)->offset;
 }
 double Snapshot::rowScrollFor(int offset) const{return rows.isEmpty()?0:scrollForContentY(rows[rowForOffset(*this,offset)].y);}
 double Snapshot::positionFor(int offset) const{return std::clamp(rowScrollFor(offset),0.0,end);}
 double Snapshot::rowHeightFor(int offset) const{return rows.isEmpty()?0:rows[rowForOffset(*this,offset)].height;}
 double Snapshot::step(double y,int direction) const {
-    const double reading=readingY(y);
-    if(direction>0){auto it=std::upper_bound(rows.cbegin(),rows.cend(),reading+0.01,[](double p,const Row &r){return p<r.y;});return it==rows.cend()?end:std::clamp(scrollForContentY(it->y),0.0,end);}
-    auto it=std::lower_bound(rows.cbegin(),rows.cend(),reading-0.01,[](const Row &r,double p){return r.y<p;});
+    const double delta=startY()-leadY();
+    if(direction>0){auto it=std::upper_bound(rows.cbegin(),rows.cend(),y+0.01,[delta](double p,const Row &r){return p<r.y+delta;});return it==rows.cend()?end:std::clamp(scrollForContentY(it->y),0.0,end);}
+    auto it=std::lower_bound(rows.cbegin(),rows.cend(),y-0.01,[delta](const Row &r,double p){return r.y+delta<p;});
     return it==rows.cbegin()?0:std::clamp(scrollForContentY((--it)->y),0.0,end);
 }
 std::pair<int,int> Snapshot::visibleRange(double top,double bottom) const {
