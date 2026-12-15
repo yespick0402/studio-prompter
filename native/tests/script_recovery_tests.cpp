@@ -5,6 +5,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QDir>
+#include <QJsonDocument>
 #include <iostream>
 #include <stdexcept>
 using namespace prompter::txt;
@@ -99,8 +100,21 @@ int main(int argc,char **argv){
             check(geometry.checkpoint({v2Bytes.bytes,source},why)&&sameStamp(stable.stamp,readFile(geometrySlot).stamp),"identical geometry checkpoint stable");
             auto tampered=v2Bytes.bytes;tampered[0]='X';
             check(decode(tampered,false,TextEncoding::Unicode,schema).kind!=Kind::Native&&!geometry.checkpoint({tampered,source},why)&&readFile(geometrySlot).bytes==stable.bytes,"edited-body geometry payload refused without checkpoint loss");
-            auto malformed=v2Bytes.bytes;malformed.replace("\"canvasHeight\":1707","\"canvasHeight\":1");
-            check(malformed!=v2Bytes.bytes&&decode(malformed,false,TextEncoding::Unicode,schema).kind==Kind::Error&&!geometry.checkpoint({malformed,source},why)&&readFile(geometrySlot).bytes==stable.bytes,"invalid geometry metadata refused without checkpoint loss");
+            // Mutate parsed metadata, independent of writer indentation.
+            const auto begin=v2Bytes.bytes.lastIndexOf(header().toUtf8());
+            const auto end=v2Bytes.bytes.lastIndexOf(footer().toUtf8());
+            check(begin>=0&&end>begin,"geometry metadata boundaries found");
+            const auto jsonStart=begin+header().toUtf8().size();
+            QJsonParseError parseError;
+            const auto metadata=QJsonDocument::fromJson(v2Bytes.bytes.mid(jsonStart,end-jsonStart),&parseError);
+            check(parseError.error==QJsonParseError::NoError&&metadata.isObject(),"geometry fixture metadata parses");
+            auto rootMeta=metadata.object();auto settings=rootMeta.value("settings").toObject();auto output=settings.value("output").toObject();
+            check(output.value("canvasHeight").toInt()==1707,"geometry fixture contains expected original height");
+            output.insert("canvasHeight",1);settings.insert("output",output);rootMeta.insert("settings",settings);
+            const auto malformed=v2Bytes.bytes.left(jsonStart)+QJsonDocument(rootMeta).toJson(QJsonDocument::Compact)+v2Bytes.bytes.mid(end);
+            check(malformed!=v2Bytes.bytes&&rootMeta.value("settings").toObject().value("output").toObject().value("canvasHeight").toInt()==1,"invalid geometry fixture actually mutated");
+            check(decode(malformed,false,TextEncoding::Unicode,schema).kind==Kind::Error,"invalid geometry codec rejects malformed payload");
+            check(!geometry.checkpoint({malformed,source},why)&&!why.isEmpty()&&readFile(geometrySlot).bytes==stable.bytes,"invalid geometry metadata refused without checkpoint loss");
             RecoveryStore contender(geometryRoot);
             check(!contender.acquire(why),"classic and geometry share one writer lock");
         }
