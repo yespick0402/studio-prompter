@@ -1,11 +1,11 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-15 KST
-현재 단계: PHASE 06-04D — v0.5.44 전체화면 선명도 개선 후보 / 자동 검사 대기
+현재 단계: PHASE 07-01A — v0.5.45 운영 단축키 후보 / 자동 검사 대기
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
 정식 2.0 배포: 없음
-신규 C++/Qt: Qt 6.12.1; v0.5.43 양 OS CTest11/11 GUI627/637 통과; v0.5.44 후보.
+신규 C++/Qt: Qt 6.12.1; v0.5.44 양 OS CTest11/11 GUI632/642 통과; v0.5.45 후보.
 
 ## 확정된 사항
 - 기존 기능은 참고하고 UI/내부 엔진은 새로 설계한다. C++ + Qt 6 + CMake 방향, 웹 브라우저 엔진 미사용.
@@ -714,3 +714,8 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 ## PHASE06-04D — Windows accepted CI, macOS retry pending (2026-12-15 KST)
 - Runtime v0.5.44 source 59bc9f8f259353570c6182324f614494aad7d5ee, run [49532647778](https://github.com/yespick0402/studio-prompter/actions/runs/49532647778) attempt 1 overall failure: source-notices and legacy-dom-fixtures success, Windows job 152501063623 success, macOS job 152501063618 cancelled, empty steps, log API 404 BlobNotFound. Cause of cancellation not established; no code failure evidence for Mac. Actual Windows logs CTest11/11, SHARP_VIEWPORT_PASS, OUTPUT_SHARP_PASS viewport=1 geometry=1 budget=1 physical_quality=pending, GUI632/632 (627 baseline +5), OUTPUT_ACTIVE_SAFETY_PASS, OUTPUT_POWER_PASS, OUTPUT_FRAME_TIMING_PASS, PACKAGE_INTEGRATION_PASS. Retain these successful results.
 - Re-run only cancelled Mac job via job retry, API success. Latest observed attempt 2, status in_progress, conclusion pending. No executable source change; no unnecessary Windows rerun. Review real Mac logs and retained Windows evidence before PHASE07. Other physical Windows tests deferred until before PHASE08 per user, Mac PHASE09; actual fullscreen appearance and numerical goals unverified. No main/release changes.
+
+## PHASE06-04D accepted / PHASE07-01A candidate (2026-12-15 KST)
+- v0.5.44 source 59bc9f8f259353570c6182324f614494aad7d5ee [run 49532647778 attempt 2](https://github.com/yespick0402/studio-prompter/actions/runs/49532647778/attempts/2) completed success. Actual Windows job 152501063623 CTest11/11 GUI632/632 and Mac retry 152517043654 CTest11/11 GUI642/642. Both SHARP_VIEWPORT_PASS, OUTPUT_SHARP_PASS, OUTPUT_POWER_PASS, OUTPUT_FRAME_TIMING_PASS, PACKAGE_INTEGRATION_PASS. Mac package artifact 16878821226. Physical sharpness not certified; full Windows physical gate before PHASE08, Mac PHASE09, numerical/long-run targets open. No source rerun needed.
+- PHASE07-01A v0.5.45: unified operator shortcut table for play/pause, slower/faster, protected signed reverse, start, output toggle, fullscreen and four line keys/two counts. Default behavior unchanged (physical Ctrl+Left, persistent signed reverse, exact zero crossing). One-key or single simultaneous chord, no multi-stroke sequences. Whole-table validation, duplicate/marker/focus/fixed standard file/editor key reservations, explicit risk confirmation for single reverse/line keys. Escape remains fixed emergency output close and marker cancel, digits+Enter fixed marker grammar; no OS-global hook. OS-reserved combinations cannot be guaranteed, Mac physical Ctrl+Left conflict remains user-configurable. App-local dispatch and input/modal/popup guards, no change to playback engine. New versioned QSettings table, valid old line settings imported when no new table, malformed new table safe defaults, isolated test settings, Save/Cancel/restore defaults and dynamic hints. Standard file/edit keys customization follows 07-01B; presets/time later. This incremental division and fixed emergency keys are conservative implementation decisions; no feature deletion.
+- Add real dispatch/persistence/collision/default restoration GUI tests, retain CTest11 and all GUI632/642 checks. CI pending; main/v1.2.7 untouched, public hosted runners and no release. Actual Windows integrated tests before PHASE08.

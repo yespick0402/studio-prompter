@@ -213,23 +213,87 @@ static QKeySequence normalizedShortcut(const QKeySequence &seq){
         return QKeySequence(QKeyCombination(k.keyboardModifiers() & ~Qt::KeypadModifier,k.key()));
     return seq;
 }
+enum class OperatorAction {Play,Slower,Faster,Reverse,Start,Output,Fullscreen,Count};
+struct OperatorKeys {
+    std::array<QKeySequence,7> keys{QKeySequence(Qt::Key_Space),QKeySequence(Qt::Key_Left),QKeySequence(Qt::Key_Right),
+        QKeySequence(QKeyCombination(reverseModifier(),Qt::Key_Left)),QKeySequence(Qt::Key_Backspace),
+        QKeySequence(Qt::Key_F5),QKeySequence(Qt::Key_F11)};
+    bool matches(OperatorAction action,const QKeySequence &key)const{
+        return normalizedShortcut(keys[size_t(action)])==normalizedShortcut(key);
+    }
+    QString label(OperatorAction action)const{return keys[size_t(action)].toString(QKeySequence::NativeText);}
+};
 struct LineKeys {
     std::array<QKeySequence,4> keys{QKeySequence(Qt::SHIFT|Qt::Key_Up),QKeySequence(Qt::SHIFT|Qt::Key_Down),QKeySequence(Qt::SHIFT|Qt::ALT|Qt::Key_Up),QKeySequence(Qt::SHIFT|Qt::ALT|Qt::Key_Down)};
     std::array<int,2> counts{1,10};
-    bool valid()const{
-        const std::array<QKeySequence,8> fixed{QKeySequence(Qt::Key_Space),QKeySequence(Qt::Key_Left),QKeySequence(Qt::Key_Right),QKeySequence(QKeyCombination(reverseModifier(),Qt::Key_Left)),QKeySequence(Qt::Key_Backspace),QKeySequence(Qt::Key_F5),QKeySequence(Qt::Key_F11),QKeySequence(Qt::Key_Escape)};
+    bool valid(const OperatorKeys &operatorKeys=OperatorKeys{})const{
+        const auto &fixed=operatorKeys.keys;
         for(int i=0;i<4;++i){
             if(keys[i].count()!=1||keys[i].isEmpty()||keys[i][0].key()==Qt::Key_unknown)return false;
             for(int j=0;j<i;++j)if(normalizedShortcut(keys[i])==normalizedShortcut(keys[j]))return false;
             for(const auto &k:fixed)if(normalizedShortcut(keys[i])==k)return false;
             const auto key=keys[i][0];
             if((key.keyboardModifiers()&~Qt::KeypadModifier)==Qt::NoModifier&&
-                ((key.key()>=Qt::Key_0&&key.key()<=Qt::Key_9)||key.key()==Qt::Key_Return||key.key()==Qt::Key_Enter))return false;
+                ((key.key()>=Qt::Key_0&&key.key()<=Qt::Key_9)||key.key()==Qt::Key_Return||key.key()==Qt::Key_Enter||key.key()==Qt::Key_Escape))return false;
         }
         return counts[0]>=1&&counts[0]<=100&&counts[1]>=1&&counts[1]<=100;
     }
     int delta(const QKeySequence &k)const{for(int i=0;i<4;++i)if(normalizedShortcut(keys[i])==normalizedShortcut(k))return (i%2?1:-1)*counts[i/2];return 0;}
 };
+// Validate the complete operator table before changing any live setting.
+static QString operatorKeyError(const OperatorKeys &ops,const LineKeys &lines){
+    if(lines.counts[0]<1||lines.counts[0]>100||lines.counts[1]<1||lines.counts[1]>100)
+        return QStringLiteral("줄 이동 수는 1~100입니다.");
+    QList<QKeySequence> seen;
+    auto validate=[&](const QKeySequence &raw)->QString{
+        if(raw.count()!=1||raw.isEmpty()||raw[0].key()==Qt::Key_unknown||raw[0].key()==0)
+            return QStringLiteral("비어 있거나 인식할 수 없는 키입니다.");
+        const auto k=normalizedShortcut(raw);const auto combo=k[0];
+        const auto code=combo.key();const auto mods=combo.keyboardModifiers()&~Qt::KeypadModifier;
+        if(code==Qt::Key_Shift||code==Qt::Key_Control||code==Qt::Key_Alt||code==Qt::Key_Meta||
+           code==Qt::Key_AltGr||code==Qt::Key_Tab||code==Qt::Key_Backtab||
+           (mods==Qt::NoModifier&&(code==Qt::Key_Escape||code==Qt::Key_Return||code==Qt::Key_Enter||(code>=Qt::Key_0&&code<=Qt::Key_9))))
+            return QStringLiteral("마커·취소·포커스 이동에 예약된 키입니다.");
+        if(seen.contains(k))return QStringLiteral("중복 단축키: %1").arg(k.toString(QKeySequence::NativeText));
+        // These standard file/editor actions remain native in this stage.
+        for(auto standard:{QKeySequence::New,QKeySequence::Open,QKeySequence::Save,QKeySequence::SaveAs,
+                           QKeySequence::Find,QKeySequence::Undo,QKeySequence::Redo,QKeySequence::Cut,
+                           QKeySequence::Copy,QKeySequence::Paste,QKeySequence::SelectAll}){
+            for(const auto &reserved:QKeySequence::keyBindings(standard))
+                if(normalizedShortcut(reserved)==k)return QStringLiteral("파일·편집 단축키와 충돌: %1").arg(k.toString(QKeySequence::NativeText));
+        }
+        seen.append(k);return {};
+    };
+    for(const auto &k:ops.keys){const auto error=validate(k);if(!error.isEmpty())return error;}
+    for(const auto &k:lines.keys){const auto error=validate(k);if(!error.isEmpty())return error;}
+    return {};
+}
+static QStringList encodeOperatorKeys(const OperatorKeys &ops,const LineKeys &lines){
+    QStringList values;
+    for(const auto &k:ops.keys)values.append(normalizedShortcut(k).toString(QKeySequence::PortableText));
+    for(const auto &k:lines.keys)values.append(normalizedShortcut(k).toString(QKeySequence::PortableText));
+    for(auto count:lines.counts)values.append(QString::number(count));
+    return values;
+}
+static bool decodeOperatorKeys(const QStringList &values,OperatorKeys &ops,LineKeys &lines){
+    if(values.size()!=13)return false;
+    OperatorKeys o;LineKeys l;
+    int i=0;
+    auto read=[&](QKeySequence &key){
+        const auto raw=values[i++];key=normalizedShortcut(QKeySequence::fromString(raw,QKeySequence::PortableText));
+        return !key.isEmpty()&&key.count()==1&&key.toString(QKeySequence::PortableText)==raw;
+    };
+    for(auto &key:o.keys)if(!read(key))return false;
+    for(auto &key:l.keys)if(!read(key))return false;
+    for(auto &count:l.counts){bool ok=false;const auto raw=values[i++];count=raw.toInt(&ok);if(!ok||QString::number(count)!=raw)return false;}
+    if(!operatorKeyError(o,l).isEmpty())return false;
+    ops=o;lines=l;return true;
+}
+static bool writeOperatorKeys(QSettings &settings,const OperatorKeys &ops,const LineKeys &lines){
+    if(!operatorKeyError(ops,lines).isEmpty())return false;
+    settings.setValue("OperatorKeysV1/table",encodeOperatorKeys(ops,lines));settings.sync();
+    return settings.status()==QSettings::NoError;
+}
 // Absolute seek on track clicks; keep the native slider handle/drag behavior.
 class TimelineStyle final : public QProxyStyle {
 public:
@@ -440,7 +504,7 @@ class Lab final : public QWidget {
 public:
     explicit Lab(txt::OutputSchema schema=txt::OutputSchema::Geometry):storageSchema_(schema){
         if(schema==txt::OutputSchema::Geometry)outputGeometry_=output::Geometry{};
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.44"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.45"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *header=new QHBoxLayout;header->setSpacing(7);main->addLayout(header);
@@ -818,10 +882,14 @@ protected:
                 toggleOutputFullscreen();return true;
             }
         }
-        if(event->type()==QEvent::KeyPress){
-            const auto *k=static_cast<QKeyEvent*>(event);
-            const bool outputKey=k->key()==Qt::Key_F5||k->key()==Qt::Key_F11||k->key()==Qt::Key_Escape;
-            if(outputKey&&k->modifiers()==Qt::NoModifier){
+        if(event->type()==QEvent::KeyPress||event->type()==QEvent::ShortcutOverride){
+            auto *k=static_cast<QKeyEvent*>(event);
+            const auto key=normalizedShortcut(QKeySequence(k->keyCombination()));
+            const bool startOutputKey=operatorKeys_.matches(OperatorAction::Output,key);
+            const bool fullscreenKey=operatorKeys_.matches(OperatorAction::Fullscreen,key);
+            const bool emergency=k->key()==Qt::Key_Escape&&k->modifiers()==Qt::NoModifier;
+            const bool outputKey=startOutputKey||fullscreenKey||emergency;
+            if(outputKey){
                 auto *target=qobject_cast<QWidget*>(obj);
                 auto *focus=QApplication::focusWidget();
                 const bool mainEvent=obj==windowHandle()||obj==previewWindow_||
@@ -833,16 +901,17 @@ protected:
                 };
                 if(QApplication::activeModalWidget()||QApplication::activePopupWidget()||
                    (!outputEvent&&(!mainEvent||editorView_->editingFocus()||inputWidget(target)||inputWidget(focus))))return false;
-                // Ignore held key auto-repeat, including F5 start/stop.
+                if(event->type()==QEvent::ShortcutOverride){if(emergency&&(!output_||!output_->isVisible()))return false;k->accept();return true;}
+                // Ignore held key auto-repeat, including output start/stop.
                 if(k->isAutoRepeat())return true;
-                if(k->key()==Qt::Key_F5){toggleOutput();return true;}
-                if(k->key()==Qt::Key_F11){if(output_&&output_->isVisible())toggleOutputFullscreen();return true;}
+                if(startOutputKey){toggleOutput();return true;}
+                if(fullscreenKey){if(output_&&output_->isVisible())toggleOutputFullscreen();return true;}
                 if(output_&&output_->isVisible()){stopOutput();return true;}
                 return false;
             }
         }
         // Switching apps/windows does not interrupt playback.
-        if(event->type()!=QEvent::KeyPress&&event->type()!=QEvent::KeyRelease)return QWidget::eventFilter(obj,event);
+        if(event->type()!=QEvent::KeyPress&&event->type()!=QEvent::KeyRelease&&event->type()!=QEvent::ShortcutOverride)return QWidget::eventFilter(obj,event);
         auto *e=static_cast<QKeyEvent*>(event);
         if(event->type()==QEvent::KeyRelease)return false; // signed reverse continues after modifier release
         QWidget *f=QApplication::focusWidget();
@@ -852,16 +921,21 @@ protected:
         if(editorView_&&editorView_->editingFocus())return false;
         if(target&&(target==editor_||editor_->isAncestorOf(target)))return false;
         if(f&&(qobject_cast<QTextEdit*>(f)||qobject_cast<QPlainTextEdit*>(f)||qobject_cast<QLineEdit*>(f)||qobject_cast<QAbstractSpinBox*>(f)||qobject_cast<QComboBox*>(f)||diagnostics_->isAncestorOf(f)))return false;
-        if(QApplication::activeModalWidget())return false;
+        if(QApplication::activeModalWidget()||QApplication::activePopupWidget())return false;
+        if(!outputEvent&&obj!=windowHandle()&&obj!=previewWindow_&&(!target||target->window()!=this))return false;
         const auto shortcut=normalizedShortcut(QKeySequence(e->keyCombination()));
-        const auto mods=shortcut[0].keyboardModifiers();
-        if(mods==reverseModifier() && e->key()==Qt::Key_Left){pendingFollow_=-1;playback_.protectedDecrease(2);refreshControls();return true;}
+        const auto matches=[&](OperatorAction a){return operatorKeys_.matches(a,shortcut);};
         const int lines=lineKeys_.delta(shortcut);
+        const bool reverse=matches(OperatorAction::Reverse),start=matches(OperatorAction::Start),play=matches(OperatorAction::Play),
+                   slower=matches(OperatorAction::Slower),faster=matches(OperatorAction::Faster);
+        if(event->type()==QEvent::ShortcutOverride){
+            if(reverse||lines||start||play||slower||faster){e->accept();return true;}return false;
+        }
+        if(reverse){pendingFollow_=-1;playback_.protectedDecrease(2);refreshControls();return true;}
         if(lines){moveLines(lines);return true;}
-        if(mods!=Qt::NoModifier)return false;
-        if(e->key()==Qt::Key_Backspace){if(!e->isAutoRepeat())goStart();return true;}
-        if(e->key()==Qt::Key_Space&&!e->isAutoRepeat()){pendingFollow_=-1;playback_.toggle();refreshControls();return true;}
-        if(e->key()==Qt::Key_Left||e->key()==Qt::Key_Right){playback_.adjust(e->key()==Qt::Key_Left?-2:2);refreshControls();return true;}
+        if(start){if(!e->isAutoRepeat())goStart();return true;}
+        if(play){if(!e->isAutoRepeat()){pendingFollow_=-1;playback_.toggle();refreshControls();}return true;}
+        if(slower||faster){playback_.adjust(slower?-2:2);refreshControls();return true;}
         return false;
     }
 private:
@@ -1824,8 +1898,8 @@ private:
         connect(showMarkers,&QCheckBox::toggled,&dialog,[this,showMarkers](bool show){
             if(!setMarkerVisibility(show)){QSignalBlocker guard(showMarkers);showMarkers->setChecked(showOutputMarkers_);markerMessage(QStringLiteral("마커 표시 설정 저장 실패"));}
         });
-        auto *keys=page(QStringLiteral("재생·단축키"),QStringLiteral("현재 검증된 줄 이동 설정을 사용할 수 있습니다. 전체 단축키는 PHASE 07에서 구현합니다."));
-        auto *line=new QPushButton(QStringLiteral("줄 이동 설정"));line->setObjectName("lineSettings");keys->insertWidget(1,line);connect(line,&QPushButton::clicked,this,[this]{editLineKeys();});
+        auto *keys=page(QStringLiteral("재생·단축키"),QStringLiteral("재생, 속도, 역재생, 줄 이동, 송출 키를 지정합니다. 편집·파일 단축키는 표준 키를 유지하며 후속 단계에서 확장합니다."));
+        auto *line=new QPushButton(QStringLiteral("운영 단축키 설정"));line->setObjectName("lineSettings");keys->insertWidget(1,line);connect(line,&QPushButton::clicked,this,[this]{editLineKeys();});
         page(QStringLiteral("프리셋"),QStringLiteral("사용자 프리셋 관리, 기본 지정 및 TXT 입출력은 PHASE 07에서 구현합니다."));
         page(QStringLiteral("파일·복구"),QStringLiteral("TXT 저장·불러오기와 10초 간격 별도 자동 복구를 지원합니다. 자동 복구는 일반 저장을 대신하지 않습니다."));
         auto *advanced=page(QStringLiteral("고급·진단"),QStringLiteral("현재 엔진의 성능 진단을 확인할 수 있습니다."));
@@ -1836,38 +1910,60 @@ private:
         dialog.exec();setFocus();
     }
     void loadLineKeys(){
-        if(QCoreApplication::arguments().contains("--integration"))return;
-        QSettings settings;settings.beginGroup("EngineLabLineKeysR1");LineKeys candidate;
-        for(int i=0;i<4;++i)candidate.keys[i]=QKeySequence::fromString(settings.value(QString("key%1").arg(i),candidate.keys[i].toString(QKeySequence::PortableText)).toString(),QKeySequence::PortableText);
+        if(isolatedRun())return;
+        QSettings settings;
+        if(settings.contains("OperatorKeysV1/table")){
+            decodeOperatorKeys(settings.value("OperatorKeysV1/table").toStringList(),operatorKeys_,lineKeys_);
+            return; // malformed new table uses safe defaults, not old settings
+        }
+        settings.beginGroup("EngineLabLineKeysR1");LineKeys candidate;
+        for(int i=0;i<4;++i)candidate.keys[i]=normalizedShortcut(QKeySequence::fromString(settings.value(QString("key%1").arg(i),candidate.keys[i].toString(QKeySequence::PortableText)).toString(),QKeySequence::PortableText));
         for(int i=0;i<2;++i)candidate.counts[i]=settings.value(QString("count%1").arg(i),candidate.counts[i]).toInt();
-        if(candidate.valid())lineKeys_=candidate;
+        if(operatorKeyError(operatorKeys_,candidate).isEmpty())lineKeys_=candidate;
     }
     void updateKeyHint(){
-        keyHint_->setText(QStringLiteral("Space 재생/정지 · ←/→ 속도 · Ctrl+← 역방향 감속 · Backspace 처음 | %1 / %2 : %3줄 · %4 / %5 : %6줄 | F5 송출 · F11 전체화면 · 숫자+Enter 마커 이동 · Esc 입력 취소/송출 종료")
-            .arg(lineKeys_.keys[0].toString(QKeySequence::NativeText),lineKeys_.keys[1].toString(QKeySequence::NativeText)).arg(lineKeys_.counts[0])
-            .arg(lineKeys_.keys[2].toString(QKeySequence::NativeText),lineKeys_.keys[3].toString(QKeySequence::NativeText)).arg(lineKeys_.counts[1]));
+        const auto &o=operatorKeys_;
+        keyHint_->setText(QStringLiteral("%1 재생/정지 · %2/%3 속도 · %4 역방향 감속 · %5 처음 | %6 / %7 : %8줄 · %9 / %10 : %11줄 | %12 송출 · %13 전체화면 · 숫자+Enter 마커 이동 · Esc 입력 취소/송출 종료")
+            .arg(o.label(OperatorAction::Play)).arg(o.label(OperatorAction::Slower)).arg(o.label(OperatorAction::Faster))
+            .arg(o.label(OperatorAction::Reverse)).arg(o.label(OperatorAction::Start))
+            .arg(lineKeys_.keys[0].toString(QKeySequence::NativeText)).arg(lineKeys_.keys[1].toString(QKeySequence::NativeText)).arg(lineKeys_.counts[0])
+            .arg(lineKeys_.keys[2].toString(QKeySequence::NativeText)).arg(lineKeys_.keys[3].toString(QKeySequence::NativeText)).arg(lineKeys_.counts[1])
+            .arg(o.label(OperatorAction::Output)).arg(o.label(OperatorAction::Fullscreen)));
+        if(fullscreenButton_)fullscreenButton_->setToolTip(o.label(OperatorAction::Fullscreen)+QStringLiteral(" · 송출창 더블클릭"));
+        if(auto *button=findChild<QPushButton*>("output"))button->setToolTip(o.label(OperatorAction::Output)+QStringLiteral(" 송출 시작/종료 · Esc 송출 종료"));
     }
     void editLineKeys(){
-        QDialog dialog(this);dialog.setWindowTitle(QStringLiteral("줄 이동 단축키 설정"));auto *form=new QFormLayout(&dialog);
+        QDialog dialog(this);dialog.setWindowTitle(QStringLiteral("운영 단축키 설정"));auto *form=new QFormLayout(&dialog);
+        std::array<QKeySequenceEdit*,7> opEdits{};
+        const std::array<QString,7> opNames{QStringLiteral("재생/정지"),QStringLiteral("감속"),QStringLiteral("가속"),QStringLiteral("보호 역방향 감속"),QStringLiteral("처음 이동"),QStringLiteral("송출 시작/종료"),QStringLiteral("전체화면/창모드")};
+        for(size_t i=0;i<opEdits.size();++i){
+            opEdits[i]=new QKeySequenceEdit(operatorKeys_.keys[i],&dialog);opEdits[i]->setMaximumSequenceLength(1);
+            opEdits[i]->setObjectName(QStringLiteral("operatorKey%1").arg(int(i)));form->addRow(opNames[i],opEdits[i]);
+        }
         std::array<QKeySequenceEdit*,4> keys{};std::array<QSpinBox*,2> counts{};
         const std::array<QString,4> names{QStringLiteral("이동 1 — 이전"),QStringLiteral("이동 1 — 다음"),QStringLiteral("이동 2 — 이전"),QStringLiteral("이동 2 — 다음")};
         for(int i=0;i<4;++i){
             keys[i]=new QKeySequenceEdit(lineKeys_.keys[i],&dialog);keys[i]->setMaximumSequenceLength(1);form->addRow(names[i],keys[i]);
             if(i%2){counts[i/2]=new QSpinBox(&dialog);counts[i/2]->setRange(1,100);counts[i/2]->setValue(lineKeys_.counts[i/2]);form->addRow(QStringLiteral("한 번에 이동할 줄 수"),counts[i/2]);}
         }
+        auto *notice=new QLabel(QStringLiteral("숫자+Enter 마커 이동 / Esc 마커 취소·송출 종료는 고정입니다. OS 전역 키와의 충돌은 실제 OS에서 확인하세요."),&dialog);
+        notice->setWordWrap(true);form->addRow(notice);
         auto *reset=new QPushButton(QStringLiteral("기본값 복원"),&dialog);form->addRow(reset);
         auto *buttons=new QDialogButtonBox(QDialogButtonBox::Save|QDialogButtonBox::Cancel,&dialog);form->addRow(buttons);
-        connect(reset,&QPushButton::clicked,&dialog,[&]{LineKeys d;for(int i=0;i<4;++i)keys[i]->setKeySequence(d.keys[i]);for(int i=0;i<2;++i)counts[i]->setValue(d.counts[i]);});
+        connect(reset,&QPushButton::clicked,&dialog,[&]{OperatorKeys o;LineKeys d;for(size_t i=0;i<opEdits.size();++i)opEdits[i]->setKeySequence(o.keys[i]);for(int i=0;i<4;++i)keys[i]->setKeySequence(d.keys[i]);for(int i=0;i<2;++i)counts[i]->setValue(d.counts[i]);});
         connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
         connect(buttons,&QDialogButtonBox::accepted,&dialog,[&]{
-            LineKeys c;for(int i=0;i<4;++i)c.keys[i]=normalizedShortcut(keys[i]->keySequence());for(int i=0;i<2;++i)c.counts[i]=counts[i]->value();
-            if(!c.valid()){QMessageBox::warning(&dialog,QStringLiteral("단축키 확인"),QStringLiteral("빈 키, 중복 키, 재생/속도/역재생/처음 단축키와 충돌하는 키는 사용할 수 없습니다."));return;}
-            bool single=false;for(const auto &k:c.keys)if(k[0].keyboardModifiers()==Qt::NoModifier)single=true;
-            if(single&&QMessageBox::question(&dialog,QStringLiteral("오조작 주의"),QStringLiteral("조합키가 아닌 단일 키로 줄 이동을 지정할까요? 방송 중 의도하지 않은 이동이 발생할 수 있습니다."))!=QMessageBox::Yes)return;
-            lineKeys_=c;QSettings settings;settings.beginGroup("EngineLabLineKeysR1");
-            for(int i=0;i<4;++i)settings.setValue(QString("key%1").arg(i),c.keys[i].toString(QKeySequence::PortableText));
-            for(int i=0;i<2;++i)settings.setValue(QString("count%1").arg(i),c.counts[i]);
-            settings.endGroup();settings.sync();updateKeyHint();dialog.accept();
+            OperatorKeys o;LineKeys c;
+            for(size_t i=0;i<opEdits.size();++i)o.keys[i]=normalizedShortcut(opEdits[i]->keySequence());
+            for(int i=0;i<4;++i)c.keys[i]=normalizedShortcut(keys[i]->keySequence());for(int i=0;i<2;++i)c.counts[i]=counts[i]->value();
+            const auto error=operatorKeyError(o,c);
+            if(!error.isEmpty()){QMessageBox::warning(&dialog,QStringLiteral("단축키 확인"),error);return;}
+            const auto single=[](const QKeySequence &k){return (k[0].keyboardModifiers()&~Qt::KeypadModifier)==Qt::NoModifier;};
+            bool risky=single(o.keys[size_t(OperatorAction::Reverse)]);
+            for(const auto &k:c.keys)risky|=single(k);
+            if(risky&&QMessageBox::question(&dialog,QStringLiteral("오조작 주의"),QStringLiteral("역재생 또는 줄 이동에 단일 키를 지정하면 방송 중 오조작 위험이 있습니다. 저장할까요?"),QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
+            if(!isolatedRun()){QSettings settings;if(!writeOperatorKeys(settings,o,c)){QMessageBox::warning(&dialog,QStringLiteral("저장 실패"),QStringLiteral("단축키 설정을 저장하지 못했습니다. 현재 키는 유지합니다."));return;}}
+            operatorKeys_=o;lineKeys_=c;updateKeyHint();dialog.accept();
         });dialog.exec();setFocus();
     }
     void goStart(){pendingFollow_=-1;playback_.reset();syncEditorFromPreview();refreshControls();}
@@ -2301,7 +2397,7 @@ private:
     bool showOutputMarkers_=false;
     markers::JumpInput markerInput_;markers::Index markerIndex_;quint64 markerInputRevision_=0,markerIndexRevision_=0;
     bool markerOverflow_=false;qint64 markerOverflowUntil_=0;QElapsedTimer markerClock_;QTimer markerTimer_;QLabel *markerNotice_=nullptr;
-    LineKeys lineKeys_;QLabel *keyHint_=nullptr;bool syncing_=false;int pendingFollow_=-1;double followElapsed_=0;
+    OperatorKeys operatorKeys_;LineKeys lineKeys_;QLabel *keyHint_=nullptr;bool syncing_=false;int pendingFollow_=-1;double followElapsed_=0;
     EditorZoomView *editorView_=nullptr;ScriptEdit *editor_=nullptr;Surface *preview_=nullptr,*outSurface_=nullptr;QPushButton *play_=nullptr;QSpinBox *speed_=nullptr;QSlider *timeline_=nullptr;QLabel *status_=nullptr;QPlainTextEdit *metrics_=nullptr;QQuickWindow *previewWindow_=nullptr;
     QPushButton *monitorButton_=nullptr;QHash<QScreen*,quint64> screenTokens_;QSet<QScreen*> removedScreens_;quint64 nextScreenToken_=0;
     QVector<output::ScreenInfo> screenInventory_;output::Selection monitorChoice_;output::Resolution monitorResolution_;
@@ -4105,6 +4201,49 @@ int Lab::integration(QTextStream &log){
             log<<"OUTPUT_SHARP_PASS viewport=1 geometry=1 budget=1 physical_quality=pending\n";log.flush();
         }
 
+        // Complete operator table, persistence and real event dispatch.
+        {
+            OperatorKeys defaults;LineKeys defaultLines;
+            check(operatorKeyError(defaults,defaultLines).isEmpty(),"operator defaults valid");
+            auto custom=defaults;auto lines=defaultLines;
+            custom.keys[size_t(OperatorAction::Reverse)]=QKeySequence(Qt::ALT|Qt::Key_Left);
+            custom.keys[size_t(OperatorAction::Play)]=QKeySequence(Qt::Key_F8);
+            custom.keys[size_t(OperatorAction::Output)]=QKeySequence(Qt::Key_F9);
+            custom.keys[size_t(OperatorAction::Fullscreen)]=QKeySequence(Qt::Key_F10);
+            check(operatorKeyError(custom,lines).isEmpty(),"custom operator table valid");
+            auto bad=custom;bad.keys[0]=bad.keys[1];check(!operatorKeyError(bad,lines).isEmpty(),"duplicate operator keys rejected");
+            auto conflict=lines;conflict.keys[0]=custom.keys[0];check(!operatorKeyError(custom,conflict).isEmpty(),"operator and line collision rejected");
+            for(int code:{Qt::Key_1,Qt::Key_Enter,Qt::Key_Escape,Qt::Key_Tab}){
+                bad=custom;bad.keys[0]=QKeySequence(code);check(!operatorKeyError(bad,lines).isEmpty(),"marker and focus reservations enforced");
+            }
+            bad=custom;bad.keys[0]=QKeySequence(QKeySequence::Save);check(!operatorKeyError(bad,lines).isEmpty(),"file shortcut collision rejected");
+            QTemporaryDir settingsDir;check(settingsDir.isValid(),"isolated operator settings directory");
+            const auto path=settingsDir.filePath("keys.ini");
+            {QSettings cfg(path,QSettings::IniFormat);check(writeOperatorKeys(cfg,custom,lines),"operator settings persist");}
+            OperatorKeys loaded;LineKeys loadedLines;
+            {QSettings cfg(path,QSettings::IniFormat);check(decodeOperatorKeys(cfg.value("OperatorKeysV1/table").toStringList(),loaded,loadedLines)&&encodeOperatorKeys(loaded,loadedLines)==encodeOperatorKeys(custom,lines),"operator settings roundtrip");}
+            auto malformed=encodeOperatorKeys(custom,lines);malformed[0]="";check(!decodeOperatorKeys(malformed,loaded,loadedLines)&&encodeOperatorKeys(loaded,loadedLines)==encodeOperatorKeys(custom,lines),"malformed operator table does not mutate current keys");
+            operatorKeys_=custom;lineKeys_=lines;updateKeyHint();
+            check(keyHint_->text().contains(custom.label(OperatorAction::Play))&&keyHint_->text().contains(custom.label(OperatorAction::Output)),"live diagnostic shortcut labels");
+            setWorkspaceMode(0);editor_->setPlainText(QStringLiteral("첫 줄\n둘째 줄\n셋째 줄\n넷째 줄"));
+            check(waitLayout(),"custom shortcut fixture ready");
+            editor_->clearFocus();editorView_->clearFocus();setFocus();if(auto *f=QApplication::focusWidget())f->clearFocus();
+            playback_.pause();playback_.setSpeed(10);playback_.seek(100);
+            key(QEvent::KeyPress,Qt::Key_Space);check(playback_.mode()==Playback::Mode::Paused,"old play key disabled after remap");
+            key(QEvent::KeyPress,Qt::Key_F8);check(playback_.mode()==Playback::Mode::Forward,"new play key executes");
+            key(QEvent::KeyPress,Qt::Key_F8);check(playback_.mode()==Playback::Mode::Paused,"new play key pauses");
+            playback_.setSpeed(0);playback_.seek(100);
+            key(QEvent::KeyPress,Qt::Key_Left,reverseModifier());check(playback_.speed()==0&&playback_.mode()==Playback::Mode::Paused,"old protected reverse key disabled");
+            key(QEvent::KeyPress,Qt::Key_Left,Qt::AltModifier);check(playback_.speed()==-2&&playback_.mode()==Playback::Mode::Reverse,"new protected reverse key executes signed reversal");
+            key(QEvent::KeyPress,Qt::Key_Backspace);check(playback_.position()==0&&playback_.mode()==Playback::Mode::Paused,"reset safety retained");
+            key(QEvent::KeyPress,Qt::Key_F5);check(!output_||!output_->isVisible(),"old output key disabled");
+            key(QEvent::KeyPress,Qt::Key_F9);check(until([&]{return output_&&output_->isVisible()&&output_->isExposed();}),"custom output key opens native window");
+            QKeyEvent emergency(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier);QCoreApplication::sendEvent(output_.get(),&emergency);
+            check(until([&]{return !output_->isVisible();}),"fixed Escape emergency closes remapped output");
+            operatorKeys_=defaults;lineKeys_=defaultLines;updateKeyHint();
+            check(encodeOperatorKeys(operatorKeys_,lineKeys_)==encodeOperatorKeys(OperatorKeys{},LineKeys{}),"operator default restoration");
+            log<<"OPERATOR_KEYS_PASS dispatch=1 persistence=1 collision=1 emergency=1 physical_os=pending\n";log.flush();
+        }
         // Destructor cancels and joins in-flight worker; CI process exit is the final check.
         editor_->setPlainText(text+" FINAL");startLayout();
         log<<"INTEGRATION_PASS checks="<<checks<<"\n";log.flush();return 0;
