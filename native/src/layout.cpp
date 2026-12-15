@@ -300,7 +300,10 @@ SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width,int heigh
     // A single still-reusable ink block keeps the normal incremental path.
     // Never recolor antialiased pixels or infer glyph coverage from a palette.
     const auto policy=chooseRasterPolicy(n,std::thread::hardware_concurrency(),laneLimit);
-    const bool canParallel=rasterizeRows&&parallelRaster&&policy.lanes>1;
+    // A fresh geometry-only plan is also independent per paragraph.
+    // Reuse the same bounded waves and ordered merge; never parallelize
+    // the compatible incremental or vertical-only paths.
+    const bool canParallel=parallelRaster&&policy.lanes>1;
     bool bulkInkInvalidated=false;
     if(canParallel&&reusable&&n==m){
         int changedInk=0;bool hasReusableInk=false;
@@ -421,7 +424,7 @@ SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width,int heigh
     return out;
 }
 SnapshotPtr buildLayoutGeometry(LayoutInput input,quint64 generation,int width,int height,int margin,const std::atomic_bool *cancel){
-    return buildLayout(std::move(input),generation,width,height,margin,{},cancel,true,false,true,false);
+    return buildLayout(std::move(input),generation,width,height,margin,{},cancel,true,true,true,false);
 }
 SnapshotPtr reuseForegroundGeometry(const LayoutInput &input,quint64 generation,SnapshotPtr previous,int width,int height,int margin,const std::atomic_bool *cancel){
     auto checkCancel=[&]{if(cancel&&cancel->load(std::memory_order_relaxed))throw LayoutCancelled();};

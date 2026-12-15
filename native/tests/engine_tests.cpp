@@ -443,6 +443,22 @@ int main(int argc,char **argv){
         QElapsedTimer planTimer;planTimer.start();
         auto plan=buildLayoutGeometry(planInput,41);
         const double planMs=planTimer.nsecsElapsed()/1e6;
+        planTimer.restart();
+        const auto serialPlan=buildLayout(planInput,41,960,540,60,{},nullptr,true,false,true,false);
+        const double serialPlanMs=planTimer.nsecsElapsed()/1e6;
+        bool planEqual=plan->rows.size()==serialPlan->rows.size()&&plan->spans.size()==serialPlan->spans.size()&&plan->end==serialPlan->end&&plan->contentEnd==serialPlan->contentEnd&&plan->rawBytes==serialPlan->rawBytes&&plan->compressedBytes==0&&serialPlan->compressedBytes==0&&plan->enterImage==serialPlan->enterImage;
+        for(qsizetype i=0;i<plan->rows.size()&&planEqual;++i){
+            const auto &x=plan->rows[i],&y=serialPlan->rows[i];
+            planEqual=x.offset==y.offset&&x.length==y.length&&x.y==y.y&&x.height==y.height&&x.enterX==y.enterX&&x.enter==y.enter&&x.blank==y.blank&&x.rasterHeight==y.rasterHeight&&x.naturalHeight==y.naturalHeight&&x.raster.isEmpty()&&y.raster.isEmpty();
+        }
+        for(qsizetype i=0;i<plan->spans.size()&&planEqual;++i){
+            const auto &x=plan->spans[i],&y=serialPlan->spans[i];
+            planEqual=x.first==y.first&&x.count==y.count&&x.y==y.y&&x.height==y.height;
+        }
+        const auto planPolicy=chooseRasterPolicy(int(planInput.blocks.size()),std::thread::hardware_concurrency());
+        check(planEqual,"parallel geometry plan exact serial rows spans extent and marker");
+        check(plan->parallelLanes<=planPolicy.lanes&&plan->parallelLanes*std::max(1,plan->parallelBatchBlocks)<=64,"geometry planning obeys bounded lane and wave policy");
+        std::cout<<"GEOMETRY_PLAN_METRICS serial_ms="<<serialPlanMs<<" adaptive_ms="<<planMs<<" actual_lanes="<<plan->parallelLanes<<" batches="<<plan->parallelBatches<<" batch_blocks="<<plan->parallelBatchBlocks<<"\n";
         check(!plan->rasterComplete&&plan->compressedBytes==0&&plan->rows.size()==full.snapshot->rows.size()&&plan->end==full.snapshot->end&&plan->rawBytes==full.snapshot->rawBytes,"100k geometry plan has full extent and no row images");
         const double current=plan->positionFor(plan->input.blocks[plan->input.blocks.size()/2].offset);
         auto priority=priorityBlockRange(*plan,current);
