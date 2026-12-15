@@ -97,6 +97,20 @@ struct Snapshot {
     bool viewportReady(double position,double margin=150) const;
 };
 using SnapshotPtr=std::shared_ptr<const Snapshot>;
+// Additional output-only paint cache; logical layout is never modified.
+struct SharpViewport {
+    SnapshotPtr source;
+    int scale=1,first=0,last=0;
+    bool hide=false;
+    qsizetype bytes=0;
+    QVector<PreparedRow> rows;
+    const PreparedRow *find(int row)const;
+};
+using SharpViewportPtr=std::shared_ptr<const SharpViewport>;
+int outputRasterScale(double logicalScale,double dpr);
+SharpViewportPtr prepareSharpViewport(SnapshotPtr source,double position,int scale,bool hide,
+    const std::atomic_bool *cancel=nullptr,qsizetype byteLimit=32ll*1024*1024);
+
 SnapshotPtr prepareViewportTextures(SnapshotPtr snapshot,double position,const std::atomic_bool *cancel=nullptr,qsizetype byteLimit=16ll*1024*1024);
 struct LayoutCancelled:std::runtime_error { LayoutCancelled():std::runtime_error("layout cancelled"){} };
 SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width=960,int height=540,int margin=60,SnapshotPtr previous={},const std::atomic_bool *cancel=nullptr,bool compactRaster=true,bool parallelRaster=true,bool croppedRaster=true,bool rasterizeRows=true,int laneLimit=4);

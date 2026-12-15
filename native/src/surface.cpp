@@ -16,6 +16,8 @@ struct Root:QSGNode{
     quint64 generation=0;
     SnapshotPtr identity;
     int reused=0;bool hidden=false;
+    SharpViewportPtr sharp;
+    std::map<int,const PreparedRow*> sharpIdentity;
     QSGTransformNode *canvas=new QSGTransformNode;
     QSGClipNode *clip=new QSGClipNode;
     QSGSimpleRectNode *background=new QSGSimpleRectNode;
@@ -45,10 +47,11 @@ struct Root:QSGNode{
             const bool same=identity&&identity->width==next->width&&i<identity->rows.size()&&i<next->rows.size()
                 &&identity->rows[i].rasterHeight==next->rows[i].rasterHeight
                 &&!next->rows[i].paintBytes(hide).isEmpty()&&identity->rows[i].paintBytes(hidden)==next->rows[i].paintBytes(hide);
-            if(same){
+            if(same&&sharpIdentity.count(i)==0){
                 const auto &r=next->rows[i];auto rect=it->second->rect();rect.translate(0,r.y-identity->rows[i].y);it->second->setRect(rect);++reused;++it;
             }else{track->removeChildNode(it->second);delete it->second;it=images.erase(it);}
         }
+        sharpIdentity.clear();sharp.reset();
         for(auto &entry:marks){track->removeChildNode(entry.second);delete entry.second;}marks.clear();
         generation=next->generation;identity=next;hidden=hide;
     }
@@ -111,6 +114,7 @@ QSGNode *Surface::updatePaintNode(QSGNode *old,UpdatePaintNodeData*){
         renderedRows_.store(0,std::memory_order_release);
         renderedMarks_.store(0,std::memory_order_release);
         renderedGeneration_.store(0,std::memory_order_release);
+        sharpScale_.store(1,std::memory_order_release);sharpRows_.store(0,std::memory_order_release);
         if(frameMeter_)frameMeter_->scene(0);
         return nullptr;
     }
@@ -149,20 +153,43 @@ QSGNode *Surface::updatePaintNode(QSGNode *old,UpdatePaintNodeData*){
     const auto range=s.viewportRange(position_,150);
     const int lo=range.first,hi=range.second;
     discardOutside(root->images,root->track,lo,hi);
+    const auto activeSharp=sharp_&&sharp_->source==snapshot_&&sharp_->hide==hideMarkers_?sharp_:SharpViewportPtr{};
+    // A texture's density and source image are part of its identity. Drop
+    // only rows changing quality; no stale high-res pixels on edits/toggles.
+    for(auto it=root->sharpIdentity.begin();it!=root->sharpIdentity.end();){
+        if(it->first<lo||it->first>=hi)it=root->sharpIdentity.erase(it);else ++it;
+    }
+    for(auto it=root->images.begin();it!=root->images.end();){
+        const auto *wanted=activeSharp?activeSharp->find(it->first):nullptr;
+        const auto found=root->sharpIdentity.find(it->first);
+        const auto *oldImage=found==root->sharpIdentity.end()?nullptr:found->second;
+        if(wanted!=oldImage){
+            root->track->removeChildNode(it->second);delete it->second;
+            root->sharpIdentity.erase(it->first);it=root->images.erase(it);
+        }else ++it;
+    }
+    root->sharp=activeSharp; // keep pointer identities alive until next update
+
     discardOutside(root->marks,root->track,enter_?lo:0,enter_?hi:0);
     for(int i=lo;i<hi;++i){const auto &r=s.rows[i];
         if(!r.paintBytes(hideMarkers_).isEmpty()&&!root->images.count(i)){
-            QPoint origin;QImage image;const auto *prepared=s.preparedTexture(i,hideMarkers_);
-            if(prepared){origin=prepared->origin;image=prepared->image;}
+            QPoint origin;QImage image;const auto *hd=activeSharp?activeSharp->find(i):nullptr;
+            const auto *prepared=s.preparedTexture(i,hideMarkers_);
+            int density=1;
+            if(hd){image=hd->image;origin=hd->origin;density=activeSharp->scale;}
+            else if(prepared){origin=prepared->origin;image=prepared->image;}
             else image=r.textureImage(s.width,origin,hideMarkers_);
             if(!image.isNull()){
-                auto *n=makeTexture(window(),root->track,image,QRectF(origin.x(),r.y+origin.y(),image.width(),image.height()));
-                if(n){root->images.emplace(i,n);(prepared?preparedUploads_:fallbackUploads_).fetch_add(1,std::memory_order_release);}
+                auto *n=makeTexture(window(),root->track,image,QRectF(double(origin.x())/density,r.y+double(origin.y())/density,double(image.width())/density,double(image.height())/density));
+                if(n){root->images.emplace(i,n);if(hd)root->sharpIdentity.emplace(i,hd);
+                    else (prepared?preparedUploads_:fallbackUploads_).fetch_add(1,std::memory_order_release);}
             }
         }
         if(enter_&&r.enter&&!root->marks.count(i)){auto *n=makeTexture(window(),root->track,s.enterImage,QRectF(r.enterX,r.y,24,24));if(n)root->marks.emplace(i,n);}
     }
     reusedTextures_.store(root->reused,std::memory_order_release);
+    sharpScale_.store(activeSharp?activeSharp->scale:1,std::memory_order_release);
+    sharpRows_.store(int(root->sharpIdentity.size()),std::memory_order_release);
     renderedRows_.store(int(root->images.size()),std::memory_order_release);
     renderedMarks_.store(int(root->marks.size()),std::memory_order_release);
     renderedGeneration_.store(s.generation,std::memory_order_release);

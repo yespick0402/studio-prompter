@@ -234,6 +234,93 @@ SnapshotPtr prepareViewportTextures(SnapshotPtr snapshot,double position,const s
     next->preparationMs=std::chrono::duration<double,std::milli>(Clock::now()-start).count();
     return next;
 }
+int outputRasterScale(double logicalScale,double dpr){
+    const double pixels=logicalScale*dpr;
+    if(!std::isfinite(pixels)||pixels<=1.01)return 1;
+    return int(std::ceil(std::min(4.0,pixels)));
+}
+const PreparedRow *SharpViewport::find(int row)const{
+    const auto it=std::lower_bound(rows.cbegin(),rows.cend(),row,[](const PreparedRow &r,int i){return r.row<i;});
+    return it!=rows.cend()&&it->row==row?&*it:nullptr;
+}
+SharpViewportPtr prepareSharpViewport(SnapshotPtr source,double pos,int scale,bool hide,const std::atomic_bool *cancel,qsizetype byteLimit){
+    if(!source||!std::isfinite(pos)||scale<2||scale>4||byteLimit<0)
+        throw std::runtime_error("invalid sharp viewport request");
+    const auto checkCancel=[&]{if(cancel&&cancel->load(std::memory_order_relaxed))throw LayoutCancelled();};
+    auto result=std::make_shared<SharpViewport>();
+    result->source=source;result->scale=scale;result->hide=hide;
+    const auto visible=source->viewportRange(pos,0);
+    const auto ahead=source->viewportRange(pos,source->height+150);
+    result->first=ahead.first;result->last=ahead.second;
+    const qsizetype limit=std::min<qsizetype>(byteLimit,32ll*1024*1024);
+    // Visible rows first, then forward/backward lookahead. Reconstruct the
+    // authoritative logical QTextLayout, draw at higher physical resolution,
+    // and verify the line boundaries before accepting any high-density image.
+    auto renderRange=[&](int lo,int hi){
+        if(lo>=hi)return;
+        auto it=std::lower_bound(source->spans.cbegin(),source->spans.cend(),lo,
+            [](const BlockSpan &s,int i){return s.first+s.count<=i;});
+        for(;it!=source->spans.cend()&&it->first<hi;++it){
+            checkCancel();
+            const auto &span=*it;const auto &b=source->input.blocks[it-source->spans.cbegin()];
+            if(b.text.trimmed().isEmpty())continue;
+            QFont base=source->input.font;if(base.pixelSize()<=0&&base.pointSizeF()<=0)base.setPixelSize(45);
+            QTextLayout layout(b.text,base);QTextOption option;option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);layout.setTextOption(option);
+            layout.setFormats(hide&&source->input.markerRasters&&b.text.contains(u'#')?markers::hiddenBlock(b).formats:b.formats);
+            layout.beginLayout();
+            const double avail=source->width-source->margin-source->marginRight;
+            for(int j=0;j<span.count;++j){
+                checkCancel();auto line=layout.createLine();if(!line.isValid())throw std::runtime_error("sharp row missing");
+                line.setLineWidth(avail);const int i=span.first+j;const auto &r=source->rows[i];
+                // Hidden marker styling has already been geometry-checked in
+                // the shared layout. Preserve its exact row origin/metrics.
+                double x=source->margin;const double natural=line.naturalTextWidth();
+                if(b.alignment.testFlag(Qt::AlignHCenter))x+=std::max(0.0,(avail-natural)/2.0);
+                else if(b.alignment.testFlag(Qt::AlignRight))x+=std::max(0.0,avail-natural);
+                line.setPosition(QPointF(x,0));
+                if(b.offset+line.textStart()!=r.offset||line.textLength()!=r.length||line.height()!=r.naturalHeight||
+                    std::clamp(x+natural+3,0.0,double(source->width-24))!=r.enterX)
+                    throw std::runtime_error("sharp row geometry mismatch");
+                if(i<lo||i>=hi||r.blank)continue;
+                const qint64 w=qint64(source->width)*scale,h=qint64(r.rasterHeight)*scale,bytes=w*h*4;
+                if(w<=0||h<=0||w>4096||h>4096||bytes>16ll*1024*1024||result->bytes>=limit)continue;
+                QImage image(int(w),int(h),QImage::Format_ARGB32_Premultiplied);
+                if(image.isNull())continue;
+                image.fill(Qt::transparent);QPainter painter(&image);
+                painter.setRenderHint(QPainter::TextAntialiasing);painter.setPen(Qt::white);
+                painter.scale(scale,scale);line.draw(&painter,QPointF());painter.end();
+                // Crop only transparent borders, keeping the physical-pixel
+                // origin and a filtering gutter. No resize or color conversion.
+                int left=image.width(),right=-1,top=image.height(),bottom=-1;
+                for(int y=0;y<image.height();++y){
+                    const auto *p=reinterpret_cast<const QRgb*>(image.constScanLine(y));
+                    int lo=0;while(lo<image.width()&&p[lo]==0)++lo;
+                    if(lo==image.width())continue;
+                    int hi=image.width()-1;while(hi>lo&&p[hi]==0)--hi;
+                    left=std::min(left,lo);right=std::max(right,hi);top=std::min(top,y);bottom=y;
+                }
+                QPoint origin;
+                if(right<left||bottom<top){image=QImage(1,1,QImage::Format_ARGB32_Premultiplied);image.fill(Qt::transparent);}
+                else{
+                    const int pad=2*scale;
+                    left=std::max(0,left-pad);top=std::max(0,top-pad);
+                    right=std::min(image.width()-1,right+pad);bottom=std::min(image.height()-1,bottom+pad);
+                    origin=QPoint(left,top);image=image.copy(left,top,right-left+1,bottom-top+1);
+                }
+                if(image.isNull()||image.sizeInBytes()>limit-result->bytes)continue;
+                result->bytes+=image.sizeInBytes();result->rows.append(PreparedRow{i,origin,std::move(image)});
+            }
+            if(layout.createLine().isValid())throw std::runtime_error("extra sharp row");
+            layout.endLayout();
+        }
+    };
+    renderRange(visible.first,visible.second);
+    renderRange(visible.second,ahead.second);
+    renderRange(ahead.first,visible.first);
+    checkCancel();
+    std::sort(result->rows.begin(),result->rows.end(),[](const PreparedRow &a,const PreparedRow &b){return a.row<b.row;});
+    return result;
+}
 int mapOffset(int offset,const QVector<TextEdit> &edits){
     qint64 pos=std::max(0,offset);
     for(const auto &e:edits){

@@ -205,6 +205,32 @@ int main(int argc,char **argv){
         for(const auto &r:sparseSnap->rows){if(r.markerPaint)++markedRows;markerTotal+=r.hiddenRaster.size();}
         check(markedRows>=10&&markedRows<=30&&markerTotal==sparseSnap->markerBytes&&markerTotal>0&&sparseSnap->compressedBytes<128ll*1024*1024,"100k sparse marker rows and bounded cache");
         std::cout<<"MARKER_SPARSE_PERF units="<<sparseText.size()<<" marked_rows="<<markedRows<<" marker_bytes="<<markerTotal<<" total_bytes="<<sparseSnap->compressedBytes<<" worker_ms="<<sparseFinal->milliseconds<<" marker_free_worker_ms="<<final->milliseconds<<" marker_free_total_bytes="<<final->snapshot->compressedBytes<<" observed_early_hidden="<<earlyHidden<<"\n";
+        {
+            QTextDocument sharpDoc;sharpDoc.setDefaultFont(font);
+            sharpDoc.setPlainText(QStringLiteral("#42\nABC 한글\nthird line"));
+            auto si=captureLayout(sharpDoc);si.markerRasters=true;
+            const auto src=buildLayout(si,90);
+            check(outputRasterScale(1,1)==1&&outputRasterScale(2,1)==2&&outputRasterScale(1,2)==2&&
+                  outputRasterScale(2.67,1)==3&&outputRasterScale(4,1)==4&&outputRasterScale(10,1)==4,"output scale uses logical fit and actual DPI with bounded density");
+            const auto high=prepareSharpViewport(src,0,2,false);
+            const auto hidden=prepareSharpViewport(src,0,2,true);
+            const auto *row=high->find(1),*cue=hidden->find(0);
+            check(row&&row->origin.x()+row->image.width()<=src->width*2&&row->origin.y()+row->image.height()<=src->rows[1].rasterHeight*2,"native 2x image lies within logical row extent");
+            const auto enlarged=src->rows[1].image(src->width).scaled(src->width*2,src->rows[1].rasterHeight*2,Qt::IgnoreAspectRatio,Qt::SmoothTransformation);
+            check(row->image!=enlarged.copy(QRect(row->origin,row->image.size())),"high density glyphs rerendered rather than enlarged 1x pixels");
+            const auto four=prepareSharpViewport(src,0,4,false);
+            const auto *fourRow=four->find(1);
+            check(fourRow&&fourRow->image.width()>row->image.width()&&four->bytes<=32ll*1024*1024,"4x raster increases actual glyph pixel density within budget");
+            bool visibleCue=false,hiddenCue=false;
+            if(const auto *r=high->find(0))for(int y=0;y<r->image.height();++y)for(int x=0;x<r->image.width();++x)visibleCue|=qAlpha(r->image.pixel(x,y))>0;
+            if(cue)for(int y=0;y<cue->image.height();++y)for(int x=0;x<cue->image.width();++x)hiddenCue|=qAlpha(cue->image.pixel(x,y))>0;
+            check(cue&&visibleCue&&!hiddenCue,"high density hidden marker keeps row but removes cue pixels");
+            check(high->source==src&&high->bytes<=32ll*1024*1024&&prepareSharpViewport(src,0,4,false,nullptr,0)->rows.isEmpty(),"high density cache shares immutable geometry and respects budget");
+            std::atomic_bool cancel{true};bool cancelled=false;
+            try{prepareSharpViewport(src,0,2,false,&cancel);}catch(const LayoutCancelled&){cancelled=true;}
+            check(cancelled,"high density worker cancellation");
+            std::cout<<"SHARP_VIEWPORT_PASS\n";
+        }
         std::cout<<"OUTPUT_LAYOUT_TESTS_PASS checks="<<checks<<"\n";return 0;
     }catch(const std::exception &e){std::cerr<<"OUTPUT_LAYOUT_FAIL "<<e.what()<<"\n";return 1;}
 }

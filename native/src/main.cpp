@@ -440,7 +440,7 @@ class Lab final : public QWidget {
 public:
     explicit Lab(txt::OutputSchema schema=txt::OutputSchema::Geometry):storageSchema_(schema){
         if(schema==txt::OutputSchema::Geometry)outputGeometry_=output::Geometry{};
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.43"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.44"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *header=new QHBoxLayout;header->setSpacing(7);main->addLayout(header);
@@ -787,7 +787,7 @@ public:
         }
         return 2;
     }
-    ~Lab() override{powerWatch_.reset();powerLease_.release();recoveryTimer_.stop();timer_.stop();if(recoveryJob_.valid())recoveryJob_.wait();qApp->removeEventFilter(this);QObject::disconnect(qApp,nullptr,this,nullptr);if(output_){QObject::disconnect(output_.get(),nullptr,this,nullptr);outSurface_=nullptr;output_.reset();}worker_.cancel();}
+    ~Lab() override{cancelSharpOutput();if(sharpJob_.valid())sharpJob_.wait();powerWatch_.reset();powerLease_.release();recoveryTimer_.stop();timer_.stop();if(recoveryJob_.valid())recoveryJob_.wait();qApp->removeEventFilter(this);QObject::disconnect(qApp,nullptr,this,nullptr);if(output_){QObject::disconnect(output_.get(),nullptr,this,nullptr);outSurface_=nullptr;output_.reset();}worker_.cancel();}
 protected:
     void closeEvent(QCloseEvent *e) override{
         if(!confirmLeave()){e->ignore();return;}
@@ -1420,6 +1420,7 @@ private:
         return true;
     }
     void stopOutputImmediately(){
+        cancelSharpOutput();
         if(markerPending())cancelMarkerInput();
         const bool gathered=outputGathered_;
         cancelNativeOutputMode();
@@ -1498,7 +1499,7 @@ private:
         {
             QScopedValueRollback<bool> transition(outputTransition_,true);
             if(output_)QObject::disconnect(output_.get(),nullptr,this,nullptr);
-            outSurface_=nullptr;output_.reset();outputMeter_=std::make_shared<FrameMeter>();
+            cancelSharpOutput();outSurface_=nullptr;output_.reset();outputMeter_=std::make_shared<FrameMeter>();
             ++outputSession_;outputTarget_=pinned;activeScreen_=contract;outputGathered_=gathered;pendingGatherScreen_.reset();
             cancelNativeOutputMode();nativeModeCompletions_=0;
             output_=std::make_unique<QQuickWindow>();output_->setTitle(QStringLiteral("Studio Prompter — 송출 개발용"));
@@ -2115,6 +2116,48 @@ private:
         }
         displayPosition_=pos;preview_->setPosition(pos);if(outSurface_)outSurface_->setPosition(pos);
     }
+    void cancelSharpOutput(){
+        if(sharpCancel_)sharpCancel_->store(true,std::memory_order_relaxed);
+        sharpCache_.reset();sharpFailedSource_.reset();if(!sharpJob_.valid())sharpJobSource_.reset();if(outSurface_)outSurface_->setSharpViewport({});
+    }
+    void refreshSharpOutput(){
+        const bool active=output_&&output_->isVisible()&&outSurface_&&displaySnapshot_;
+        const int scale=active?outputRasterScale(std::min(outSurface_->width()/displaySnapshot_->width,
+            outSurface_->height()/displaySnapshot_->height),output_->devicePixelRatio()):1;
+        const bool hide=active&&outSurface_->hidesMarkers();
+        if(sharpJob_.valid()&&sharpJob_.wait_for(std::chrono::seconds(0))==std::future_status::ready){
+            auto ready=sharpJob_.get();
+            const bool cancelled=sharpCancel_&&sharpCancel_->load(std::memory_order_relaxed);
+            sharpJobSource_.reset();
+            if(cancelled)sharpFailedSource_.reset();
+            if(!cancelled&&active&&scale>1&&ready&&ready->source==displaySnapshot_&&ready->scale==scale&&ready->hide==hide&&sharpJobSession_==outputSession_){
+                sharpCache_=std::move(ready);sharpCacheSession_=outputSession_;outSurface_->setSharpViewport(sharpCache_);
+            }
+        }
+        if(!active||scale==1){if(sharpCache_||sharpJob_.valid())cancelSharpOutput();return;}
+        if(sharpCache_&&(sharpCache_->source!=displaySnapshot_||sharpCache_->scale!=scale||sharpCache_->hide!=hide||sharpCacheSession_!=outputSession_)){
+            sharpCache_.reset();outSurface_->setSharpViewport({});
+        }
+        if(sharpJob_.valid()){
+            if(sharpJobSource_!=displaySnapshot_||sharpJobScale_!=scale||sharpJobHide_!=hide||sharpJobSession_!=outputSession_)
+                sharpCancel_->store(true,std::memory_order_relaxed);
+            return;
+        }
+        const auto wanted=displaySnapshot_->viewportRange(displayPosition_,300);
+        if(sharpCache_&&wanted.first>=sharpCache_->first&&wanted.second<=sharpCache_->last)return;
+        // Avoid a tight loop retrying deterministic invalid/oversize jobs.
+        if(sharpFailedSource_.lock()==displaySnapshot_&&sharpFailedScale_==scale&&sharpFailedHide_==hide&&
+           sharpFailedSession_==outputSession_&&wanted==sharpFailedRange_)return;
+        sharpJobSource_=displaySnapshot_;sharpJobScale_=scale;sharpJobHide_=hide;sharpJobSession_=outputSession_;
+        sharpCancel_=std::make_shared<std::atomic_bool>(false);
+        const auto source=displaySnapshot_;const auto pos=displayPosition_;const auto token=sharpCancel_;
+        sharpFailedSource_=source;sharpFailedScale_=scale;sharpFailedHide_=hide;sharpFailedSession_=outputSession_;sharpFailedRange_=wanted;
+        try{
+            sharpJob_=std::async(std::launch::async,[source,pos,scale,hide,token]()->SharpViewportPtr{
+                try{return prepareSharpViewport(source,pos,scale,hide,token.get());}catch(...){return {};}
+            });
+        }catch(...){sharpJobSource_.reset();} // Original coherent raster remains usable.
+    }
     void refreshDisplay(){
         worker_.requestPriority(priorityAnchor());
         if(priorityView_&&priorityView_->generation==revision_){
@@ -2201,6 +2244,12 @@ private:
         message+=QStringLiteral("\n글자색 변경 줄 배치 재사용: %1문단").arg(snapshot_?snapshot_->planReuseBlocks:0);
         message+=QStringLiteral("\n송출 절전 방지 요청: %1 · 전원 상태 감시: %2 · 송출 중단 오류 %3회")
             .arg(powerLease_.active()?QStringLiteral("활성"):QStringLiteral("해제"),powerWatch_?QStringLiteral("등록됨"):QStringLiteral("미등록")).arg(outputFaultCount_);
+        if(outSurface_&&output_&&output_->isVisible()){
+            const int requested=displaySnapshot_?outputRasterScale(std::min(outSurface_->width()/displaySnapshot_->width,
+                outSurface_->height()/displaySnapshot_->height),output_->devicePixelRatio()):1;
+            message+=QStringLiteral("\n송출 고해상도: 요청 %1x · 적용 %2x · 고해상도 행 %3 · 캐시 %4 MiB")
+                .arg(requested).arg(outSurface_->sharpScale()).arg(outSurface_->sharpRows()).arg(sharpCache_?double(sharpCache_->bytes)/1048576:0,0,'f',1);
+        }
         if(metrics_->toPlainText()!=message){
             const int v=metrics_->verticalScrollBar()->value(),h=metrics_->horizontalScrollBar()->value();
             metrics_->setPlainText(message);
@@ -2226,7 +2275,7 @@ private:
             followElapsed_+=dt;if(followElapsed_>=.032){followElapsed_=0;syncEditorFromPreview(false);}
         }else followElapsed_=0;
         measure(2);
-        refreshDisplay();
+        refreshDisplay();refreshSharpOutput();
         measure(3);
         refreshControls();{QSignalBlocker b(timeline_);if(!timeline_->isSliderDown()){
             const int value=playback_.end()>0?int(10000*playback_.position()/playback_.end()):0;
@@ -2273,6 +2322,15 @@ private:
     std::optional<output::Geometry> outputGeometry_;
     SnapshotPtr displaySnapshot_,priorityView_;double displayPosition_=0,firstViewportMs_=-1,viewportHoldMs_=0;
     int viewportHolds_=0;bool holdingViewport_=false;QElapsedTimer holdClock_;
+    SharpViewportPtr sharpCache_;
+    std::future<SharpViewportPtr> sharpJob_;
+    std::shared_ptr<std::atomic_bool> sharpCancel_;
+    SnapshotPtr sharpJobSource_;
+    std::weak_ptr<const Snapshot> sharpFailedSource_;
+    quint64 sharpJobSession_=0,sharpCacheSession_=0,sharpFailedSession_=0;
+    int sharpJobScale_=1,sharpFailedScale_=1;
+    bool sharpJobHide_=false,sharpFailedHide_=false;
+    std::pair<int,int> sharpFailedRange_{-1,-1};
     AsyncLayout worker_;QVector<TextEdit> edits_;QElapsedTimer changeClock_;quint64 revision_=1;bool layoutDirty_=true,lead_=true,enter_=false,mirror_=false,mirrorY_=false;QString layoutError_;double captureMs_=0,layoutMs_=0,changeMs_=0;
     std::shared_ptr<FrameMeter> previewMeter_=std::make_shared<FrameMeter>(),outputMeter_=std::make_shared<FrameMeter>();
 };
@@ -4027,6 +4085,24 @@ int Lab::integration(QTextStream &log){
             check(until([&]{return meterExposed(previewWindow_);})&&previewMeter_->timing(hidden).callback<0,"later preview exposure does not backfill timing");
             stopOutput();check(until([&]{return !output_->isVisible();}),"timing fixture stopped cleanly");
             log<<"OUTPUT_FRAME_TIMING_PASS scene=1 callback=1 session=1 hidden=1 physical_scanout=pending\n";log.flush();
+        }
+
+        // High-density real output texture path, independent of panel resolution.
+        {
+            setWorkspaceMode(0);playback_.pause();
+            editor_->setPlainText(QStringLiteral("선명한 송출 ABC #42\n두 번째 줄\n마지막"));
+            check(waitLayout()&&startOutput()&&renderReady(),"sharp output fixture ready");
+            const auto snap=displaySnapshot_;const auto rev=revision_;const auto digest=scriptDigest();const auto pos=playback_.position();
+            // Force a larger logical surface, without changing desktop mode.
+            outSurface_->setSize(QSizeF(snap->width*2,snap->height*2));
+            check(until([&]{return outSurface_->sharpScale()>=2&&outSurface_->sharpRows()>0;}),"actual output scene uploads high density textures");
+            check(displaySnapshot_==snap&&revision_==rev&&scriptDigest()==digest&&playback_.position()==pos&&preview_->sharpScale()==1,
+                "sharp output preserves shared geometry position and normal preview");
+            const auto used=sharpCache_;check(used&&used->bytes<=32ll*1024*1024,"sharp viewport bounded CPU cache");
+            outSurface_->setSize(QSizeF(snap->width/4.0,snap->height/4.0));
+            check(until([&]{return outSurface_->sharpScale()==1&&outSurface_->sharpRows()==0;}),"return to small output drops high density textures");
+            stopOutput();
+            log<<"OUTPUT_SHARP_PASS viewport=1 geometry=1 budget=1 physical_quality=pending\n";log.flush();
         }
 
         // Destructor cancels and joins in-flight worker; CI process exit is the final check.
