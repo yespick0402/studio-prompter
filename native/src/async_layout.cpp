@@ -11,7 +11,7 @@ bool usePriority(const LayoutInput &input,const SnapshotPtr &previous,const std:
     if(n<256)return false;
     // Partial previous geometry is safe for logical anchors but cannot be
     // used as a complete raster reuse source. Rebuild the latest revision.
-    if(!previous||!previous->rasterComplete||input.font!=previous->input.font)return true;
+    if(!previous||!previous->rasterComplete||input.markerRasters!=previous->input.markerRasters||input.font!=previous->input.font)return true;
     if(input.outputGeometry){
         const auto &g=*input.outputGeometry;
         if(!g.valid()||previous->width!=output::Geometry::Width||previous->margin!=output::Geometry::marginPixels(output::Geometry::Width,g.marginLeft)||previous->marginRight!=output::Geometry::marginPixels(output::Geometry::Width,g.marginRight))return true;

@@ -1,6 +1,7 @@
 #pragma once
 #include "output_geometry.hpp"
 #include <QImage>
+#include <QHash>
 #include <cmath>
 #include <QByteArray>
 #include <QTextDocument>
@@ -29,6 +30,7 @@ struct LayoutInput {
     // Absent: historical explicit width/height/symmetric margin API.
     // Present: canonical output reference geometry overrides those arguments.
     std::optional<output::Geometry> outputGeometry;
+    bool markerRasters=false; // opt-in shared geometry, sparse alternate paint
 };
 // Capture on the document owner's thread; worker receives only value data.
 LayoutInput captureLayout(const QTextDocument &doc);
@@ -42,8 +44,11 @@ struct Row {
     int rasterHeight=0;
     QByteArray raster;
     double naturalHeight=0; // exact QTextLine height before paragraph spacing
-    QImage image(int width) const;
-    QImage textureImage(int width,QPoint &origin) const;
+    bool markerPaint=false;
+    QByteArray hiddenRaster;
+    const QByteArray &paintBytes(bool hide=false)const{return hide&&markerPaint?hiddenRaster:raster;}
+    QImage image(int width,bool hide=false) const;
+    QImage textureImage(int width,QPoint &origin,bool hide=false) const;
 };
 struct BlockSpan { int first=0,count=0;double y=0,height=0; };
 // Deterministic bounded CPU/workload policy. Includes the caller worker;
@@ -77,10 +82,11 @@ struct Snapshot {
     QVector<BlockSpan> spans;
     QVector<Row> rows;
     QImage enterImage;
-    QVector<PreparedRow> preparedRows;
+    QVector<PreparedRow> preparedRows,preparedHiddenRows;
+    qsizetype markerBytes=0;
     qsizetype preparedBytes=0;
     double preparationMs=0,priorityGeometryMs=0,priorityRasterMs=0;
-    const PreparedRow *preparedTexture(int row) const;
+    const PreparedRow *preparedTexture(int row,bool hide=false) const;
     int anchorAt(double y) const;
     double positionFor(int offset) const;
     // Marker navigation places the source row at startY, not leadY.
@@ -107,6 +113,7 @@ struct RasterBatch {
     SnapshotPtr geometry;
     int firstBlock=0,blockCount=0;
     QVector<QByteArray> rasters;
+    QHash<int,QByteArray> hiddenRasters; // batch-local row index, marker rows only
 };
 RasterBatch rasterizeBlocks(SnapshotPtr geometry,int firstBlock,int blockCount,const std::atomic_bool *cancel=nullptr);
 class RasterAssembly {

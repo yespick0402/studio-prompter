@@ -1,6 +1,7 @@
 #include <chrono>
 #include "layout.hpp"
 #include "document.hpp"
+#include "marker_layout.hpp"
 #include <QTextBlock>
 #include <QPainter>
 #include <QFontMetricsF>
@@ -94,7 +95,8 @@ QByteArray packLayoutRowImage(const QImage &image,bool compact,bool crop){
     qToBigEndian<quint32>(quint32(w),dst+8);qToBigEndian<quint32>(quint32(h),dst+12);
     packed.append(inner);return packed;
 }
-QImage Row::textureImage(int width,QPoint &origin) const{
+QImage Row::textureImage(int width,QPoint &origin,bool hide) const{
+    if(hide&&markerPaint){Row alternate;alternate.rasterHeight=rasterHeight;alternate.raster=hiddenRaster;return alternate.textureImage(width,origin);}
     origin=QPoint();
     if(raster.size()>=22&&raster[0]=='C'){
         if(width<=0||width>4096||rasterHeight<=0||qint64(width)*rasterHeight*4>32ll*1024*1024)return {};
@@ -108,7 +110,8 @@ QImage Row::textureImage(int width,QPoint &origin) const{
     }
     return image(width);
 }
-QImage Row::image(int width) const{
+QImage Row::image(int width,bool hide) const{
+    if(hide&&markerPaint){Row alternate;alternate.rasterHeight=rasterHeight;alternate.raster=hiddenRaster;return alternate.image(width);}
     if(!raster.isEmpty()&&raster[0]=='C'){
         if(raster.size()<22)return {};
         QPoint origin;const auto cropped=textureImage(width,origin);if(cropped.isNull())return {};
@@ -196,32 +199,36 @@ bool Snapshot::viewportReady(double position,double margin) const{
     if(!std::isfinite(position)||!std::isfinite(margin)||margin<0)return false;
     if(rasterComplete)return true;
     const auto range=viewportRange(position,margin);
-    for(int i=range.first;i<range.second;++i)if(!rows[i].blank&&rows[i].raster.isEmpty())return false;
+    for(int i=range.first;i<range.second;++i)if(!rows[i].blank&&(rows[i].raster.isEmpty()||(rows[i].markerPaint&&rows[i].hiddenRaster.isEmpty())))return false;
     return true;
 }
-const PreparedRow *Snapshot::preparedTexture(int row) const{
-    auto it=std::lower_bound(preparedRows.cbegin(),preparedRows.cend(),row,[](const PreparedRow &r,int i){return r.row<i;});
-    return it!=preparedRows.cend()&&it->row==row?&*it:nullptr;
+const PreparedRow *Snapshot::preparedTexture(int row,bool hide) const{
+    const auto &prepared=hide&&row>=0&&row<rows.size()&&rows[row].markerPaint?preparedHiddenRows:preparedRows;
+    auto it=std::lower_bound(prepared.cbegin(),prepared.cend(),row,[](const PreparedRow &r,int i){return r.row<i;});
+    return it!=prepared.cend()&&it->row==row?&*it:nullptr;
 }
 SnapshotPtr prepareViewportTextures(SnapshotPtr snapshot,double position,const std::atomic_bool *cancel,qsizetype byteLimit){
     if(!snapshot||!std::isfinite(position)||byteLimit<0)throw std::runtime_error("invalid viewport texture preparation");
     using Clock=std::chrono::steady_clock;
     const auto start=Clock::now();
     auto next=std::make_shared<Snapshot>(*snapshot);
-    next->preparedRows.clear();next->preparedBytes=0;
+    next->preparedRows.clear();next->preparedHiddenRows.clear();next->preparedBytes=0;
     const auto range=next->viewportRange(position,150);
     const qsizetype limit=std::min<qsizetype>(byteLimit,16ll*1024*1024);
     for(int i=range.first;i<range.second;++i){
         if(cancel&&cancel->load(std::memory_order_relaxed))throw LayoutCancelled();
         const auto &r=next->rows[i];if(r.raster.isEmpty())continue;
-        // Bound temporary decode allocation as well as retained image bytes.
-        // Conservative full-row bound; oversized rows retain normal fallback.
-        if(qint64(next->width)*r.rasterHeight*4>limit-next->preparedBytes)continue;
-        QPoint origin;auto image=r.textureImage(next->width,origin);
-        if(image.isNull())throw std::runtime_error("viewport raster decode failed");
-        const qsizetype bytes=image.sizeInBytes();
-        if(bytes>limit-next->preparedBytes)continue;
-        next->preparedBytes+=bytes;next->preparedRows.append(PreparedRow{i,origin,std::move(image)});
+        // One shared budget for both paint variants; ordinary rows decode once.
+        auto prepare=[&](bool hidden){
+            if(r.paintBytes(hidden).isEmpty()||qint64(next->width)*r.rasterHeight*4>limit-next->preparedBytes)return;
+            QPoint origin;auto image=r.textureImage(next->width,origin,hidden);
+            if(image.isNull())throw std::runtime_error("viewport raster decode failed");
+            const qsizetype bytes=image.sizeInBytes();
+            if(bytes>limit-next->preparedBytes)return;
+            next->preparedBytes+=bytes;
+            (hidden?next->preparedHiddenRows:next->preparedRows).append(PreparedRow{i,origin,std::move(image)});
+        };
+        prepare(false);if(r.markerPaint)prepare(true);
     }
     if(cancel&&cancel->load(std::memory_order_relaxed))throw LayoutCancelled();
     next->preparationMs=std::chrono::duration<double,std::milli>(Clock::now()-start).count();
@@ -280,7 +287,7 @@ SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width,int heigh
     QFont base=input.font;if(base.pixelSize()<=0&&base.pointSizeF()<=0)base.setPixelSize(45);
     out->input=std::move(input);
     double y=0;const double avail=width-margin-right;
-    const bool reusable=previous&&previous->rasterComplete==rasterizeRows&&previous->compactRaster==compactRaster&&previous->croppedRaster==croppedRaster&&previous->width==width&&previous->margin==margin&&previous->marginRight==right&&previous->input.font==out->input.font&&previous->spans.size()==previous->input.blocks.size();
+    const bool reusable=previous&&previous->rasterComplete==rasterizeRows&&previous->input.markerRasters==out->input.markerRasters&&previous->compactRaster==compactRaster&&previous->croppedRaster==croppedRaster&&previous->width==width&&previous->margin==margin&&previous->marginRight==right&&previous->input.font==out->input.font&&previous->spans.size()==previous->input.blocks.size();
     const int n=int(out->input.blocks.size()),m=reusable?int(previous->input.blocks.size()):0;
     int prefix=0,suffix=0;
     if(reusable){
@@ -289,7 +296,7 @@ SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width,int heigh
     }
     auto append=[&](Row r){
         if(!r.raster.isEmpty()){const bool cropped=r.raster[0]=='C';if(cropped)++out->croppedRows;const char mode=cropped?r.raster[17]:r.raster[0];if(mode=='A')++out->compactRows;else ++out->rawRows;}
-        out->compressedBytes+=r.raster.size();out->rawBytes+=qsizetype(width)*r.rasterHeight*4;
+        out->markerBytes+=r.hiddenRaster.size();out->compressedBytes+=r.raster.size()+r.hiddenRaster.size();out->rawBytes+=qsizetype(width)*r.rasterHeight*4*(r.markerPaint?2:1);
         out->maxRasterHeight=std::max(out->maxRasterHeight,double(r.rasterHeight));
         if(out->compressedBytes>128ll*1024*1024||out->rows.size()>=250000)throw std::runtime_error("engine lab cache/row limit; previous layout retained");
         out->rows.append(std::move(r));
@@ -327,7 +334,7 @@ SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width,int heigh
         const int batch=policy.batchBlocks;out->parallelBatchBlocks=batch;
         const auto &blocks=std::as_const(out->input.blocks);
         auto slice=[&](int lo,int hi){
-            LayoutInput part;part.font=out->input.font;part.outputGeometry=out->input.outputGeometry;part.blocks.reserve(hi-lo);
+            LayoutInput part;part.font=out->input.font;part.outputGeometry=out->input.outputGeometry;part.markerRasters=out->input.markerRasters;part.blocks.reserve(hi-lo);
             for(int i=lo;i<hi;++i)part.blocks.append(blocks[i]);
             return part;
         };
@@ -398,6 +405,15 @@ SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width,int heigh
         }else{
             QTextLayout layout(b.text,base);QTextOption option;option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);layout.setTextOption(option);
             layout.setFormats(b.formats);layout.beginLayout();
+            // Scan only opted-in paragraphs containing '#'. The original layout
+            // stays authoritative; the hidden paint layout must match each row.
+            const auto index=out->input.markerRasters&&b.text.contains(u'#')?markers::Index::scan(b.text):markers::Index{};
+            const auto &entries=index.entries();qsizetype marker=0;
+            std::unique_ptr<QTextLayout> hidden;
+            if(rasterizeRows&&!entries.isEmpty()){
+                hidden=std::make_unique<QTextLayout>(b.text,base);
+                hidden->setTextOption(option);hidden->setFormats(markers::hiddenBlock(b).formats);hidden->beginLayout();
+            }
             for(;;){
                 checkCancel();auto line=layout.createLine();if(!line.isValid())break;
                 line.setLineWidth(avail);
@@ -407,20 +423,44 @@ SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width,int heigh
                 line.setPosition(QPointF(x,0));
                 const int imageH=std::max(1,int(std::ceil(line.height()))+4);
                 if(qint64(width)*imageH*4>32ll*1024*1024)throw std::runtime_error("row image limit");
-                QByteArray packed;
-                if(rasterizeRows){
+                const int begin=line.textStart(),end=begin+line.textLength();
+                while(marker<entries.size()&&entries[marker].offset+entries[marker].length<=begin)++marker;
+                const bool marked=marker<entries.size()&&entries[marker].offset<end;
+                QTextLine hiddenLine;
+                if(hidden){
+                    hiddenLine=hidden->createLine();
+                    if(!hiddenLine.isValid())throw std::runtime_error("marker hidden row missing");
+                    hiddenLine.setLineWidth(avail);hiddenLine.setPosition(QPointF(x,0));
+                    if(hiddenLine.textStart()!=begin||hiddenLine.textLength()!=line.textLength()||
+                        hiddenLine.height()!=line.height()||hiddenLine.ascent()!=line.ascent()||
+                        hiddenLine.descent()!=line.descent()||hiddenLine.naturalTextWidth()!=natural||
+                        hiddenLine.horizontalAdvance()!=line.horizontalAdvance())
+                        throw std::runtime_error("marker hidden geometry mismatch; previous layout retained");
+                    // Check cursor positions around each affected UTF-16 token;
+                    // ordinary text must not be shifted by paint run boundaries.
+                    for(qsizetype j=marker;j<entries.size()&&entries[j].offset<end;++j){
+                        const int lo=std::max(begin,entries[j].offset),hi=std::min(end,entries[j].offset+entries[j].length);
+                        if(line.cursorToX(lo)!=hiddenLine.cursorToX(lo)||line.cursorToX(hi)!=hiddenLine.cursorToX(hi))
+                            throw std::runtime_error("marker hidden anchor mismatch; previous layout retained");
+                    }
+                }
+                auto paint=[&](const QTextLine &value){
                     QImage image(width,imageH,QImage::Format_ARGB32_Premultiplied);
                     if(image.isNull())throw std::runtime_error("row image allocation failed");
                     image.fill(Qt::transparent);
-                    QPainter p(&image);p.setRenderHint(QPainter::TextAntialiasing);p.setPen(Qt::white);line.draw(&p,QPointF(0,0));p.end();
-                    packed=packLayoutRowImage(image,compactRaster,croppedRaster);
-                }
+                    QPainter p(&image);p.setRenderHint(QPainter::TextAntialiasing);p.setPen(Qt::white);value.draw(&p,QPointF(0,0));p.end();
+                    return packLayoutRowImage(image,compactRaster,croppedRaster);
+                };
+                QByteArray packed,alternate;
+                if(rasterizeRows){packed=paint(line);if(marked)alternate=paint(hiddenLine);}
                 const double h=std::max(1.0,line.height()*b.rowFactor);
-                const bool last=line.textStart()+line.textLength()>=b.text.size();
-                append(Row{b.offset+line.textStart(),line.textLength(),y,h,std::clamp(x+natural+3,0.0,double(width-24)),false,last&&b.enter,imageH,std::move(packed),line.height()});
+                const bool last=end>=b.text.size();
+                Row row{b.offset+begin,line.textLength(),y,h,std::clamp(x+natural+3,0.0,double(width-24)),false,last&&b.enter,imageH,std::move(packed),line.height()};
+                row.markerPaint=marked;row.hiddenRaster=std::move(alternate);append(std::move(row));
                 y+=h;
             }
             layout.endLayout();
+            if(hidden){if(hidden->createLine().isValid())throw std::runtime_error("extra marker hidden row");hidden->endLayout();}
         }
         out->spans.append(BlockSpan{first,int(out->rows.size())-first,startY,y-startY});
     }
@@ -445,7 +485,7 @@ SnapshotPtr reuseForegroundGeometry(const LayoutInput &input,quint64 generation,
     checkCancel();
     int right=margin;resolveCanvas(input,width,height,margin,right);
     if(!previous||!previous->rasterComplete||previous->width!=width||previous->margin!=margin||previous->marginRight!=right||
-       !previous->compactRaster||!previous->croppedRaster||previous->input.font!=input.font||previous->input.blocks.size()!=input.blocks.size()||
+       !previous->compactRaster||!previous->croppedRaster||previous->input.markerRasters!=input.markerRasters||previous->input.font!=input.font||previous->input.blocks.size()!=input.blocks.size()||
        previous->spans.size()!=input.blocks.size())return {};
     bool changed=false;
     for(qsizetype i=0;i<input.blocks.size();++i){
@@ -471,7 +511,7 @@ SnapshotPtr reuseForegroundGeometry(const LayoutInput &input,quint64 generation,
     out->contentEnd=previous->contentEnd;out->end=out->scrollEnd(out->contentEnd);out->maxRasterHeight=previous->maxRasterHeight;out->rawBytes=previous->rawBytes;
     out->enterImage=previous->enterImage;out->rows.reserve(previous->rows.size());
     for(const auto &row:previous->rows){
-        checkCancel();Row geometry=row;geometry.raster.clear();out->rows.append(std::move(geometry));
+        checkCancel();Row geometry=row;geometry.raster.clear();geometry.hiddenRaster.clear();out->rows.append(std::move(geometry));
     }
     out->planReuseBlocks=int(input.blocks.size());checkCancel();return out;
 }
@@ -492,7 +532,7 @@ std::pair<int,int> priorityBlockRange(const Snapshot &geometry,double position,d
 RasterBatch rasterizeBlocks(SnapshotPtr geometry,int firstBlock,int blockCount,const std::atomic_bool *cancel){
     if(!geometry||geometry->rasterComplete||firstBlock<0||blockCount<=0||qint64(firstBlock)+blockCount>geometry->spans.size())
         throw std::runtime_error("invalid raster batch range");
-    LayoutInput input;input.font=geometry->input.font;input.outputGeometry=geometry->input.outputGeometry;input.blocks.reserve(blockCount);
+    LayoutInput input;input.font=geometry->input.font;input.outputGeometry=geometry->input.outputGeometry;input.markerRasters=geometry->input.markerRasters;input.blocks.reserve(blockCount);
     for(int i=firstBlock;i<firstBlock+blockCount;++i){
         if(cancel&&cancel->load(std::memory_order_relaxed))throw LayoutCancelled();
         input.blocks.append(geometry->input.blocks[i]);
@@ -507,9 +547,10 @@ RasterBatch rasterizeBlocks(SnapshotPtr geometry,int firstBlock,int blockCount,c
             const auto &x=batch.geometry->rows[a.first+j],&y=part->rows[b.first+j];
             // Absolute Y is accumulated only in the whole plan, not in a slice.
             if(x.offset!=y.offset||x.length!=y.length||x.height!=y.height||x.enterX!=y.enterX||
-               x.blank!=y.blank||x.enter!=y.enter||x.rasterHeight!=y.rasterHeight||x.naturalHeight!=y.naturalHeight||
+               x.blank!=y.blank||x.enter!=y.enter||x.rasterHeight!=y.rasterHeight||x.naturalHeight!=y.naturalHeight||x.markerPaint!=y.markerPaint||y.markerPaint==y.hiddenRaster.isEmpty()||
                (y.blank?!y.raster.isEmpty():y.raster.isEmpty()))
                 throw std::runtime_error("raster plan row metrics mismatch");
+            if(y.markerPaint)batch.hiddenRasters.insert(int(batch.rasters.size()),y.hiddenRaster);
             batch.rasters.append(y.raster);
         }
     }
@@ -524,7 +565,7 @@ RasterAssembly::RasterAssembly(SnapshotPtr geometry):geometry_(std::move(geometr
 void RasterAssembly::add(RasterBatch batch){
     if(!work_||batch.geometry!=geometry_||batch.firstBlock<0||batch.blockCount<=0||qint64(batch.firstBlock)+batch.blockCount>ready_.size())
         throw std::runtime_error("wrong raster plan or batch range");
-    qsizetype rowCount=0,bytes=0;
+    qsizetype rowCount=0,bytes=0,markerBytes=0,markerRows=0;
     for(int i=batch.firstBlock;i<batch.firstBlock+batch.blockCount;++i){
         if(ready_[i])throw std::runtime_error("duplicate raster batch");
         const auto &span=geometry_->spans[i];
@@ -533,16 +574,19 @@ void RasterAssembly::add(RasterBatch batch){
             const auto &row=geometry_->rows[span.first+j];const auto &raster=batch.rasters[rowCount++];
             if(row.blank?!raster.isEmpty():raster.size()<5)throw std::runtime_error("missing raster batch pixels");
             if(!raster.isEmpty()&&raster[0]=='C'&&raster.size()<22)throw std::runtime_error("short cropped batch pixels");
+            const auto hidden=batch.hiddenRasters.constFind(int(rowCount-1));
+            if(row.markerPaint){if(hidden==batch.hiddenRasters.cend()||hidden->size()<5||((*hidden)[0]=='C'&&hidden->size()<22))throw std::runtime_error("missing marker batch pixels");++markerRows;markerBytes+=hidden->size();bytes+=hidden->size();}
+            else if(hidden!=batch.hiddenRasters.cend())throw std::runtime_error("unexpected marker batch pixels");
             bytes+=raster.size();
             if(bytes>128ll*1024*1024-work_->compressedBytes)throw std::runtime_error("assembled raster cache limit");
         }
     }
-    if(rowCount!=batch.rasters.size())throw std::runtime_error("long raster batch");
+    if(rowCount!=batch.rasters.size()||markerRows!=batch.hiddenRasters.size())throw std::runtime_error("long raster batch");
     qsizetype cursor=0;
     for(int i=batch.firstBlock;i<batch.firstBlock+batch.blockCount;++i){
         const auto &span=geometry_->spans[i];
         for(int j=0;j<span.count;++j){
-            auto &row=work_->rows[span.first+j];row.raster=std::move(batch.rasters[cursor++]);
+            auto &row=work_->rows[span.first+j];if(row.markerPaint)row.hiddenRaster=batch.hiddenRasters.take(int(cursor));row.raster=std::move(batch.rasters[cursor++]);
             if(!row.raster.isEmpty()){
                 const bool cropped=row.raster[0]=='C';if(cropped)++work_->croppedRows;
                 if((cropped?row.raster[17]:row.raster[0])=='A')++work_->compactRows;else ++work_->rawRows;
@@ -550,7 +594,7 @@ void RasterAssembly::add(RasterBatch batch){
         }
         ready_[i]=1;++readyBlocks_;
     }
-    work_->compressedBytes+=bytes;
+    work_->compressedBytes+=bytes;work_->markerBytes+=markerBytes;
 }
 SnapshotPtr RasterAssembly::view() const{
     if(!work_)throw std::runtime_error("finished raster assembly");

@@ -15,7 +15,7 @@ namespace {
 struct Root:QSGNode{
     quint64 generation=0;
     SnapshotPtr identity;
-    int reused=0;
+    int reused=0;bool hidden=false;
     QSGTransformNode *canvas=new QSGTransformNode;
     QSGClipNode *clip=new QSGClipNode;
     QSGSimpleRectNode *background=new QSGSimpleRectNode;
@@ -35,7 +35,7 @@ struct Root:QSGNode{
         clip->appendChildNode(background);clip->appendChildNode(textClip);textClip->appendChildNode(track);clip->appendChildNode(lead);
         background->setColor(Qt::black);
     }
-    void updateSnapshot(const SnapshotPtr &next){
+    void updateSnapshot(const SnapshotPtr &next,bool hide){
         reused=0;
         // Textures belong to this window. Reuse only exact same-index pixel
         // bytes and dimensions; differing or shifted rows take normal upload.
@@ -44,13 +44,13 @@ struct Root:QSGNode{
             const int i=it->first;
             const bool same=identity&&identity->width==next->width&&i<identity->rows.size()&&i<next->rows.size()
                 &&identity->rows[i].rasterHeight==next->rows[i].rasterHeight
-                &&!next->rows[i].raster.isEmpty()&&identity->rows[i].raster==next->rows[i].raster;
+                &&!next->rows[i].paintBytes(hide).isEmpty()&&identity->rows[i].paintBytes(hidden)==next->rows[i].paintBytes(hide);
             if(same){
                 const auto &r=next->rows[i];auto rect=it->second->rect();rect.translate(0,r.y-identity->rows[i].y);it->second->setRect(rect);++reused;++it;
             }else{track->removeChildNode(it->second);delete it->second;it=images.erase(it);}
         }
         for(auto &entry:marks){track->removeChildNode(entry.second);delete entry.second;}marks.clear();
-        generation=next->generation;identity=next;
+        generation=next->generation;identity=next;hidden=hide;
     }
 };
 QSGSimpleTextureNode *makeTexture(QQuickWindow *window,QSGNode *parent,const QImage &image,const QRectF &rect){
@@ -118,7 +118,7 @@ QSGNode *Surface::updatePaintNode(QSGNode *old,UpdatePaintNodeData*){
     // Defense in depth: do not replace a coherent scene graph with an
     // incomplete viewport even if the controller submits a bad position.
     if(!s.viewportReady(position_))return root;
-    if(root->generation!=s.generation||root->identity.get()!=&s)root->updateSnapshot(snapshot_);
+    if(root->generation!=s.generation||root->identity.get()!=&s||root->hidden!=hideMarkers_)root->updateSnapshot(snapshot_,hideMarkers_);
     const double scale=std::min(width()/s.width,height()/s.height);
     QMatrix4x4 canvas;canvas.translate((width()-s.width*scale)/2,(height()-s.height*scale)/2);
     canvas.scale(scale);if(flipX_){canvas.translate(s.width,0);canvas.scale(-1,1);}if(flipY_){canvas.translate(0,s.height);canvas.scale(1,-1);}root->canvas->setMatrix(canvas);
@@ -150,10 +150,10 @@ QSGNode *Surface::updatePaintNode(QSGNode *old,UpdatePaintNodeData*){
     discardOutside(root->images,root->track,lo,hi);
     discardOutside(root->marks,root->track,enter_?lo:0,enter_?hi:0);
     for(int i=lo;i<hi;++i){const auto &r=s.rows[i];
-        if(!r.raster.isEmpty()&&!root->images.count(i)){
-            QPoint origin;QImage image;const auto *prepared=s.preparedTexture(i);
+        if(!r.paintBytes(hideMarkers_).isEmpty()&&!root->images.count(i)){
+            QPoint origin;QImage image;const auto *prepared=s.preparedTexture(i,hideMarkers_);
             if(prepared){origin=prepared->origin;image=prepared->image;}
-            else image=r.textureImage(s.width,origin);
+            else image=r.textureImage(s.width,origin,hideMarkers_);
             if(!image.isNull()){
                 auto *n=makeTexture(window(),root->track,image,QRectF(origin.x(),r.y+origin.y(),image.width(),image.height()));
                 if(n){root->images.emplace(i,n);(prepared?preparedUploads_:fallbackUploads_).fetch_add(1,std::memory_order_release);}

@@ -406,7 +406,7 @@ class Lab final : public QWidget {
 public:
     explicit Lab(txt::OutputSchema schema=txt::OutputSchema::Geometry):storageSchema_(schema){
         if(schema==txt::OutputSchema::Geometry)outputGeometry_=output::Geometry{};
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.37"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.38"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *header=new QHBoxLayout;header->setSpacing(7);main->addLayout(header);
@@ -1229,7 +1229,7 @@ private:
             // setScreen alone does not reposition a window on a shared desktop.
             output_->setScreen(screen);normalOutputBounds_=normalOutputRect(screen);
             output_->setGeometry(normalOutputBounds_);
-            outSurface_=makeSurface(output_.get());attachMeter(output_.get(),outputMeter_);
+            outSurface_=makeSurface(output_.get());outSurface_->setHideMarkers(true);attachMeter(output_.get(),outputMeter_);
             if(displaySnapshot_)outSurface_->setSnapshot(displaySnapshot_);
             options();outSurface_->setPosition(displayPosition_);
             connect(output_.get(),&QWindow::screenChanged,this,[this](QScreen *){validateOutputTarget();});
@@ -1758,7 +1758,7 @@ private:
     void startLayout(){
         if(worker_.busy()||!layoutDirty_)return;
         layoutDirty_=false;
-        try{QElapsedTimer capture;capture.start();auto input=captureLayout(*editor_->document());input.outputGeometry=outputGeometry_;captureMs_=capture.nsecsElapsed()/1e6;timing_.observeCapture(captureMs_);worker_.start(std::move(input),revision_,snapshot_,true,priorityAnchor());}
+        try{QElapsedTimer capture;capture.start();auto input=captureLayout(*editor_->document());input.outputGeometry=outputGeometry_;input.markerRasters=true;captureMs_=capture.nsecsElapsed()/1e6;timing_.observeCapture(captureMs_);worker_.start(std::move(input),revision_,snapshot_,true,priorityAnchor());}
         catch(const std::exception &e){layoutError_=QString::fromUtf8(e.what());}
     }
     int priorityAnchor() const{
@@ -1985,7 +1985,7 @@ int Lab::integration(QTextStream &log){
             const auto range=snap.viewportRange(pos,0);
             for(int i=range.first;i<range.second;++i){
                 const auto &row=snap.rows[i];if(row.raster.isEmpty())continue;
-                auto img=row.image(snap.width);if(!img.isNull())p.drawImage(QPointF(0,row.y+shift),img);
+                auto img=row.image(snap.width,surface==outSurface_);if(!img.isNull())p.drawImage(QPointF(0,row.y+shift),img);
             }
         }
         const int left=std::max(0,int(std::ceil(rect.left()*sx))),right=std::min(actual.width(),int(std::floor(rect.right()*sx)));
@@ -3387,6 +3387,43 @@ int Lab::integration(QTextStream &log){
             storageSchema_=txt::OutputSchema::Classic;
             check(applyOutputGeometry(std::nullopt)&&waitLayout(),"classic mode restored after v2 performance trial");
             log<<"OUTPUT_GEOMETRY_PERFORMANCE_EVIDENCE_PASS units="<<fixture.text.size()<<" physical_gate=pending timing_targets=review\n";log.flush();
+        }
+
+        // Actual marker paint in both native scene graphs, without reflow.
+        {
+            txt::Script fixture;fixture.text=QStringLiteral("#123\nABC #42 DEF\n마지막 ABC");
+            check(replaceDraft(fixture,false,allow,why)&&waitLayout()&&startOutput()&&renderReady(),"marker fixture both native surfaces");
+            toggle("lead")->setChecked(false);toggle("enter")->setChecked(false);toggle("mirror")->setChecked(false);toggle("mirrorY")->setChecked(false);
+            playback_.pause();playback_.seek(0);refreshDisplay();
+            const auto shared=snapshot_;const auto digest=scriptDigest();const auto pos=playback_.position();
+            const auto row=shared->spans.front().first;
+            check(shared->rows[row].markerPaint&&!shared->rows[row].hiddenRaster.isEmpty()&&shared->markerBytes>0&&shared->input.markerRasters,"shared snapshot contains sparse hidden raster");
+            const auto brightInRow=[&](QQuickWindow *w,Surface *surface,int index){
+                const auto image=w->grabWindow().convertToFormat(QImage::Format_RGB32);
+                const auto rect=surface->canvasRect();if(image.isNull()||rect.isEmpty())return -1;
+                const auto &r=shared->rows[index];const double scale=rect.height()/shared->height;
+                const double sy=image.height()/surface->height(),sx=image.width()/surface->width();
+                const int top=std::max(0,int(std::ceil((rect.top()+(r.y+shared->shiftAt(pos))*scale)*sy)));
+                const int bottom=std::min(image.height(),int(std::floor((rect.top()+(r.y+shared->shiftAt(pos)+r.rasterHeight)*scale)*sy)));
+                const int left=std::max(0,int(std::ceil(rect.left()*sx))),right=std::min(image.width(),int(std::floor(rect.right()*sx)));
+                int count=0;for(int y=top;y<bottom;++y){const auto *p=reinterpret_cast<const QRgb*>(image.constScanLine(y));for(int x=left;x<right;++x)if(std::max({qRed(p[x]),qGreen(p[x]),qBlue(p[x])})>100)++count;}
+                return count;
+            };
+            check(until([&]{return brightInRow(previewWindow_,preview_,row)>30&&brightInRow(output_.get(),outSurface_,row)==0;}),"actual preview marker-only glyphs visible and output pixels absent");
+            const auto beforeToggle=outSurface_->renderSerial();
+            outSurface_->setHideMarkers(false);
+            check(until([&]{return outSurface_->renderSerial()>beforeToggle&&brightInRow(output_.get(),outSurface_,row)>30;}),"same output scene can show marker paint without rebuilding");
+            const auto shownSerial=outSurface_->renderSerial();outSurface_->setHideMarkers(true);
+            check(until([&]{return outSurface_->renderSerial()>shownSerial&&brightInRow(output_.get(),outSurface_,row)==0;})&&snapshot_==shared&&playback_.position()==pos&&!worker_.busy(),"return to hidden paint retains geometry and marker-free pixels");
+            const auto inlineRow=shared->spans[1].first;
+            // Move the inline row to the visible start if necessary; use the
+            // existing expected-pixel probe for the respective paint variant.
+            playback_.seek(shared->markerPositionFor(shared->input.blocks[1].offset).value());refreshDisplay();
+            check(until([&]{return probe(previewWindow_,preview_,displayPosition_).ok()&&probe(output_.get(),outSurface_,displayPosition_).ok();}),"inline marker output retains actual ordinary glyph pixels");
+            check(shared->rows[inlineRow].markerPaint&&snapshot_==shared&&scriptDigest()==digest&&editor_->toPlainText()==fixture.text,"marker visibility never reflows or changes stored source");
+            stopOutput();check(startOutput()&&renderReady()&&snapshot_==shared,"reopened output uses same hidden snapshot");
+            log<<"MARKER_SURFACE_PASS sparse_bytes="<<shared->markerBytes<<" total_cache="<<shared->compressedBytes<<" source_unchanged=1 shared_geometry=1\n";log.flush();
+            stopOutput();
         }
 
         // Destructor cancels and joins in-flight worker; CI process exit is the final check.

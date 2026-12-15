@@ -146,6 +146,30 @@ int main(int argc,char **argv){
         check(markers::sameRowGeometry(*beforeMask,*afterMask)&&anyInk(afterMask->rows.front().image(960))&&beforeMask->rows.front().raster!=afterMask->rows.front().raster,"inline multiple markers retain ordinary text and shared geometry");
         check(markers::hiddenBlock(cueInput.blocks.back()).sameContent(cueInput.blocks.back()),"marker-free block exact no-op");
         std::cout<<"MARKER_LAYOUT_CORE_PASS hidden_geometry=1 source_unchanged=1 activation=gated\n";
+        auto dualInput=cueInput;dualInput.markerRasters=true;
+        auto dual=buildLayout(dualInput,24);
+        check(markers::sameRowGeometry(*dual,*visibleCue)&&dual->markerBytes>0,"dual paint retains original shared geometry");
+        bool exact=true;qsizetype sparse=0;
+        for(int i=0;i<dual->rows.size();++i){
+            const auto &r=dual->rows[i];
+            exact&=r.raster==visibleCue->rows[i].raster&&r.image(960,true)==hiddenCue->rows[i].image(960);
+            sparse+=r.hiddenRaster.size();
+            if(!r.markerPaint)exact&=r.hiddenRaster.isEmpty();
+        }
+        check(exact&&sparse==dual->markerBytes&&dual->compressedBytes==visibleCue->compressedBytes+sparse,"sparse dual raster exact reference and accounting");
+        auto dualPlan=buildLayoutGeometry(dualInput,25);RasterAssembly dualAssembly(dualPlan);
+        check(!dualPlan->viewportReady(0)&&dualPlan->markerBytes==0,"marker plan cannot publish unpainted viewport");
+        for(int i=0;i<dualPlan->spans.size();++i)dualAssembly.add(rasterizeBlocks(dualPlan,i,1));
+        auto assembled=prepareViewportTextures(dualAssembly.finish(),0);
+        bool stagedExact=markers::sameRowGeometry(*dual,*assembled)&&assembled->markerBytes==sparse;
+        for(int i=0;i<dual->rows.size();++i)stagedExact&=dual->rows[i].raster==assembled->rows[i].raster&&dual->rows[i].hiddenRaster==assembled->rows[i].hiddenRaster;
+        check(stagedExact&&assembled->preparedBytes<=16ll*1024*1024,"staged marker raster exact and shared prepared budget");
+        auto reused=buildLayout(dualInput,26,960,540,60,dual);
+        check(reused->reusedBlocks==dualInput.blocks.size()&&reused->markerBytes==sparse,"marker raster retained by exact paragraph reuse");
+        auto noMarkers=one;noMarkers.blocks[0].text=QStringLiteral("ABC DEF GHI");noMarkers.blocks[0].formats.clear();
+        auto ordinary=buildLayout(noMarkers,27);noMarkers.markerRasters=true;auto ordinaryDual=buildLayout(noMarkers,28);
+        check(sameRows(*ordinary,*ordinaryDual)&&ordinaryDual->markerBytes==0&&ordinaryDual->compressedBytes==ordinary->compressedBytes,"marker-free layout no additional raster bytes");
+        std::cout<<"MARKER_DUAL_CORE_PASS sparse_bytes="<<sparse<<" total_bytes="<<dual->compressedBytes<<" prepared_bytes="<<assembled->preparedBytes<<"\n";
 
         // Large actual asynchronous priority build, bounded reference width.
         QTextDocument large;large.setDefaultFont(font);
@@ -162,6 +186,25 @@ int main(int argc,char **argv){
         check(final&&final->snapshot&&final->error.isEmpty()&&final->snapshot->rasterComplete,"large async geometry build completes");
         check(final->snapshot->input.outputGeometry->json()==g.json()&&final->snapshot->viewportReady(0)&&final->snapshot->viewportReady(final->snapshot->end),"large async snapshot retains geometry and bounds");
         std::cout<<"OUTPUT_LAYOUT_METRIC units="<<text.size()<<" rows="<<final->snapshot->rows.size()<<" build_ms="<<final->milliseconds<<" observed_early="<<coherent<<"\n";
+        // Actual asynchronous priority path with sparse cues in a 100k document.
+        QString sparseText;for(int i=0;i<320;++i)sparseText+=QString(300,u'가')+(i%32==0?QStringLiteral(" #42\n"):QStringLiteral(" ABC\n"));
+        large.setPlainText(sparseText);
+        auto sparseInput=captureLayout(large);sparseInput.outputGeometry=g;sparseInput.markerRasters=true;
+        elapsed.restart();worker.start(sparseInput,29,{},true,-1);std::optional<LayoutResult> sparseFinal;bool earlyHidden=false;
+        while(elapsed.elapsed()<90000&&!sparseFinal){
+            if(auto early=worker.takeViewport()){
+                if(early->generation!=29||!early->viewportReady(0)||early->preparedBytes>16ll*1024*1024)throw std::runtime_error("published sparse priority viewport incoherent");
+                const auto range=early->viewportRange(0,150);
+                for(int i=range.first;i<range.second;++i)if(early->rows[i].markerPaint)
+                    earlyHidden|=!early->rows[i].hiddenRaster.isEmpty();
+            }
+            sparseFinal=worker.poll();if(!sparseFinal)QThread::msleep(2);
+        }
+        check(sparseFinal&&sparseFinal->snapshot&&sparseFinal->error.isEmpty()&&sparseFinal->snapshot->rasterComplete,"100k sparse marker asynchronous build completes");
+        const auto sparseSnap=sparseFinal->snapshot;int markedRows=0;qsizetype markerTotal=0;
+        for(const auto &r:sparseSnap->rows){if(r.markerPaint)++markedRows;markerTotal+=r.hiddenRaster.size();}
+        check(markedRows>=10&&markedRows<=30&&markerTotal==sparseSnap->markerBytes&&markerTotal>0&&sparseSnap->compressedBytes<128ll*1024*1024,"100k sparse marker rows and bounded cache");
+        std::cout<<"MARKER_SPARSE_PERF units="<<sparseText.size()<<" marked_rows="<<markedRows<<" marker_bytes="<<markerTotal<<" total_bytes="<<sparseSnap->compressedBytes<<" worker_ms="<<sparseFinal->milliseconds<<" marker_free_worker_ms="<<final->milliseconds<<" marker_free_total_bytes="<<final->snapshot->compressedBytes<<" observed_early_hidden="<<earlyHidden<<"\n";
         std::cout<<"OUTPUT_LAYOUT_TESTS_PASS checks="<<checks<<"\n";return 0;
     }catch(const std::exception &e){std::cerr<<"OUTPUT_LAYOUT_FAIL "<<e.what()<<"\n";return 1;}
 }

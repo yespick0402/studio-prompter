@@ -11,6 +11,7 @@ public:
     explicit Surface(QQuickItem *parent=nullptr);
     void setSnapshot(SnapshotPtr value);
     void setPosition(double value);
+    void setHideMarkers(bool hide){if(hideMarkers_!=hide){hideMarkers_=hide;update();}}
     void setOptions(bool enter,bool lead,bool flipX=false,bool flipY=false);
     void setBackground(const QColor &color);
     // Paint-only properties. Coordinates always come from the displayed snapshot.
@@ -38,7 +39,7 @@ private:
     std::function<void(double)> navigate_;std::function<bool()> allowed_;bool dragging_=false;double lastY_=0;
     SnapshotPtr snapshot_;
     double position_=0;
-    bool enter_=false,lead_=true,flipX_=false,flipY_=false;
+    bool enter_=false,lead_=true,flipX_=false,flipY_=false,hideMarkers_=false;
     QColor background_=Qt::black;
     struct LeadAppearance { QColor color; double thickness=1.5; bool visible=true; };
     std::optional<LeadAppearance> leadAppearance_;
