@@ -743,6 +743,12 @@ protected:
         // New output controls are scoped to the operator/preview/output
         // windows, not arbitrary application dialogs or text inputs.
         const bool outputEvent=output_&&obj==output_.get()&&output_->isVisible();
+#ifdef Q_OS_MACOS
+        if(event->type()==QEvent::Close&&outputEvent&&!outputTransition_&&
+            (nativeModePending_||nativeFullscreen_||nativeClosePending_)){
+            event->ignore();stopOutput();return true;
+        }
+#endif
         if(event->type()==QEvent::MouseButtonDblClick&&outputEvent){
             auto *mouse=static_cast<QMouseEvent*>(event);
             if(mouse->button()==Qt::LeftButton&&!QApplication::activeModalWidget()&&!QApplication::activePopupWidget()){
@@ -1158,19 +1164,31 @@ private:
     void outputMessage(const QString &message){
         outputNotice_->setText(message);outputNotice_->setVisible(!message.isEmpty());
     }
-    void stopOutput(){
+    void stopOutputImmediately(){
         const bool gathered=outputGathered_;
         cancelNativeOutputMode();
-        if(output_)output_->close();
+        nativeClosePending_=false;pendingGather_.reset();
+        if(output_){
+            QScopedValueRollback<bool> transition(outputTransition_,true);
+            output_->close();
+        }
         outputTarget_={};outputFullscreen_=false;outputGathered_=false;
         if(gathered)outputMessage({});
         refreshMonitorLabel();refreshControls();
+    }
+    void stopOutput(){
+#ifdef Q_OS_MACOS
+        if(output_&&output_->isVisible()&&(nativeModePending_||nativeFullscreen_||nativeClosePending_)){
+            pendingGather_.reset();beginNativeOutputClose();return;
+        }
+#endif
+        stopOutputImmediately();
     }
     void toggleOutput(){if(output_&&output_->isVisible())stopOutput();else startOutput();}
     void failOutput(const QString &message){
         // Hide first: never intentionally continue sending to a fallback
         // monitor. The operator decides whether to start again.
-        playback_.pause();if(output_)output_->hide();stopOutput();outputMessage(message);
+        playback_.pause();if(output_)output_->hide();stopOutputImmediately();outputMessage(message);
     }
     void validateOutputTarget(){
         if(outputTransition_||!output_||!output_->isVisible())return;
@@ -1181,6 +1199,7 @@ private:
         }
     }
     bool startOutput(){
+        if(nativeClosePending_)return false;
         if(output_&&output_->isVisible())return true;
         refreshScreenInventory();
         if(!monitorResolution_.ready()){
@@ -1217,7 +1236,7 @@ private:
             connect(output_.get(),&QWindow::visibleChanged,this,[this](bool visible){
                 if(!visible&&!outputTransition_){
                     if(outputGathered_)outputMessage({});
-                    cancelNativeOutputMode();outputFullscreen_=false;outputGathered_=false;
+                    cancelNativeOutputMode();nativeClosePending_=false;pendingGather_.reset();outputFullscreen_=false;outputGathered_=false;
                     refreshMonitorLabel();refreshControls();
                 }
             });
@@ -1237,7 +1256,7 @@ private:
                 const auto serial=nativeModeSerial_;
                 // Leave AppKit/Qt's notification stack before changing geometry
                 // or issuing another native transition.
-                QTimer::singleShot(0,output_.get(),[this,session,serial,full]{
+                QTimer::singleShot(0,this,[this,session,serial,full]{
                     if(session==outputSession_&&serial==nativeModeSerial_)
                         finishNativeOutputMode(full);
                 });
@@ -1256,7 +1275,7 @@ private:
         refreshMonitorLabel();refreshControls();return output_&&output_->isVisible();
     }
     bool gatherOutput(){
-        if(!output_||!output_->isVisible()||outputTransition_)return false;
+        if(!output_||!output_->isVisible()||outputTransition_||nativeClosePending_)return false;
         refreshScreenInventory();
         if(!output_->isVisible())return false;
         auto *operatorScreen=windowHandle()?windowHandle()->screen():nullptr;
@@ -1269,7 +1288,12 @@ private:
         // Explicit user action, not a hotplug fallback. Close the old output
         // before a fresh window is created; never maintain two live outputs.
         // This avoids relying on asynchronous native fullscreen migration.
-        stopOutput();
+#ifdef Q_OS_MACOS
+        if(nativeModePending_||nativeFullscreen_){
+            pendingGather_=pinned;beginNativeOutputClose();return true;
+        }
+#endif
+        stopOutputImmediately();
         if(!createOutputSession(pinned,false,true)){
             failOutput(QStringLiteral("송출창 모으기 실패 · 재생 정지"));return false;
         }
@@ -1288,6 +1312,14 @@ private:
 #endif
     }
 #ifdef Q_OS_MACOS
+    void beginNativeOutputClose(){
+        if(nativeClosePending_)return;
+        nativeClosePending_=true;outputFullscreen_=false;
+        // Remove all visible script content immediately, but keep the native
+        // window alive until AppKit has completed exiting its fullscreen Space.
+        output_->setOpacity(0.0);
+        requestNativeOutputMode();refreshControls();
+    }
     void beginNativeOutputMode(){
         nativeModePending_=true;
         const auto serial=++nativeModeSerial_,session=outputSession_;
@@ -1310,6 +1342,16 @@ private:
         if(!output_||!output_->isVisible()||!nativeModePending_)return;
         nativeModePending_=false;nativeFullscreen_=full;++nativeModeCompletions_;
         validateOutputTarget();if(!output_->isVisible())return;
+        if(nativeClosePending_){
+            if(full){requestNativeOutputMode();return;}
+            const auto gather=pendingGather_;
+            stopOutputImmediately();
+            // Only an explicit, still-valid Gather request may create a new
+            // window. Failure, cancellation or timeout never restarts output.
+            if(gather&&!createOutputSession(*gather,false,true))
+                failOutput(QStringLiteral("송출창 모으기 실패 · 재생 정지"));
+            return;
+        }
         auto *screen=screenForToken(outputTarget_.token);if(!screen)return;
         // Never resize an NSWindow while its fullscreen animation is active.
         if(!full)output_->setGeometry(constrainedOutputRect(normalOutputBounds_,screen));
@@ -1318,7 +1360,7 @@ private:
     }
 #endif
     bool toggleOutputFullscreen(){
-        if(!output_||!output_->isVisible())return false;
+        if(!output_||!output_->isVisible()||nativeClosePending_)return false;
         validateOutputTarget();if(!output_->isVisible())return false;
         auto *screen=screenForToken(outputTarget_.token);if(!screen)return false;
 #ifdef Q_OS_MACOS
@@ -1695,12 +1737,14 @@ private:
         const QString label=playback_.mode()==Playback::Mode::Paused?QStringLiteral("재생"):QStringLiteral("정지");
         if(play_->text()!=label)play_->setText(label);
         if(monitorButton_){const bool allowed=!output_||!output_->isVisible();if(monitorButton_->isEnabled()!=allowed)monitorButton_->setEnabled(allowed);}
-        if(gatherButton_){const bool active=output_&&output_->isVisible();if(gatherButton_->isEnabled()!=active)gatherButton_->setEnabled(active);}
-        if(fullscreenButton_){const bool active=output_&&output_->isVisible();if(fullscreenButton_->isEnabled()!=active)fullscreenButton_->setEnabled(active);
+        if(gatherButton_){const bool active=output_&&output_->isVisible()&&!nativeClosePending_;if(gatherButton_->isEnabled()!=active)gatherButton_->setEnabled(active);}
+        if(fullscreenButton_){const bool active=output_&&output_->isVisible()&&!nativeClosePending_;if(fullscreenButton_->isEnabled()!=active)fullscreenButton_->setEnabled(active);
             const auto label=outputFullscreen_&&active?QStringLiteral("창모드"):QStringLiteral("전체화면");if(fullscreenButton_->text()!=label)fullscreenButton_->setText(label);}
         if(auto *button=findChild<QPushButton*>("output")){
-            const auto text=output_&&output_->isVisible()?QStringLiteral("송출 종료"):QStringLiteral("송출 시작");
+            const auto text=nativeClosePending_?(pendingGather_?QStringLiteral("송출창 모으는 중"):QStringLiteral("송출 종료 중")):
+                output_&&output_->isVisible()?QStringLiteral("송출 종료"):QStringLiteral("송출 시작");
             if(button->text()!=text)button->setText(text);
+            if(button->isEnabled()==nativeClosePending_)button->setEnabled(!nativeClosePending_);
         }
     }
     static void attachMeter(QQuickWindow *w,const std::shared_ptr<FrameMeter> &meter){
@@ -1881,7 +1925,8 @@ private:
     QVector<output::ScreenInfo> screenInventory_;output::Selection monitorChoice_;output::Resolution monitorResolution_;
     QPushButton *fullscreenButton_=nullptr,*gatherButton_=nullptr;QLabel *outputNotice_=nullptr;output::Selection outputTarget_;
     QRect normalOutputBounds_;bool outputFullscreen_=false,outputTransition_=false,outputGathered_=false;
-    bool nativeModePending_=false,nativeFullscreen_=false;
+    bool nativeModePending_=false,nativeFullscreen_=false,nativeClosePending_=false;
+    std::optional<output::Selection> pendingGather_;
     quint64 nativeModeSerial_=0,nativeModeCompletions_=0;
     quint64 outputSession_=0;std::unique_ptr<QQuickWindow> output_;SnapshotPtr snapshot_;Playback playback_;QElapsedTimer clock_;QTimer timer_;
     // Normal launches use geometry; the historical integration path
@@ -2907,6 +2952,10 @@ int Lab::integration(QTextStream &log){
         // C2: real app event dispatch, not direct calls to shortcut handlers.
         {
             txt::Script fixture;fixture.text=QStringLiteral("단축키 송출 검사 ABC\n\n마지막");
+#ifdef Q_OS_MACOS
+            // Enough content for real playback during an asynchronous gather.
+            for(int i=0;i<32;++i)fixture.text+=QStringLiteral("\n송출 테스트 ABC");
+#endif
             check(replaceDraft(fixture,false,allow,why)&&waitLayout(),"output shortcut fixture ready");
             auto sendKey=[&](QObject *target,int keyCode,Qt::KeyboardModifiers mods=Qt::NoModifier,bool repeat=false){
                 QKeyEvent e(QEvent::KeyPress,keyCode,mods,QString(),repeat);QCoreApplication::sendEvent(target,&e);
@@ -2940,6 +2989,10 @@ int Lab::integration(QTextStream &log){
             sendKey(output_.get(),Qt::Key_Escape,Qt::ShiftModifier);
             check(output_->isVisible(),"modified Escape is not output close");
             sendKey(output_.get(),Qt::Key_Escape);
+#ifdef Q_OS_MACOS
+            check(nativeClosePending_&&output_->opacity()==0.0&&!gatherButton_->isEnabled()&&!startOutput(),"Escape immediately removes visible script and guards restart during native close");
+            check(until([&]{return !nativeClosePending_&&!output_->isVisible()&&outputModeSettled(false);}),"Escape waits for actual native fullscreen teardown");
+#endif
             check(!output_->isVisible()&&isVisible()&&!gatherButton_->isEnabled(),"Escape closes only output");
             activateWindow();setFocus();check(until([&]{return !editorView_->editingFocus();}),"operator focus restored");
             sendKey(this,Qt::Key_F11);check(!output_->isVisible(),"F11 never starts a stopped output");
@@ -2956,11 +3009,22 @@ int Lab::integration(QTextStream &log){
             auto *operatorScreen=windowHandle()->screen();check(operatorScreen!=nullptr,"actual operator screen available");
             const auto operatorToken=screenTokens_.value(operatorScreen);
             sendKey(output_.get(),Qt::Key_F11);
-            check(until([&]{return output_->isVisible()&&output_->windowState()==Qt::WindowFullScreen&&output_->isExposed()&&outputModeSettled(true);}),"fullscreen before gather");
+            const bool gatherFull=until([&]{return output_->isVisible()&&output_->windowState()==Qt::WindowFullScreen&&output_->isExposed()&&outputModeSettled(true);});
+            log<<"NATIVE_MODE before_gather intent="<<outputFullscreen_<<" pending="<<nativeModePending_<<" close_pending="<<nativeClosePending_<<" completed="<<nativeModeCompletions_<<" visible="<<output_->isVisible()<<" exposed="<<output_->isExposed()<<" state="<<int(output_->windowState())<<" target="<<(output_->screen()==screenForToken(outputTarget_.token))<<" notice="<<outputNotice_->text()<<"\n";log.flush();
+            check(gatherFull,"fullscreen before gather");
             playback_.setSpeed(10);playback_.toggle();const auto gatherPos=playback_.position();
+            const auto gatherStalls=playback_.stalls();
+            QElapsedTimer gatherElapsed;gatherElapsed.start();
             gatherButton_->click();
-            check(output_&&output_->isVisible()&&outputSession_==beforeGather+1&&outputGathered_&&outputTarget_.token==operatorToken&&!outputFullscreen_,"gather creates one fresh windowed session on operator screen");
             check(playback_.mode()==Playback::Mode::Forward&&playback_.position()==gatherPos&&output::serialize(monitorChoice_)==stored&&monitorChoice_.token==selectedToken,"gather preserves playback and configured next target");
+#ifdef Q_OS_MACOS
+            check(nativeClosePending_&&pendingGather_.has_value()&&outputSession_==beforeGather&&output_->opacity()==0.0,"gather removes visible old content before native teardown without overlapping sessions");
+            check(until([&]{return !nativeClosePending_&&outputSession_==beforeGather+1&&output_&&output_->isVisible();}),"gather waits for native exit then creates a fresh window");
+            check(playback_.mode()==Playback::Mode::Forward&&playback_.speed()==10&&playback_.stalls()==gatherStalls&&playback_.position()>=gatherPos&&playback_.position()-gatherPos<=90.0*(gatherElapsed.elapsed()/1000.0+0.05)&&output::serialize(monitorChoice_)==stored&&monitorChoice_.token==selectedToken,"asynchronous gather preserves live forward clock and preference");
+#else
+            Q_UNUSED(gatherStalls);Q_UNUSED(gatherElapsed);
+#endif
+            check(output_&&output_->isVisible()&&outputSession_==beforeGather+1&&outputGathered_&&outputTarget_.token==operatorToken&&!outputFullscreen_,"gather creates one fresh windowed session on operator screen");
             playback_.pause();
             check(until([&]{return output_->isExposed()&&output_->screen()==operatorScreen&&output_->windowState()!=Qt::WindowFullScreen&&outSurface_->renderedGeneration()==rev;}),"gathered native window rendered on operator screen");
             check(requireOutputPixels("gathered output")&&revision_==rev&&scriptDigest()==digest,"gathered output exact current document");
@@ -2981,6 +3045,13 @@ int Lab::integration(QTextStream &log){
             check(output_->isVisible()&&!outputGathered_&&outputTarget_.token==monitorResolution_.token,"restart uses configured monitor not temporary gather target");
             sendKey(output_.get(),Qt::Key_Escape);
             check(!output_->isVisible()&&isVisible()&&revision_==rev&&scriptDigest()==digest,"output shortcuts leave operator document intact");
+#ifdef Q_OS_MACOS
+            check(startOutput()&&until([&]{return output_->isExposed();}),"fresh session exposed before transition cancellation");
+            const auto cancelledSession=outputSession_;
+            sendKey(output_.get(),Qt::Key_F11);sendKey(output_.get(),Qt::Key_Escape);
+            check(nativeClosePending_&&output_->opacity()==0.0,"Escape during native entry immediately blanks output");
+            check(until([&]{return !nativeClosePending_&&!output_->isVisible()&&outputModeSettled(false);})&&outputSession_==cancelledSession&&!pendingGather_&&revision_==rev&&scriptDigest()==digest,"cancelled native entry exits without stale restart or document change");
+#endif
             log<<"OUTPUT_SHORTCUT_GATHER_PASS actual_window=1 physical_multi_screen=pending\n";log.flush();
         }
 
