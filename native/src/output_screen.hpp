@@ -32,6 +32,11 @@ QString identity(const ScreenInfo &screen);
 QVector<ScreenInfo> orderedScreens(const QVector<ScreenInfo> &screens);
 Resolution resolve(const QVector<ScreenInfo> &screens,const Selection &choice);
 Selection choose(const ScreenInfo &screen);
+// Active output contract is stricter than remembered monitor identity.
+// Geometry (including desktop origin), scale or refresh changes require a
+// deliberate restart; taskbar/Dock work-area and unrelated displays do not.
+enum class ActiveChange { Stable, Missing, Identity, Geometry, Scale, Refresh };
+ActiveChange activeChange(const ScreenInfo &pinned,const QVector<ScreenInfo> &current);
 QString serialize(const Selection &choice);
 Selection deserialize(const QString &value);
 QString label(const ScreenInfo &screen,int number);

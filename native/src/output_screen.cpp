@@ -69,6 +69,20 @@ Resolution resolve(const QVector<ScreenInfo> &screens,const Selection &choice){
     return {SelectionState::Ready,match};
 }
 Selection choose(const ScreenInfo &s){return {false,identity(s),s.token};}
+ActiveChange activeChange(const ScreenInfo &pinned,const QVector<ScreenInfo> &current){
+    const auto ordered=orderedScreens(current);
+    const auto it=std::find_if(ordered.cbegin(),ordered.cend(),[&](const ScreenInfo &s){return s.token==pinned.token;});
+    if(it==ordered.cend())return ActiveChange::Missing;
+    if(identity(*it)!=identity(pinned))return ActiveChange::Identity;
+    if(it->geometry!=pinned.geometry)return ActiveChange::Geometry;
+    const auto changed=[](double a,double b,double tolerance){
+        const bool validA=std::isfinite(a)&&a>0,validB=std::isfinite(b)&&b>0;
+        return validA!=validB||(validA&&std::abs(a-b)>tolerance);
+    };
+    if(changed(it->scale,pinned.scale,0.001))return ActiveChange::Scale;
+    if(changed(it->refreshHz,pinned.refreshHz,0.1))return ActiveChange::Refresh;
+    return ActiveChange::Stable;
+}
 QString serialize(const Selection &choice){
     if(choice.automatic)return QStringLiteral("auto");
     return validIdentity(choice.identity)?choice.identity:QStringLiteral("unresolved");

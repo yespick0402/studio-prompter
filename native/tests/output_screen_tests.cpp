@@ -54,6 +54,19 @@ int main(int argc,char **argv){
         check(label(left,2).contains("-2560")&&label(left,2).contains("150%")&&label(left,2).contains("144.0Hz"),"logical negative coordinate scale refresh label");
         auto unknown=main;unknown.scale=std::numeric_limits<double>::quiet_NaN();unknown.refreshHz=0;unknown.name="A\nB";
         check(!label(unknown,1).contains('\n')&&label(unknown,1).contains(QStringLiteral("미확인")),"unreported data and unsafe label characters");
+        check(activeChange(left,{main,left,top})==ActiveChange::Stable,"pinned active screen stable with unrelated addition");
+        check(activeChange(left,{main,top})==ActiveChange::Missing,"active screen unplugged");
+        check(activeChange(left,{main,replacement})==ActiveChange::Missing,"replacement same identity never active rebind");
+        check(activeChange(left,{main,different})==ActiveChange::Identity,"active identity changed");
+        check(activeChange(left,{main,moved})==ActiveChange::Geometry,"active origin resolution change stops");
+        auto scaled=left;scaled.scale=2;check(activeChange(left,{scaled})==ActiveChange::Scale,"active DPI change stops");
+        auto refreshed=left;refreshed.refreshHz=60;check(activeChange(left,{refreshed})==ActiveChange::Refresh,"active refresh change stops");
+        auto workArea=left;workArea.availableGeometry.adjust(0,0,0,-50);workArea.primary=true;workArea.refreshHz+=.04;
+        check(activeChange(left,{workArea})==ActiveChange::Stable,"work area primary flag and minor reported refresh jitter do not stop");
+        auto unknownHz=left;unknownHz.refreshHz=0;check(activeChange(left,{unknownHz})==ActiveChange::Refresh,"reported refresh lost");
+        auto unknownBoth=unknownHz;unknownBoth.refreshHz=std::numeric_limits<double>::quiet_NaN();
+        check(activeChange(unknownHz,{unknownBoth})==ActiveChange::Stable,"both unknown refresh stable");
+        check(activeChange(left,{left,duplicated})==ActiveChange::Missing,"duplicate live token rejected by active contract");
         std::cout<<"OUTPUT_SCREEN_TESTS_PASS checks="<<checks<<"\n";return 0;
     }catch(const std::exception &e){std::cerr<<"OUTPUT_SCREEN_FAIL "<<e.what()<<"\n";return 1;}
 }

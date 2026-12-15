@@ -439,7 +439,7 @@ class Lab final : public QWidget {
 public:
     explicit Lab(txt::OutputSchema schema=txt::OutputSchema::Geometry):storageSchema_(schema){
         if(schema==txt::OutputSchema::Geometry)outputGeometry_=output::Geometry{};
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.40"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.41"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *header=new QHBoxLayout;header->setSpacing(7);main->addLayout(header);
@@ -1399,14 +1399,14 @@ private:
             QScopedValueRollback<bool> transition(outputTransition_,true);
             output_->close();
         }
-        outputTarget_={};outputFullscreen_=false;outputGathered_=false;
+        outputTarget_={};activeScreen_.reset();pendingGatherScreen_.reset();outputFullscreen_=false;outputGathered_=false;
         if(gathered)outputMessage({});
         refreshMonitorLabel();refreshControls();
     }
     void stopOutput(){
 #ifdef Q_OS_MACOS
         if(output_&&output_->isVisible()&&(nativeModePending_||nativeFullscreen_||nativeClosePending_)){
-            pendingGather_.reset();beginNativeOutputClose();return;
+            pendingGather_.reset();pendingGatherScreen_.reset();beginNativeOutputClose();return;
         }
 #endif
         stopOutputImmediately();
@@ -1415,15 +1415,33 @@ private:
     void failOutput(const QString &message){
         // Hide first: never intentionally continue sending to a fallback
         // monitor. The operator decides whether to start again.
-        playback_.pause();if(output_)output_->hide();stopOutputImmediately();outputMessage(message);
+        playback_.pause();pendingFollow_=-1;
+        {QScopedValueRollback<bool> guard(outputTransition_,true);if(output_)output_->hide();}
+        stopOutputImmediately();++outputFaultCount_;outputMessage(message);
+    }
+    static QString activeChangeMessage(output::ActiveChange change){
+        switch(change){
+        case output::ActiveChange::Missing:return QStringLiteral("송출 모니터 연결 해제");
+        case output::ActiveChange::Identity:return QStringLiteral("송출 모니터 식별 정보 변경");
+        case output::ActiveChange::Geometry:return QStringLiteral("송출 모니터 위치/해상도 변경");
+        case output::ActiveChange::Scale:return QStringLiteral("송출 모니터 배율 변경");
+        case output::ActiveChange::Refresh:return QStringLiteral("송출 모니터 주사율 변경");
+        default:return {};
+        }
     }
     void validateOutputTarget(){
         if(outputTransition_||!output_||!output_->isVisible())return;
         const auto resolved=output::resolve(screenInventory_,outputTarget_);
         auto *screen=resolved.ready()?screenForToken(resolved.token):nullptr;
-        if(!screen||output_->screen()!=screen){
-            failOutput(QStringLiteral("송출 대상 변경 · 재생 정지"));
+        if(!screen||output_->screen()!=screen||!activeScreen_){
+            failOutput(QStringLiteral("송출 대상 변경 · 재생 정지 · 직접 재시작"));return;
         }
+        const auto change=output::activeChange(*activeScreen_,screenInventory_);
+        if(change!=output::ActiveChange::Stable){
+            failOutput(activeChangeMessage(change)+QStringLiteral(" · 재생 정지 · 직접 재시작"));return;
+        }
+        if(pendingGatherScreen_&&output::activeChange(*pendingGatherScreen_,screenInventory_)!=output::ActiveChange::Stable)
+            failOutput(QStringLiteral("모으기 대상 변경 · 재생 정지 · 직접 재시작"));
     }
     bool startOutput(){
         if(nativeClosePending_)return false;
@@ -1443,12 +1461,14 @@ private:
         if(output_&&output_->isVisible())return false;
         const auto resolved=output::resolve(screenInventory_,pinned);
         auto *screen=resolved.ready()?screenForToken(resolved.token):nullptr;
-        if(!screen){outputMessage(QStringLiteral("송출 대상 연결 확인 필요"));return false;}
+        const auto info=std::find_if(screenInventory_.cbegin(),screenInventory_.cend(),[&](const auto &s){return s.token==resolved.token;});
+        if(!screen||info==screenInventory_.cend()){outputMessage(QStringLiteral("송출 대상 연결 확인 필요"));return false;}
+        const auto contract=*info;
         {
             QScopedValueRollback<bool> transition(outputTransition_,true);
             if(output_)QObject::disconnect(output_.get(),nullptr,this,nullptr);
             outSurface_=nullptr;output_.reset();outputMeter_=std::make_shared<FrameMeter>();
-            ++outputSession_;outputTarget_=pinned;outputGathered_=gathered;
+            ++outputSession_;outputTarget_=pinned;activeScreen_=contract;outputGathered_=gathered;pendingGatherScreen_.reset();
             cancelNativeOutputMode();nativeModeCompletions_=0;
             output_=std::make_unique<QQuickWindow>();output_->setTitle(QStringLiteral("Studio Prompter — 송출 개발용"));
             output_->setColor(Qt::black);output_->setCursor(QCursor(Qt::BlankCursor));
@@ -1460,10 +1480,17 @@ private:
             if(displaySnapshot_)outSurface_->setSnapshot(displaySnapshot_);
             options();outSurface_->setPosition(displayPosition_);
             connect(output_.get(),&QWindow::screenChanged,this,[this](QScreen *){validateOutputTarget();});
+            const auto renderSession=outputSession_;
+            connect(output_.get(),&QQuickWindow::sceneGraphError,this,[this,renderSession](QQuickWindow::SceneGraphError,const QString &){
+                // The signal may originate on the render thread. Never close
+                // a window from it or let an old session stop a new output.
+                if(renderSession==outputSession_&&output_&&output_->isVisible())
+                    failOutput(QStringLiteral("송출 렌더링 오류 · 재생 정지 · 직접 재시작"));
+            },Qt::QueuedConnection);
             connect(output_.get(),&QWindow::visibleChanged,this,[this](bool visible){
                 if(!visible&&!outputTransition_){
                     if(outputGathered_)outputMessage({});
-                    cancelNativeOutputMode();nativeClosePending_=false;pendingGather_.reset();outputFullscreen_=false;outputGathered_=false;
+                    cancelNativeOutputMode();nativeClosePending_=false;pendingGather_.reset();activeScreen_.reset();pendingGatherScreen_.reset();outputTarget_={};outputFullscreen_=false;outputGathered_=false;
                     refreshMonitorLabel();refreshControls();
                 }
             });
@@ -1488,7 +1515,7 @@ private:
                         finishNativeOutputMode(full);
                 });
             })){
-                cancelNativeOutputMode();outputFullscreen_=false;outputTarget_={};outputGathered_=false;
+                cancelNativeOutputMode();outputFullscreen_=false;outputTarget_={};activeScreen_.reset();outputGathered_=false;
                 outputMessage(QStringLiteral("송출창 전체화면 상태 확인 실패"));return false;
             }
             if(fullscreen){beginNativeOutputMode();output_->showFullScreen();}
@@ -1517,7 +1544,7 @@ private:
         // This avoids relying on asynchronous native fullscreen migration.
 #ifdef Q_OS_MACOS
         if(nativeModePending_||nativeFullscreen_){
-            pendingGather_=pinned;beginNativeOutputClose();return true;
+            pendingGather_=pinned;pendingGatherScreen_=*it;beginNativeOutputClose();return true;
         }
 #endif
         stopOutputImmediately();
@@ -1663,8 +1690,8 @@ private:
             if(monitorResolution_.ready())monitorChoice_.token=monitorResolution_.token;
             else monitorChoice_.requireConfirmation=true;
         }
-        refreshMonitorLabel();
         validateOutputTarget();
+        refreshMonitorLabel();
     }
     QString monitorDescription()const{
         for(int i=0;i<screenInventory_.size();++i)if(monitorResolution_.ready()&&screenInventory_[i].token==monitorResolution_.token)
@@ -2120,6 +2147,12 @@ private:
         timing_.observeGap(dt*1000,wasPlaying);
         QElapsedTimer stage;stage.start();TickTiming::Stages stages{};
         auto measure=[&](size_t index){stages[index]=stage.nsecsElapsed()/1e6;stage.restart();};
+        // Qt screen signals are the primary path. Low-frequency inventory
+        // reconciliation also catches changed metadata without a signal.
+        if(output_&&output_->isVisible()){
+            screenAuditElapsed_+=dt;
+            if(screenAuditElapsed_>=1.0){screenAuditElapsed_=0;refreshScreenInventory();}
+        }else screenAuditElapsed_=0;
         playback_.advance(dt);measure(0);
         pollLayout();finishRecovery(false);measure(1);
         if(followEditorToggle_->isChecked()&&(wasPlaying||playback_.mode()!=Playback::Mode::Paused)){
@@ -2160,6 +2193,8 @@ private:
     QPushButton *monitorButton_=nullptr;QHash<QScreen*,quint64> screenTokens_;QSet<QScreen*> removedScreens_;quint64 nextScreenToken_=0;
     QVector<output::ScreenInfo> screenInventory_;output::Selection monitorChoice_;output::Resolution monitorResolution_;
     QPushButton *fullscreenButton_=nullptr,*gatherButton_=nullptr;QLabel *outputNotice_=nullptr;output::Selection outputTarget_;
+    std::optional<output::ScreenInfo> activeScreen_,pendingGatherScreen_;
+    quint64 outputFaultCount_=0;double screenAuditElapsed_=0;
     QRect normalOutputBounds_;bool outputFullscreen_=false,outputTransition_=false,outputGathered_=false;
     bool nativeModePending_=false,nativeFullscreen_=false,nativeClosePending_=false;
     std::optional<output::Selection> pendingGather_;
@@ -3805,6 +3840,47 @@ int Lab::integration(QTextStream &log){
             {QSettings settings(ini,QSettings::IniFormat);check(!readMarkerVisibility(settings),"hidden preference restored");applyMarkerVisibility(readMarkerVisibility(settings));settings.setValue("OutputMarkersV1/visibility","invalid");settings.sync();check(!readMarkerVisibility(settings),"invalid preference defaults hidden");}
             check(until([&]{return bright()==0;})&&snapshot_==singleSnapshot&&scriptDigest()==singleDigest,"hidden restored actual pixels without reflow or source change");
             stopOutput();log<<"MARKER_MANAGEMENT_PASS insertion=1 undo=1 occurrence=1 local_preference=1 pixels=1\n";log.flush();
+        }
+
+        // Active output contract: actual native windows, simulated metadata
+        // changes and render-error signals; not a physical cable test.
+        {
+            txt::Script fixture;fixture.text=QStringLiteral("송출 안전 검사 ABC\n")+QString(500,u'가')+QStringLiteral("\n마지막");
+            check(replaceDraft(fixture,false,allow,why)&&waitLayout()&&startOutput()&&renderReady()&&activeScreen_,"active screen contract established");
+            const auto digest=scriptDigest();const auto rev=revision_;const auto target=activeScreen_->token;
+            const auto preference=output::serialize(monitorChoice_);
+            auto change=[&](output::ActiveChange expected,auto mutate){
+                check(activeScreen_&&output_->isVisible(),"active contract before simulated change");
+                auto it=std::find_if(screenInventory_.begin(),screenInventory_.end(),[&](const auto &screen){return screen.token==target;});
+                if(it==screenInventory_.end())throw std::runtime_error("active test screen missing");
+                mutate(*it);
+                check(output::activeChange(*activeScreen_,screenInventory_)==expected,"simulated active change classification");
+                const auto session=outputSession_,faults=outputFaultCount_;
+                playback_.pause();playback_.seek(0);playback_.setSpeed(10);playback_.toggle();
+                validateOutputTarget();
+                check(!output_->isVisible()&&playback_.mode()==Playback::Mode::Paused&&outputFaultCount_==faults+1&&!activeScreen_&&!pendingGather_,"active change hides output pauses and clears restart intent");
+                refreshScreenInventory();
+                check(!output_->isVisible()&&outputSession_==session&&scriptDigest()==digest&&revision_==rev&&output::serialize(monitorChoice_)==preference,"topology reconciliation never restarts or modifies source/preference");
+                check(startOutput()&&renderReady()&&activeScreen_&&outputSession_==session+1,"explicit restart obtains new screen contract");
+            };
+            change(output::ActiveChange::Geometry,[](auto &screen){screen.geometry.translate(17,0);});
+            change(output::ActiveChange::Scale,[](auto &screen){screen.scale=screen.scale>0?screen.scale+0.5:1.0;});
+            change(output::ActiveChange::Refresh,[](auto &screen){screen.refreshHz=screen.refreshHz>0?screen.refreshHz+10:60;});
+            auto it=std::find_if(screenInventory_.begin(),screenInventory_.end(),[&](const auto &screen){return screen.token==target;});
+            if(it==screenInventory_.end())throw std::runtime_error("work area test screen missing");
+            it->availableGeometry.adjust(0,0,0,-1);const auto unchangedSession=outputSession_;
+            validateOutputTarget();check(output_->isVisible()&&outputSession_==unchangedSession,"work area change preserves active session");
+            refreshScreenInventory();
+            // Explicit signal injection validates queued GUI safety handler
+            // and session guard, without pretending to break a real GPU.
+            const auto faults=outputFaultCount_;
+            emit output_->sceneGraphError(QQuickWindow::ContextNotAvailable,QStringLiteral("simulated CI context error"));
+            check(until([&]{return !output_->isVisible();})&&outputFaultCount_==faults+1&&playback_.mode()==Playback::Mode::Paused,"queued render error stops active output");
+            check(startOutput()&&renderReady(),"explicit restart after simulated render error");
+            emit output_->sceneGraphError(QQuickWindow::ContextNotAvailable,QStringLiteral("simulated stale CI context error"));
+            stopOutput();check(startOutput()&&renderReady(),"new session after queued old render error");
+            check(output_->isVisible()&&outputFaultCount_==faults+1&&revision_==rev&&scriptDigest()==digest,"stale renderer error cannot stop newer session");
+            stopOutput();log<<"OUTPUT_ACTIVE_SAFETY_PASS simulated_topology=1 simulated_render_error=1 physical_hotplug=pending faults="<<outputFaultCount_<<"\n";log.flush();
         }
 
         // Destructor cancels and joins in-flight worker; CI process exit is the final check.
