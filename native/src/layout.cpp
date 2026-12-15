@@ -174,6 +174,12 @@ int Snapshot::anchorAt(double y) const {
 }
 double Snapshot::rowScrollFor(int offset) const{return rows.isEmpty()?0:scrollForContentY(rows[rowForOffset(*this,offset)].y);}
 double Snapshot::positionFor(int offset) const{return std::clamp(rowScrollFor(offset),0.0,end);}
+std::optional<double> Snapshot::markerPositionFor(int offset) const{
+    if(rows.isEmpty()||offset<0)return {};
+    const auto &row=rows[rowForOffset(*this,offset)];
+    if(row.blank||offset<row.offset||qint64(offset)>=qint64(row.offset)+row.length)return {};
+    return std::clamp(row.y,0.0,end);
+}
 double Snapshot::rowHeightFor(int offset) const{return rows.isEmpty()?0:rows[rowForOffset(*this,offset)].height;}
 double Snapshot::step(double y,int direction) const {
     const double delta=startY()-leadY();

@@ -83,6 +83,8 @@ struct Snapshot {
     const PreparedRow *preparedTexture(int row) const;
     int anchorAt(double y) const;
     double positionFor(int offset) const;
+    // Marker navigation places the source row at startY, not leadY.
+    std::optional<double> markerPositionFor(int offset) const;
     double rowHeightFor(int offset) const;
     double step(double y,int direction) const;
     std::pair<int,int> visibleRange(double top,double bottom) const;

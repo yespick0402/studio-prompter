@@ -1,4 +1,7 @@
 #include "layout.hpp"
+#include "marker_layout.hpp"
+#include <QTextCursor>
+#include <QColor>
 #include "async_layout.hpp"
 #include "document.hpp"
 #include <QGuiApplication>
@@ -98,6 +101,52 @@ int main(int argc,char **argv){
         for(int i=0;i<plan->spans.size();++i)if(!assembly.blockReady(i))assembly.add(rasterizeBlocks(plan,i,1));
         auto complete=assembly.finish();
         check(sameRows(*complete,*shaped)&&complete->end==shaped->end,"staged asymmetric raster equals full build");
+        // Marker source offsets and hidden glyphs use the original shared
+        // row geometry. Test real text raster, not just formatting metadata.
+        QTextDocument cues;cues.setDefaultFont(font);
+        const auto cueText=QStringLiteral("앞 ABC #12 뒤 DEF #003 끝\n#456\n\n")+QString(140,u'가')+QStringLiteral(" #99 끝\n마지막");
+        cues.setPlainText(cueText);
+        QTextCursor format(&cues);format.setPosition(cueText.indexOf("#12"));format.setPosition(cueText.indexOf("#12")+2,QTextCursor::KeepAnchor);
+        QTextCharFormat decorated;decorated.setForeground(QColor("#FFFF0000"));decorated.setBackground(QColor("#FF223344"));decorated.setFontUnderline(true);decorated.setFontStrikeOut(true);format.mergeCharFormat(decorated);
+        auto cueInput=captureLayout(cues);cueInput.outputGeometry=g;
+        auto visibleCue=buildLayout(cueInput,20);
+        const auto firstCue=cueText.indexOf("#12"),onlyCue=cueText.indexOf("#456"),wrappedCue=cueText.indexOf("#99");
+        const auto markerPos=visibleCue->markerPositionFor(wrappedCue);
+        check(markerPos&&close(*markerPos,visibleCue->rowScrollFor(wrappedCue)-(visibleCue->startY()-visibleCue->leadY()))&&close(*markerPos+visibleCue->shiftAt(*markerPos),visibleCue->startY()),"marker row aligns to custom start instead of lead");
+        check(!visibleCue->markerPositionFor(-1)&&!visibleCue->markerPositionFor(cueText.size())&&!visibleCue->markerPositionFor(cueText.indexOf("\n\n")+1),"invalid and blank offsets rejected");
+        auto hiddenInput=cueInput;
+        for(auto &b:hiddenInput.blocks)b=markers::hiddenBlock(b);
+        auto hiddenCue=buildLayout(hiddenInput,21);
+        check(markers::sameRowGeometry(*visibleCue,*hiddenCue),"hidden markers preserve exact source row and span geometry");
+        check(cues.toPlainText()==cueText&&cueInput.blocks[0].text==hiddenInput.blocks[0].text&&!cueInput.blocks[0].sameRasterContent(hiddenInput.blocks[0]),"hide creates value copy without changing text");
+        const auto onlyRow=visibleCue->spans[1].first;
+        auto anyInk=[](const QImage &image){if(image.isNull())return false;for(int y=0;y<image.height();++y){const auto *p=reinterpret_cast<const QRgb*>(image.constScanLine(y));for(int x=0;x<image.width();++x)if(p[x]!=0)return true;}return false;};
+        check(anyInk(visibleCue->rows[onlyRow].image(960))&&!anyInk(hiddenCue->rows[onlyRow].image(960)),"marker-only line loses every glyph without losing row height");
+        bool changedCue=false,ordinaryExact=true;
+        const auto index=markers::Index::scan(cueText);
+        for(int i=0;i<visibleCue->rows.size();++i){
+            const auto &row=visibleCue->rows[i];bool has=false;
+            for(const auto &m:index.entries())has|=m.offset<row.offset+row.length&&m.offset+m.length>row.offset;
+            if(has)changedCue|=row.raster!=hiddenCue->rows[i].raster;
+            else ordinaryExact&=row.raster==hiddenCue->rows[i].raster;
+        }
+        check(changedCue&&ordinaryExact,"only rows intersecting marker tokens can change pixels");
+        const auto &firstBlock=hiddenInput.blocks[0];
+        bool covered=true;for(int offset=firstCue;offset<firstCue+3;++offset){
+            bool found=false;
+            for(const auto &f:firstBlock.formats)if(offset>=firstBlock.offset+f.start&&offset<firstBlock.offset+f.start+f.length)
+                found|=f.format.foreground().color().alpha()==0&&f.format.background().color().alpha()==0&&!f.format.fontUnderline()&&!f.format.fontStrikeOut()&&!f.format.fontOverline();
+            covered&=found;
+        }
+        check(covered,"marker crossing style boundaries hides foreground background and decoration");
+        QTextDocument plainCue;QFont mono(QStringLiteral("monospace"));mono.setStyleHint(QFont::Monospace);mono.setPixelSize(30);plainCue.setDefaultFont(mono);
+        plainCue.setPlainText(QStringLiteral("ABC #12 DEF #34 GHI"));
+        const auto one=captureLayout(plainCue);auto masked=one;masked.blocks[0]=markers::hiddenBlock(masked.blocks[0]);
+        const auto beforeMask=buildLayout(one,22),afterMask=buildLayout(masked,23);
+        check(markers::sameRowGeometry(*beforeMask,*afterMask)&&anyInk(afterMask->rows.front().image(960))&&beforeMask->rows.front().raster!=afterMask->rows.front().raster,"inline multiple markers retain ordinary text and shared geometry");
+        check(markers::hiddenBlock(cueInput.blocks.back()).sameContent(cueInput.blocks.back()),"marker-free block exact no-op");
+        std::cout<<"MARKER_LAYOUT_CORE_PASS hidden_geometry=1 source_unchanged=1 activation=gated\n";
+
         // Large actual asynchronous priority build, bounded reference width.
         QTextDocument large;large.setDefaultFont(font);
         QString text;for(int i=0;i<320;++i)text+=QString(300,u'가')+QStringLiteral(" ABC\n");
