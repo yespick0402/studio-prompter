@@ -1,8 +1,8 @@
-Studio Prompter PRO 2.0 — ENGINE LAB v0.5.19 (PHASE 05-03D1)
+Studio Prompter PRO 2.0 — ENGINE LAB v0.5.20 (PHASE 06-01B)
 핵심 엔진 시험 전용. 실제 방송 및 업무 대본 사용 금지. 정식 배포 아님.
 Windows x64: ZIP 전체를 풀고 PrompterEngineLab.exe 실행. DLL과 platforms 폴더를 분리하지 마십시오. Qt/개발 환경 설치 불필요. Microsoft Visual C++ v14 x64 런타임이 없는 PC는 Microsoft 공식 재배포 패키지 설치 필요: https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist
 macOS: Apple Silicon, macOS 14.4 이상. ZIP 전체를 풀고 PrompterEngineLab.app 실행. ad-hoc 서명(Developer ID/공증 없음). Gatekeeper 경고가 발생할 수 있으며 시스템 보안 기능 전체 해제 금지.
-기존 앱 변경 없음. 시험 앱은 대본 저장·복구·프리셋·완전한 UI 미구현.
+기존 앱 변경 없음. 대본 저장·복구 구현 완료. 실제 모니터 송출, 프리셋 및 최종 UI는 후속 단계.
 MANIFEST.json은 파일별 SHA-256 및 상대 심볼릭 링크 기록. ZIP SHA-256 별도 제공.
 Qt 6.12.1 동적 링크. Qt/제3자 고지와 소스 안내는 QT_NOTICES 및 THIRD_PARTY_NOTICES.txt 참조.
 
@@ -85,3 +85,5 @@ PHASE 05-04C2: normal launch uses an exclusive app-local recovery slot and a 10-
 PHASE 05-04C3: packaged child process real timer checkpoint, force-kill and fresh process restore; stale lock and original sentinel verified. Recovery cost and frame callbacks sampled on 100k mixed text, follow off/on. Metrics are diagnostic, not physical FPS acceptance; synchronous capture/validation/I/O unchanged pending measured evidence.
 
 PHASE 05-04C4: recovery value extraction stays on document owner thread, encoding/hash/validation/file I/O move to a single async writer. New edit revisions cannot be acknowledged by stale completion; guarded cleanup drains writer. Reset frame meters for separate equal 1500ms windows; report GUI capture, worker encode and I/O separately. Physical FPS not certified.
+
+PHASE 06-01B: Qt monitor inventory, automatic secondary preference, explicit safe choice, local preference persistence. Logical dimensions and scale, not asserted physical pixels. Missing/ambiguous/weak remembered targets require confirmation. Monitor menu disabled while test output is active. Existing test window is still windowed and not routed to selection; actual output routing/fullscreen next 06-01C. Earlier notes are historical.

@@ -2,6 +2,7 @@
 #include "script_document.hpp"
 #include "script_file.hpp"
 #include "script_recovery.hpp"
+#include "output_screen.hpp"
 #include "layout.hpp"
 #include "playback.hpp"
 #include "surface.hpp"
@@ -51,6 +52,8 @@
 #include <QComboBox>
 #include <QLineEdit>
 #include <QScreen>
+#include <QHash>
+#include <QSet>
 #include <QSignalBlocker>
 #include <QMessageBox>
 #include <QFileDialog>
@@ -272,7 +275,7 @@ private:
 class Lab final : public QWidget {
 public:
     Lab(){
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.19"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.20"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *header=new QHBoxLayout;header->setSpacing(7);main->addLayout(header);
@@ -296,6 +299,8 @@ public:
             auto *b=new QPushButton(a->text());b->setObjectName(a->objectName()+"Button");header->addWidget(b);connect(b,&QPushButton::clicked,a,&QAction::trigger);
         }
         auto *settingsButton=new QPushButton(QStringLiteral("설정"));settingsButton->setObjectName("productSettings");header->addWidget(settingsButton);
+        monitorButton_=new QPushButton(QStringLiteral("모니터"));monitorButton_->setObjectName("outputMonitor");monitorButton_->setFixedWidth(104);header->addWidget(monitorButton_);
+        connect(monitorButton_,&QPushButton::clicked,this,[this]{showMonitorMenu();});
         auto *output=new QPushButton(QStringLiteral("송출 테스트창"));output->setObjectName("output");output->setProperty("primary",true);header->addWidget(output);
         auto *top=new QHBoxLayout;top->setSpacing(6);main->addLayout(top);
         auto *undoButton=new QPushButton(QStringLiteral("↶"));undoButton->setObjectName("undoEdit");undoButton->setToolTip(QStringLiteral("실행 취소 · Ctrl/Cmd+Z"));undoButton->setAccessibleName(QStringLiteral("실행 취소"));undoButton->setEnabled(false);top->addWidget(undoButton);
@@ -497,6 +502,7 @@ public:
             options();outSurface_->setPosition(displayPosition_);output_->show();
         });
         connect(timeline_,&QSlider::valueChanged,this,[this](int v){pendingFollow_=-1;playback_.seek(playback_.end()*v/10000.0);syncEditorFromPreview();refreshDisplay();});
+        initializeScreenInventory();
         refreshToolbar();applyPromptBackground(Qt::black);markFileClean();
         connect(&recoveryTimer_,&QTimer::timeout,this,[this]{if(!QApplication::activeModalWidget())checkpointRecovery();});
         setFocusPolicy(Qt::StrongFocus);qApp->installEventFilter(this);
@@ -941,13 +947,129 @@ private:
         if(auto *b=viewModes_->button(mode))b->setChecked(true);
         setFocus();
     }
+    static bool isolatedRun(){
+        const auto args=QCoreApplication::arguments();
+        return args.contains("--integration")||args.contains("--smoke")||args.contains("--recovery-probe");
+    }
+    static output::Selection readMonitorChoice(QSettings &settings){
+        return output::deserialize(settings.value("OutputMonitorV1/preference","auto").toString());
+    }
+    static bool writeMonitorChoice(QSettings &settings,const output::Selection &choice){
+        settings.setValue("OutputMonitorV1/preference",output::serialize(choice));settings.sync();
+        return settings.status()==QSettings::NoError;
+    }
+    void initializeScreenInventory(){
+        if(!isolatedRun()){QSettings settings;monitorChoice_=readMonitorChoice(settings);}
+        connect(qApp,&QGuiApplication::screenAdded,this,[this](QScreen *screen){removedScreens_.remove(screen);refreshScreenInventory();});
+        connect(qApp,&QGuiApplication::screenRemoved,this,[this](QScreen *screen){
+            removedScreens_.insert(screen);screenTokens_.remove(screen);
+            QObject::disconnect(screen,nullptr,this,nullptr);
+            refreshScreenInventory();
+        });
+        connect(qApp,&QGuiApplication::primaryScreenChanged,this,[this](QScreen *){refreshScreenInventory();});
+        refreshScreenInventory();
+    }
+    void refreshScreenInventory(){
+        QVector<output::ScreenInfo> inventory;QSet<QScreen*> live;
+        for(auto *screen:QGuiApplication::screens()){
+            if(!screen||removedScreens_.contains(screen))continue;
+            live.insert(screen);
+            if(!screenTokens_.contains(screen)){
+                screenTokens_.insert(screen,++nextScreenToken_);
+                const auto changed=[this]{refreshScreenInventory();};
+                connect(screen,&QScreen::geometryChanged,this,changed);
+                connect(screen,&QScreen::availableGeometryChanged,this,changed);
+                connect(screen,&QScreen::logicalDotsPerInchChanged,this,changed);
+                connect(screen,&QScreen::physicalDotsPerInchChanged,this,changed);
+                connect(screen,&QScreen::refreshRateChanged,this,changed);
+            }
+            output::ScreenInfo info;
+            info.token=screenTokens_.value(screen);info.name=screen->name();info.manufacturer=screen->manufacturer();
+            info.model=screen->model();info.serial=screen->serialNumber();
+            info.geometry=screen->geometry();info.availableGeometry=screen->availableGeometry();
+            info.scale=screen->devicePixelRatio();info.refreshHz=screen->refreshRate();
+            info.primary=screen==QGuiApplication::primaryScreen();inventory.append(info);
+        }
+        for(auto it=screenTokens_.begin();it!=screenTokens_.end();){
+            if(!live.contains(it.key()))it=screenTokens_.erase(it);else ++it;
+        }
+        screenInventory_=output::orderedScreens(inventory);
+        monitorResolution_=output::resolve(screenInventory_,monitorChoice_);
+        if(!monitorChoice_.automatic&&!monitorChoice_.token){
+            // A successful persisted strong match is pinned to this live
+            // session. Missing/ambiguous/weak matches require explicit choice
+            // even if a matching monitor later appears.
+            if(monitorResolution_.ready())monitorChoice_.token=monitorResolution_.token;
+            else monitorChoice_.requireConfirmation=true;
+        }
+        refreshMonitorLabel();
+    }
+    QString monitorDescription()const{
+        for(int i=0;i<screenInventory_.size();++i)if(monitorResolution_.ready()&&screenInventory_[i].token==monitorResolution_.token)
+            return (monitorChoice_.automatic?QStringLiteral("자동 선택 · "):QStringLiteral("직접 선택 · "))+output::label(screenInventory_[i],i+1);
+        switch(monitorResolution_.state){
+        case output::SelectionState::NoScreen:return QStringLiteral("사용 가능한 모니터 없음");
+        case output::SelectionState::Missing:return QStringLiteral("선택한 모니터 연결 해제 · 다시 선택하세요");
+        case output::SelectionState::Ambiguous:return QStringLiteral("모니터 식별 정보 중복 · 다시 선택하세요");
+        case output::SelectionState::Confirm:return QStringLiteral("이전 모니터 확인 필요 · 다시 선택하세요");
+        default:return QStringLiteral("모니터 선택 필요");
+        }
+    }
+    void refreshMonitorLabel(){
+        if(!monitorButton_)return;
+        QString text=QStringLiteral("모니터 확인");
+        for(int i=0;i<screenInventory_.size();++i)if(monitorResolution_.ready()&&screenInventory_[i].token==monitorResolution_.token){
+            text=(monitorChoice_.automatic?QStringLiteral("자동 · "):QStringLiteral("선택 · "))+QString::number(i+1)+QStringLiteral("번");break;
+        }
+        monitorButton_->setText(text);
+        monitorButton_->setToolTip(monitorDescription()+QStringLiteral("\n다음 송출 기능에서 적용됩니다. 현재 송출 테스트창은 기존 창모드입니다."));
+        monitorButton_->setAccessibleName(QStringLiteral("송출 대상 모니터 · ")+text);
+    }
+    bool selectMonitor(quint64 token){
+        if(output_&&output_->isVisible())return false;
+        refreshScreenInventory();
+        output::Selection next;
+        if(token){
+            const auto it=std::find_if(screenInventory_.cbegin(),screenInventory_.cend(),[&](const auto &s){return s.token==token;});
+            if(it==screenInventory_.cend())return false;
+            next=output::choose(*it);
+            if(!output::resolve(screenInventory_,next).ready())return false;
+        }
+        monitorChoice_=next;refreshScreenInventory();
+        if(!isolatedRun()){
+            QSettings settings;
+            if(!writeMonitorChoice(settings,monitorChoice_))monitorButton_->setToolTip(monitorDescription()+QStringLiteral("\n선택 기억 실패 · 현재 실행 중에만 유지됩니다."));
+        }
+        return true;
+    }
+    void showMonitorMenu(){
+        if(output_&&output_->isVisible())return;
+        refreshScreenInventory();
+        QMenu menu(this);menu.setToolTipsVisible(true);
+        auto *automatic=menu.addAction(QStringLiteral("자동 선택 (보조 모니터 우선)"));automatic->setCheckable(true);automatic->setChecked(monitorChoice_.automatic);
+        automatic->setData(QVariant::fromValue<qulonglong>(0));menu.addSeparator();
+        for(int i=0;i<screenInventory_.size();++i){
+            const auto &screen=screenInventory_[i];
+            QString name=output::label(screen,i+1);name.replace("&","&&");
+            auto *action=menu.addAction(name);action->setCheckable(true);
+            action->setChecked(!monitorChoice_.automatic&&monitorResolution_.ready()&&monitorResolution_.token==screen.token);
+            action->setData(QVariant::fromValue<qulonglong>(screen.token));
+        }
+        menu.addSeparator();auto *notice=menu.addAction(QStringLiteral("현재는 모니터 선택만 지원 · 실제 송출 연결은 다음 단계"));notice->setEnabled(false);
+        if(auto *action=menu.exec(monitorButton_->mapToGlobal(QPoint(0,monitorButton_->height())))){
+            if(action->data().isValid()&&!selectMonitor(action->data().toULongLong()))
+                QMessageBox::warning(this,QStringLiteral("모니터 선택 실패"),QStringLiteral("모니터 연결 상태가 변경되었습니다. 다시 선택하세요."));
+        }
+    }
     void showProductSettings(){
         QDialog dialog(this);dialog.setWindowTitle(QStringLiteral("환경설정"));dialog.resize(580,380);
         auto *layout=new QVBoxLayout(&dialog);auto *tabs=new QTabWidget;layout->addWidget(tabs,1);
         auto page=[&](const QString &title,const QString &description){
             auto *w=new QWidget;auto *v=new QVBoxLayout(w);auto *l=new QLabel(description);l->setWordWrap(true);v->addWidget(l);v->addStretch();tabs->addTab(w,title);return v;
         };
-        page(QStringLiteral("화면·송출"),QStringLiteral("모니터 선택, 화면 비율, 여백, 리드선 상세 및 마커는 PHASE 06에서 구현합니다."));
+        refreshScreenInventory();
+        auto *screensPage=page(QStringLiteral("화면·송출"),QStringLiteral("상단 모니터 메뉴에서 대상 장치를 선택할 수 있습니다. 실제 송출창 연결과 전체화면은 다음 단계입니다."));
+        auto *screenDetail=new QLabel(monitorDescription());screenDetail->setTextFormat(Qt::PlainText);screenDetail->setWordWrap(true);screensPage->insertWidget(1,screenDetail);
         auto *keys=page(QStringLiteral("재생·단축키"),QStringLiteral("현재 검증된 줄 이동 설정을 사용할 수 있습니다. 전체 단축키는 PHASE 07에서 구현합니다."));
         auto *line=new QPushButton(QStringLiteral("줄 이동 설정"));line->setObjectName("lineSettings");keys->insertWidget(1,line);connect(line,&QPushButton::clicked,this,[this]{editLineKeys();});
         page(QStringLiteral("프리셋"),QStringLiteral("사용자 프리셋 관리, 기본 지정 및 TXT 입출력은 PHASE 07에서 구현합니다."));
@@ -1119,6 +1241,7 @@ private:
         if(speed_->value()!=value)speed_->setValue(value);
         const QString label=playback_.mode()==Playback::Mode::Paused?QStringLiteral("재생"):QStringLiteral("정지");
         if(play_->text()!=label)play_->setText(label);
+        if(monitorButton_){const bool allowed=!output_||!output_->isVisible();if(monitorButton_->isEnabled()!=allowed)monitorButton_->setEnabled(allowed);}
         if(auto *button=findChild<QPushButton*>("output")){
             const auto text=output_&&output_->isVisible()?QStringLiteral("송출 테스트 종료"):QStringLiteral("송출 테스트창");
             if(button->text()!=text)button->setText(text);
@@ -1298,6 +1421,8 @@ private:
     QList<int> splitSizes_;int workspaceMode_=0;
     LineKeys lineKeys_;QLabel *keyHint_=nullptr;bool syncing_=false;int pendingFollow_=-1;double followElapsed_=0;
     EditorZoomView *editorView_=nullptr;ScriptEdit *editor_=nullptr;Surface *preview_=nullptr,*outSurface_=nullptr;QPushButton *play_=nullptr;QSpinBox *speed_=nullptr;QSlider *timeline_=nullptr;QLabel *status_=nullptr;QPlainTextEdit *metrics_=nullptr;QQuickWindow *previewWindow_=nullptr;
+    QPushButton *monitorButton_=nullptr;QHash<QScreen*,quint64> screenTokens_;QSet<QScreen*> removedScreens_;quint64 nextScreenToken_=0;
+    QVector<output::ScreenInfo> screenInventory_;output::Selection monitorChoice_;output::Resolution monitorResolution_;
     quint64 outputSession_=0;std::unique_ptr<QQuickWindow> output_;SnapshotPtr snapshot_;Playback playback_;QElapsedTimer clock_;QTimer timer_;
     SnapshotPtr displaySnapshot_,priorityView_;double displayPosition_=0,firstViewportMs_=0,firstSceneMs_=0,viewportHoldMs_=0;
     int viewportHolds_=0;bool holdingViewport_=false;QElapsedTimer holdClock_;
@@ -2244,6 +2369,28 @@ int Lab::integration(QTextStream &log){
             check(replaceDraft(txt::Script{},false,allow,why)&&!recoveryJob_.valid()&&recovery_->read().state==txt::RecoveryState::Missing,"confirmed replacement drains writer before clearing checkpoint");
             recoveryTimer_.stop();recovery_.reset();recoveryRoot_.clear();
             log<<"RECOVERY_PERFORMANCE_EVIDENCE_PASS samples=2 physical_gate=pending\n";log.flush();
+        }
+
+        // PHASE06-01B: enumerate actual Qt screens on the hosted desktop.
+        // Routing stays on the existing test window until 06-01C.
+        {
+            refreshScreenInventory();
+            check(!screenInventory_.isEmpty()&&monitorResolution_.ready()&&monitorChoice_.automatic&&monitorButton_&&monitorButton_->toolTip().contains(QStringLiteral("논리")),"actual Qt monitor inventory and automatic target");
+            if(output_&&output_->isVisible())output_->close();
+            refreshControls();
+            const auto selected=screenInventory_.front().token;const auto originalRevision=revision_;const auto originalPosition=playback_.position();const auto originalDigest=scriptDigest();
+            check(monitorButton_->isEnabled()&&selectMonitor(selected)&&!monitorChoice_.automatic&&monitorResolution_.token==selected,"explicit live monitor choice");
+            check(revision_==originalRevision&&playback_.position()==originalPosition&&scriptDigest()==originalDigest,"monitor preference does not alter document layout or playback");
+            check(!selectMonitor(nextScreenToken_+1)&&monitorResolution_.token==selected,"unknown monitor token rejected without fallback");
+            QTemporaryDir monitorConfig;check(monitorConfig.isValid(),"isolated monitor preference directory");
+            {QSettings settings(monitorConfig.filePath("monitor.ini"),QSettings::IniFormat);check(writeMonitorChoice(settings,monitorChoice_),"persist monitor preference");}
+            {QSettings settings(monitorConfig.filePath("monitor.ini"),QSettings::IniFormat);const auto restored=readMonitorChoice(settings);
+             check(!restored.automatic&&!restored.token&&output::serialize(restored)==output::serialize(monitorChoice_),"monitor preference persists no transient token");}
+            button("output")->click();refreshControls();
+            check(output_&&output_->isVisible()&&!monitorButton_->isEnabled()&&!selectMonitor(0)&&monitorResolution_.token==selected,"monitor change refused while test window active");
+            output_->close();refreshControls();
+            check(monitorButton_->isEnabled()&&selectMonitor(0)&&monitorChoice_.automatic&&monitorResolution_.ready(),"explicit automatic selection restored after close");
+            log<<"OUTPUT_SCREEN_INVENTORY_PASS screens="<<screenInventory_.size()<<" routing=deferred isolated=1\n";log.flush();
         }
 
         // Destructor cancels and joins in-flight worker; CI process exit is the final check.
