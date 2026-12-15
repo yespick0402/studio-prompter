@@ -4,6 +4,7 @@
 #include "script_file.hpp"
 #include "script_recovery.hpp"
 #include "output_screen.hpp"
+#include "output_power.hpp"
 #ifdef Q_OS_MACOS
 #include "output_fullscreen_mac.hpp"
 #endif
@@ -439,7 +440,7 @@ class Lab final : public QWidget {
 public:
     explicit Lab(txt::OutputSchema schema=txt::OutputSchema::Geometry):storageSchema_(schema){
         if(schema==txt::OutputSchema::Geometry)outputGeometry_=output::Geometry{};
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.41"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.42"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *header=new QHBoxLayout;header->setSpacing(7);main->addLayout(header);
@@ -786,12 +787,12 @@ public:
         }
         return 2;
     }
-    ~Lab() override{recoveryTimer_.stop();timer_.stop();if(recoveryJob_.valid())recoveryJob_.wait();qApp->removeEventFilter(this);QObject::disconnect(qApp,nullptr,this,nullptr);if(output_){QObject::disconnect(output_.get(),nullptr,this,nullptr);outSurface_=nullptr;output_.reset();}worker_.cancel();}
+    ~Lab() override{powerWatch_.reset();powerLease_.release();recoveryTimer_.stop();timer_.stop();if(recoveryJob_.valid())recoveryJob_.wait();qApp->removeEventFilter(this);QObject::disconnect(qApp,nullptr,this,nullptr);if(output_){QObject::disconnect(output_.get(),nullptr,this,nullptr);outSurface_=nullptr;output_.reset();}worker_.cancel();}
 protected:
     void closeEvent(QCloseEvent *e) override{
         if(!confirmLeave()){e->ignore();return;}
         if(!clearRecovery()&&QMessageBox::question(this,QStringLiteral("복구 정리 실패"),QStringLiteral("복구 파일을 정리하지 못했습니다. 복구 파일을 유지한 채 종료할까요?"),QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes){e->ignore();return;}
-        recoveryTimer_.stop();playback_.pause();if(output_)output_->close();e->accept();
+        recoveryTimer_.stop();playback_.pause();stopOutputImmediately();e->accept();
     }
     bool eventFilter(QObject *obj,QEvent *event) override{
         // New output controls are scoped to the operator/preview/output
@@ -1390,6 +1391,29 @@ private:
     void outputMessage(const QString &message){
         outputNotice_->setText(message);outputNotice_->setVisible(!message.isEmpty());
     }
+    void releaseOutputPower(){
+        if(!powerLease_.release())outputMessage(QStringLiteral("절전 방지 해제 실패 · 프로그램 종료 후 확인하세요"));
+    }
+    void handlePowerEvent(output::PowerEvent event){
+        const bool interrupt=powerState_.observe(event);
+        if(!interrupt)return;
+        ++powerInterruptEpoch_;
+        if(output_&&output_->isVisible()){
+            failOutput(QStringLiteral("전원/화면/사용자 세션 변경 · 재생 정지 · 직접 재시작"));
+        }
+    }
+    bool acquireOutputPower(){
+        if(!powerWatch_){
+            powerWatch_=output::createPowerWatch(quintptr(winId()),[this](output::PowerEvent event){handlePowerEvent(event);});
+            if(!powerWatch_){outputMessage(QStringLiteral("전원 상태 감지 초기화 실패 · 송출 시작 취소"));return false;}
+        }
+        if(powerState_.blocked()){outputMessage(QStringLiteral("절전/잠금/사용자 세션 상태 확인 필요"));return false;}
+        // Do not reuse a possibly unreleased prior session's request.
+        if(!powerLease_.release()||!powerLease_.acquire()){
+            outputMessage(QStringLiteral("절전 방지 요청 실패 · 송출 시작 취소"));return false;
+        }
+        return true;
+    }
     void stopOutputImmediately(){
         if(markerPending())cancelMarkerInput();
         const bool gathered=outputGathered_;
@@ -1401,7 +1425,7 @@ private:
         }
         outputTarget_={};activeScreen_.reset();pendingGatherScreen_.reset();outputFullscreen_=false;outputGathered_=false;
         if(gathered)outputMessage({});
-        refreshMonitorLabel();refreshControls();
+        releaseOutputPower();refreshMonitorLabel();refreshControls();
     }
     void stopOutput(){
 #ifdef Q_OS_MACOS
@@ -1417,7 +1441,7 @@ private:
         // monitor. The operator decides whether to start again.
         playback_.pause();pendingFollow_=-1;
         {QScopedValueRollback<bool> guard(outputTransition_,true);if(output_)output_->hide();}
-        stopOutputImmediately();++outputFaultCount_;outputMessage(message);
+        stopOutputImmediately();++outputFaultCount_;outputMessage(message+(powerLease_.active()?QStringLiteral(" · 절전 방지 해제 실패"):QString()));
     }
     static QString activeChangeMessage(output::ActiveChange change){
         switch(change){
@@ -1464,6 +1488,8 @@ private:
         const auto info=std::find_if(screenInventory_.cbegin(),screenInventory_.cend(),[&](const auto &s){return s.token==resolved.token;});
         if(!screen||info==screenInventory_.cend()){outputMessage(QStringLiteral("송출 대상 연결 확인 필요"));return false;}
         const auto contract=*info;
+        if(!acquireOutputPower()){playback_.pause();return false;}
+        const auto powerEpoch=powerInterruptEpoch_;
         {
             QScopedValueRollback<bool> transition(outputTransition_,true);
             if(output_)QObject::disconnect(output_.get(),nullptr,this,nullptr);
@@ -1491,7 +1517,7 @@ private:
                 if(!visible&&!outputTransition_){
                     if(outputGathered_)outputMessage({});
                     cancelNativeOutputMode();nativeClosePending_=false;pendingGather_.reset();activeScreen_.reset();pendingGatherScreen_.reset();outputTarget_={};outputFullscreen_=false;outputGathered_=false;
-                    refreshMonitorLabel();refreshControls();
+                    releaseOutputPower();refreshMonitorLabel();refreshControls();
                 }
             });
             outputFullscreen_=fullscreen;
@@ -1516,7 +1542,7 @@ private:
                 });
             })){
                 cancelNativeOutputMode();outputFullscreen_=false;outputTarget_={};activeScreen_.reset();outputGathered_=false;
-                outputMessage(QStringLiteral("송출창 전체화면 상태 확인 실패"));return false;
+                outputMessage(QStringLiteral("송출창 전체화면 상태 확인 실패"));releaseOutputPower();return false;
             }
             if(fullscreen){beginNativeOutputMode();output_->showFullScreen();}
             else output_->show();
@@ -1525,6 +1551,10 @@ private:
             else output_->show();
 #endif
         }
+        if(powerEpoch!=powerInterruptEpoch_||powerState_.blocked()){
+            failOutput(QStringLiteral("송출 시작 중 전원 상태 변경 · 재생 정지"));return false;
+        }
+        if(!output_||!output_->isVisible()){releaseOutputPower();return false;}
         outputMessage(gathered?QStringLiteral("운영 화면으로 모음"):QString{});validateOutputTarget();
         refreshMonitorLabel();refreshControls();return output_&&output_->isVisible();
     }
@@ -2135,6 +2165,8 @@ private:
             .arg(displaySnapshot_?double(displaySnapshot_->preparedBytes)/1048576:0,0,'f',2).arg(displaySnapshot_?displaySnapshot_->preparationMs:0,0,'f',2)
             .arg(preview_->preparedUploads()).arg(outSurface_?outSurface_->preparedUploads():0).arg(preview_->fallbackUploads()).arg(outSurface_?outSurface_->fallbackUploads():0);
         message+=QStringLiteral("\n글자색 변경 줄 배치 재사용: %1문단").arg(snapshot_?snapshot_->planReuseBlocks:0);
+        message+=QStringLiteral("\n송출 절전 방지 요청: %1 · 전원 상태 감시: %2 · 송출 중단 오류 %3회")
+            .arg(powerLease_.active()?QStringLiteral("활성"):QStringLiteral("해제"),powerWatch_?QStringLiteral("등록됨"):QStringLiteral("미등록")).arg(outputFaultCount_);
         if(metrics_->toPlainText()!=message){
             const int v=metrics_->verticalScrollBar()->value(),h=metrics_->horizontalScrollBar()->value();
             metrics_->setPlainText(message);
@@ -2193,6 +2225,8 @@ private:
     QPushButton *monitorButton_=nullptr;QHash<QScreen*,quint64> screenTokens_;QSet<QScreen*> removedScreens_;quint64 nextScreenToken_=0;
     QVector<output::ScreenInfo> screenInventory_;output::Selection monitorChoice_;output::Resolution monitorResolution_;
     QPushButton *fullscreenButton_=nullptr,*gatherButton_=nullptr;QLabel *outputNotice_=nullptr;output::Selection outputTarget_;
+    output::PowerLease powerLease_;std::unique_ptr<output::PowerWatch> powerWatch_;output::PowerState powerState_;
+    quint64 powerInterruptEpoch_=0;
     std::optional<output::ScreenInfo> activeScreen_,pendingGatherScreen_;
     quint64 outputFaultCount_=0;double screenAuditElapsed_=0;
     QRect normalOutputBounds_;bool outputFullscreen_=false,outputTransition_=false,outputGathered_=false;
@@ -3881,6 +3915,49 @@ int Lab::integration(QTextStream &log){
             stopOutput();check(startOutput()&&renderReady(),"new session after queued old render error");
             check(output_->isVisible()&&outputFaultCount_==faults+1&&revision_==rev&&scriptDigest()==digest,"stale renderer error cannot stop newer session");
             stopOutput();log<<"OUTPUT_ACTIVE_SAFETY_PASS simulated_topology=1 simulated_render_error=1 physical_hotplug=pending faults="<<outputFaultCount_<<"\n";log.flush();
+        }
+
+        // Native temporary power request on each actual output session,
+        // synthetic power events test controller behavior, not physical sleep.
+        {
+            using E=output::PowerEvent;
+            output::PowerState state;
+            check(!state.blocked()&&state.observe(E::SystemSleep)&&state.blocked(),"power state sleep blocks");
+            check(state.observe(E::SessionLock)&&state.observe(E::SystemWake)&&state.blocked(),"wake cannot clear lock");
+            check(!state.observe(E::SessionUnlock)&&!state.blocked(),"unlock clears only lock");
+            check(state.observe(E::SessionInactive)&&state.observe(E::DisplaySleep)&&state.blocked(),"independent session and display blocks");
+            check(!state.observe(E::DisplayWake)&&state.blocked()&&!state.observe(E::SessionActive)&&!state.blocked(),"independent power reasons restored");
+            check(!powerLease_.active(),"no idle request outside output");
+            txt::Script fixture;fixture.text=QStringLiteral("전원 안전 검사 ABC\n")+QString(400,u'가')+QStringLiteral("\n마지막");
+            check(replaceDraft(fixture,false,allow,why)&&waitLayout()&&startOutput()&&renderReady()&&powerLease_.active()&&powerWatch_,"actual OS power request and event watch acquired");
+            const auto digest=scriptDigest();const auto rev=revision_;
+            const auto session=outputSession_;playback_.pause();
+            check(powerLease_.active(),"paused output retains temporary request");
+            check(startOutput()&&outputSession_==session&&powerLease_.active(),"duplicate start does not acquire another session");
+            stopOutput();check(!output_->isVisible()&&!powerLease_.active(),"normal stop releases native power request");
+            check(startOutput()&&renderReady()&&powerLease_.active(),"fresh output reacquires request");
+            output_->hide();check(!powerLease_.active(),"native visibility loss releases request");
+            check(startOutput()&&renderReady()&&powerLease_.active(),"explicit restart after native close");
+            auto interrupt=[&](E event,E restore){
+                playback_.pause();playback_.seek(0);playback_.setSpeed(10);playback_.toggle();
+                const auto before=outputSession_,faults=outputFaultCount_;const auto pos=playback_.position();
+                handlePowerEvent(event);
+                check(!output_->isVisible()&&!powerLease_.active()&&playback_.mode()==Playback::Mode::Paused&&playback_.position()==pos&&outputFaultCount_==faults+1,"power event stops pauses and releases");
+                check(!startOutput()&&outputSession_==before&&!powerLease_.active(),"known interrupted state rejects start");
+                handlePowerEvent(restore);
+                check(!output_->isVisible()&&outputSession_==before&&!powerLease_.active()&&scriptDigest()==digest&&revision_==rev,"wake unlock or restore never restarts");
+                check(startOutput()&&renderReady()&&powerLease_.active(),"explicit restart after power state restored");
+            };
+            interrupt(E::SystemSleep,E::SystemWake);interrupt(E::SessionLock,E::SessionUnlock);
+            interrupt(E::SessionInactive,E::SessionActive);interrupt(E::DisplaySleep,E::DisplayWake);
+            handlePowerEvent(E::SystemWake);
+            check(!output_->isVisible()&&!powerLease_.active(),"wake with missed sleep event still stops");
+            check(startOutput()&&renderReady()&&powerLease_.active(),"explicit restart after wake");
+            const auto faults=outputFaultCount_;
+            emit output_->sceneGraphError(QQuickWindow::ContextNotAvailable,QStringLiteral("simulated CI power cleanup"));
+            check(until([&]{return !output_->isVisible();})&&!powerLease_.active()&&outputFaultCount_==faults+1,"renderer error releases native power request");
+            check(scriptDigest()==digest&&revision_==rev,"power lifecycle preserves document");
+            log<<"OUTPUT_POWER_PASS native_request=1 native_watch=1 release=1 simulated_events=1 physical_sleep_lock=pending\n";log.flush();
         }
 
         // Destructor cancels and joins in-flight worker; CI process exit is the final check.
