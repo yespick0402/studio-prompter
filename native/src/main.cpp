@@ -55,6 +55,9 @@
 #include <QAbstractSpinBox>
 #include <QComboBox>
 #include <QLineEdit>
+#include <QInputDialog>
+#include <QListView>
+#include <QAbstractListModel>
 #include <QScreen>
 #include <QCursor>
 #include <QHash>
@@ -406,11 +409,37 @@ private:
     QDoubleSpinBox *ml_=nullptr,*mr_=nullptr,*mt_=nullptr,*mb_=nullptr,*pos_=nullptr,*startPos_=nullptr,*thickness_=nullptr;
     QCheckBox *visible_=nullptr;QLineEdit *color_=nullptr;QLabel *effective_=nullptr,*status_=nullptr;
 };
+// Virtual list: store source and index, not one widget/string per marker.
+class MarkerListModel final : public QAbstractListModel {
+public:
+    MarkerListModel(QString source,markers::Index index,QObject *parent=nullptr)
+        :QAbstractListModel(parent),source_(std::move(source)),index_(std::move(index)){}
+    int rowCount(const QModelIndex &parent={})const override{return parent.isValid()?0:int(index_.entries().size());}
+    QVariant data(const QModelIndex &row,int role=Qt::DisplayRole)const override{
+        if(!row.isValid()||row.row()<0||row.row()>=rowCount())return {};
+        const auto &m=index_.entries()[row.row()];
+        if(role==Qt::UserRole)return m.offset;
+        if(role!=Qt::DisplayRole&&role!=Qt::ToolTipRole)return {};
+        const int begin=std::max(0,m.offset-28);
+        const int end=std::min(int(source_.size()),m.offset+m.length+48);
+        auto context=source_.mid(begin,std::min(120,end-begin));context.replace(u'\n',u' ');
+        auto number=m.number.left(64);if(m.number.size()>64)number+=QStringLiteral("…");
+        const int count=index_.count(m.number);
+        return QStringLiteral("#%1 · 위치 %2%3 · %4").arg(number).arg(m.offset+1)
+            .arg(count>1?QStringLiteral(" · 중복 %1개").arg(count):QString()).arg(context);
+    }
+    std::optional<markers::Marker> occurrence(const QModelIndex &row)const{
+        if(row.model()!=this||row.row()<0||row.row()>=rowCount())return {};
+        return index_.entries()[row.row()];
+    }
+private:
+    QString source_;markers::Index index_;
+};
 class Lab final : public QWidget {
 public:
     explicit Lab(txt::OutputSchema schema=txt::OutputSchema::Geometry):storageSchema_(schema){
         if(schema==txt::OutputSchema::Geometry)outputGeometry_=output::Geometry{};
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.39"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.40"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *header=new QHBoxLayout;header->setSpacing(7);main->addLayout(header);
@@ -461,6 +490,10 @@ public:
         auto *pasteRich=new QPushButton(QStringLiteral("서식 유지"));pasteRich->setObjectName("pasteRich");pasteRich->setToolTip(QStringLiteral("지원하는 문자 서식만 가져옵니다. 표·이미지·링크·외부 문단 설정은 가져오지 않습니다."));extra->addWidget(pasteRich);
         connect(pastePlain,&QPushButton::clicked,this,[this]{if(workspaceMode_==2)setWorkspaceMode(0);editor_->pasteClipboard(false);});
         connect(pasteRich,&QPushButton::clicked,this,[this]{if(workspaceMode_==2)setWorkspaceMode(0);editor_->pasteClipboard(true);});
+        auto *insertMarker=new QPushButton(QStringLiteral("# 마커 삽입"));insertMarker->setObjectName("insertMarker");extra->addWidget(insertMarker);
+        auto *markerList=new QPushButton(QStringLiteral("마커 목록"));markerList->setObjectName("markerList");extra->addWidget(markerList);
+        connect(insertMarker,&QPushButton::clicked,this,[this]{showMarkerInsert();});
+        connect(markerList,&QPushButton::clicked,this,[this]{showMarkerList();});
         extra->addStretch();
         // Dedicated full-width status row; no competition with color buttons.
         auto *mixed=new QLabel;mixed->setObjectName("mixedFormat");mixed->setTextFormat(Qt::PlainText);
@@ -656,6 +689,7 @@ public:
         initializeScreenInventory();
         refreshToolbar();applyPromptBackground(Qt::black);markFileClean();
         connect(&recoveryTimer_,&QTimer::timeout,this,[this]{if(!QApplication::activeModalWidget()||geometrySettingsOpen_)checkpointRecovery();});
+        if(!isolatedRun()){QSettings settings;showOutputMarkers_=readMarkerVisibility(settings);}
         setFocusPolicy(Qt::StrongFocus);qApp->installEventFilter(this);
         connect(qApp,&QApplication::focusChanged,this,[this](QWidget *,QWidget *){if(markerPending())cancelMarkerInput();});
         connect(qApp,&QGuiApplication::focusWindowChanged,this,[this](QWindow *){if(markerPending())cancelMarkerInput();});
@@ -847,7 +881,70 @@ private:
         return (obj==windowHandle()||obj==previewWindow_||(target&&target->window()==this))&&
             !editorView_->editingFocus()&&!inputWidget(target)&&!inputWidget(focus);
     }
-    bool jumpToMarker(const QString &number,quint64 inputRevision){
+    static bool readMarkerVisibility(QSettings &settings){
+        return settings.value("OutputMarkersV1/visibility","hide").toString()==QStringLiteral("show");
+    }
+    static bool writeMarkerVisibility(QSettings &settings,bool show){
+        settings.setValue("OutputMarkersV1/visibility",show?QStringLiteral("show"):QStringLiteral("hide"));
+        settings.sync();return settings.status()==QSettings::NoError;
+    }
+    void applyMarkerVisibility(bool show){
+        showOutputMarkers_=show;if(outSurface_)outSurface_->setHideMarkers(!show);
+    }
+    bool setMarkerVisibility(bool show){
+        if(show==showOutputMarkers_)return true;
+        if(!isolatedRun()){QSettings settings;if(!writeMarkerVisibility(settings,show))return false;}
+        applyMarkerVisibility(show);return true;
+    }
+    bool insertMarkerAt(const QString &number,int offset,quint64 expectedRevision){
+        if(number.isEmpty()||number.size()>64){
+            markerMessage(QStringLiteral("마커 번호는 1~64자리 숫자를 입력하세요"));return false;
+        }
+        for(const auto c:number)if(c<u'0'||c>u'9'){
+            markerMessage(QStringLiteral("마커 번호는 숫자만 입력하세요"));return false;
+        }
+        auto *doc=editor_->document();
+        const QString token=QStringLiteral(" #%1 ").arg(number);
+        if(expectedRevision!=revision_||editor_->isReadOnly()||offset<0||offset>=doc->characterCount()||
+            qint64(doc->characterCount())-1+token.size()>txt::MaxTextUnits){
+            markerMessage(QStringLiteral("대본 변경 또는 문서 한도 · 마커 삽입 취소"));return false;
+        }
+        if(workspaceMode_==2)setWorkspaceMode(0);
+        QTextCursor c(doc);c.setPosition(offset);c.beginEditBlock();c.insertText(token);c.endEditBlock();
+        editor_->setTextCursor(c);editor_->ensureCursorVisible();editorView_->focusEditor();queueToolbarRefresh();
+        markerMessage(QStringLiteral("마커 #%1 삽입").arg(number));return true;
+    }
+    void showMarkerInsert(){
+        cancelMarkerInput();
+        const auto cursor=editor_->textCursor();const int offset=cursor.selectionEnd();const auto rev=revision_;
+        QInputDialog dialog(this);dialog.setObjectName("markerInsertDialog");dialog.setWindowTitle(QStringLiteral("마커 삽입"));
+        dialog.setLabelText(QStringLiteral("번호 입력 (숫자 1~64자리) · 선택한 글자는 유지합니다."));
+        dialog.setInputMode(QInputDialog::TextInput);dialog.setTextValue("1");
+        if(dialog.exec()==QDialog::Accepted)insertMarkerAt(dialog.textValue(),offset,rev);
+    }
+    void showMarkerList(){
+        cancelMarkerInput();
+        const auto rev=revision_;
+        QDialog dialog(this);dialog.setObjectName("markerListDialog");dialog.setWindowTitle(QStringLiteral("마커 목록"));dialog.resize(610,420);
+        auto *layout=new QVBoxLayout(&dialog);
+        auto *status=new QLabel;status->setTextFormat(Qt::PlainText);status->setWordWrap(true);layout->addWidget(status);
+        auto *view=new QListView(&dialog);view->setObjectName("markerOccurrences");view->setUniformItemSizes(true);view->setEditTriggers(QAbstractItemView::NoEditTriggers);
+        try{
+            const auto source=editor_->toPlainText();
+            if(markerIndexRevision_!=rev){markerIndex_=markers::Index::scan(source);markerIndexRevision_=rev;}
+            auto *model=new MarkerListModel(source,markerIndex_,view);view->setModel(model);layout->addWidget(view,1);
+            status->setText(model->rowCount()?QStringLiteral("%1개 · 원하는 위치를 클릭하면 이동하고 일시정지합니다.").arg(model->rowCount()):QStringLiteral("마커가 없습니다."));
+            auto activate=[&,model](const QModelIndex &item){
+                const auto occurrence=model->occurrence(item);
+                if(occurrence&&jumpToMarker(occurrence->number,rev,occurrence->offset))dialog.accept();
+                else status->setText(markerNotice_->toolTip());
+            };
+            connect(view,&QListView::clicked,&dialog,activate);connect(view,&QListView::activated,&dialog,activate);
+            auto *close=new QDialogButtonBox(QDialogButtonBox::Close);layout->addWidget(close);connect(close,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+            dialog.exec();setFocus();
+        }catch(const std::exception &){markerMessage(QStringLiteral("마커 목록 확인 실패"));}
+    }
+    bool jumpToMarker(const QString &number,quint64 inputRevision,std::optional<int> occurrence={}){
         // Refuse stale or partial geometry. Never queue a jump that might
         // unexpectedly execute after the operator edits or replaces a script.
         if(inputRevision!=revision_||!snapshot_||snapshot_->generation!=revision_||
@@ -860,7 +957,13 @@ private:
             if(markerIndexRevision_!=revision_){
                 markerIndex_=markers::Index::scan(editor_->toPlainText());markerIndexRevision_=revision_;
             }
-            const auto marker=markerIndex_.first(number);
+            auto marker=markerIndex_.first(number);
+            if(occurrence){
+                const auto &entries=markerIndex_.entries();
+                const auto it=std::lower_bound(entries.cbegin(),entries.cend(),*occurrence,[](const markers::Marker &m,int offset){return m.offset<offset;});
+                if(it==entries.cend()||it->offset!=*occurrence||it->number!=number)marker.reset();
+                else marker=*it;
+            }
             if(!marker){markerMessage(QStringLiteral("마커 #%1 없음").arg(number));return false;}
             const auto position=snapshot_->markerPositionFor(marker->offset);
             if(!position||!snapshot_->viewportReady(*position)){
@@ -878,7 +981,7 @@ private:
             }
             refreshDisplay();refreshControls();
             const int duplicates=markerIndex_.count(number);
-            markerMessage(duplicates>1?QStringLiteral("마커 #%1 중복 %2개 · 첫 번째로 이동").arg(number).arg(duplicates):
+            markerMessage(duplicates>1?(occurrence?QStringLiteral("마커 #%1 중복 %2개 · 선택 위치로 이동"):QStringLiteral("마커 #%1 중복 %2개 · 첫 번째로 이동")).arg(number).arg(duplicates):
                 QStringLiteral("마커 #%1 이동 · 정지").arg(number));
             return true;
         }catch(const std::exception &){
@@ -1353,7 +1456,7 @@ private:
             // setScreen alone does not reposition a window on a shared desktop.
             output_->setScreen(screen);normalOutputBounds_=normalOutputRect(screen);
             output_->setGeometry(normalOutputBounds_);
-            outSurface_=makeSurface(output_.get());outSurface_->setHideMarkers(true);attachMeter(output_.get(),outputMeter_);
+            outSurface_=makeSurface(output_.get());outSurface_->setHideMarkers(!showOutputMarkers_);attachMeter(output_.get(),outputMeter_);
             if(displaySnapshot_)outSurface_->setSnapshot(displaySnapshot_);
             options();outSurface_->setPosition(displayPosition_);
             connect(output_.get(),&QWindow::screenChanged,this,[this](QScreen *){validateOutputTarget();});
@@ -1652,6 +1755,12 @@ private:
             controls->setObjectName("productGeometryControls");scroll->setWidget(controls);
             screensPage->insertWidget(2,scroll,1);screensPage->setStretch(screensPage->count()-1,0);
         }
+        auto *markerPage=page(QStringLiteral("마커"),QStringLiteral("프리뷰에서는 마커를 항상 표시합니다. 실제 송출 표시 여부는 이 PC에 저장되며 대본 파일이나 줄바꿈에 영향을 주지 않습니다."));
+        auto *showMarkers=new QCheckBox(QStringLiteral("실제 송출 화면에 마커 표시"));showMarkers->setObjectName("showOutputMarkers");showMarkers->setChecked(showOutputMarkers_);
+        markerPage->insertWidget(1,showMarkers);
+        connect(showMarkers,&QCheckBox::toggled,&dialog,[this,showMarkers](bool show){
+            if(!setMarkerVisibility(show)){QSignalBlocker guard(showMarkers);showMarkers->setChecked(showOutputMarkers_);markerMessage(QStringLiteral("마커 표시 설정 저장 실패"));}
+        });
         auto *keys=page(QStringLiteral("재생·단축키"),QStringLiteral("현재 검증된 줄 이동 설정을 사용할 수 있습니다. 전체 단축키는 PHASE 07에서 구현합니다."));
         auto *line=new QPushButton(QStringLiteral("줄 이동 설정"));line->setObjectName("lineSettings");keys->insertWidget(1,line);connect(line,&QPushButton::clicked,this,[this]{editLineKeys();});
         page(QStringLiteral("프리셋"),QStringLiteral("사용자 프리셋 관리, 기본 지정 및 TXT 입출력은 PHASE 07에서 구현합니다."));
@@ -2043,6 +2152,7 @@ private:
     QWidget *findPanel_=nullptr;QLineEdit *findQuery_=nullptr,*findReplacement_=nullptr;QCheckBox *findCase_=nullptr,*findIgnoreBreaks_=nullptr;QLabel *findResult_=nullptr;QTimer findRefresh_;
     QSplitter *split_=nullptr;QWidget *editorPane_=nullptr,*previewPane_=nullptr;QButtonGroup *viewModes_=nullptr;QDialog *diagnostics_=nullptr;
     QList<int> splitSizes_;int workspaceMode_=0;
+    bool showOutputMarkers_=false;
     markers::JumpInput markerInput_;markers::Index markerIndex_;quint64 markerInputRevision_=0,markerIndexRevision_=0;
     bool markerOverflow_=false;qint64 markerOverflowUntil_=0;QElapsedTimer markerClock_;QTimer markerTimer_;QLabel *markerNotice_=nullptr;
     LineKeys lineKeys_;QLabel *keyHint_=nullptr;bool syncing_=false;int pendingFollow_=-1;double followElapsed_=0;
@@ -3616,6 +3726,85 @@ int Lab::integration(QTextStream &log){
             check(replaceDraft(txt::Script{},false,allow,why)&&!markerPending()&&markerIndexRevision_==0&&waitLayout(),"replacement clears pending marker and cached index");
             stopOutput();
             log<<"MARKER_NAVIGATION_PASS exact_id=1 paused=1 duplicate_first=1 timeout=1 stale_guard=1 ime=1\n";log.flush();
+        }
+
+        // Marker management: real modal buttons, occurrence navigation, local
+        // visibility persistence and actual native paint without document edits.
+        {
+            txt::Script fixture;fixture.text=QStringLiteral("ABC #12 첫 번째\n")+QString(150,u'가')+
+                QStringLiteral("\nABC #12 두 번째\nABC #012 끝\n")+QString(150,u'나');
+            check(replaceDraft(fixture,false,allow,why)&&waitLayout()&&startOutput()&&renderReady(),"marker management fixture ready");
+            const auto base=scriptDigest();const auto original=editor_->toPlainText();
+            select(0,3);bool insertSeen=false;
+            QTimer::singleShot(0,this,[&]{
+                auto *d=qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+                if(d&&d->objectName()=="markerInsertDialog"){insertSeen=true;d->setTextValue("007");d->accept();}
+                else if(auto *other=qobject_cast<QDialog*>(QApplication::activeModalWidget()))other->reject();
+            });
+            button("insertMarker")->click();
+            check(insertSeen&&editor_->toPlainText()==original.left(3)+" #007 "+original.mid(3)&&waitLayout(),"actual insert button preserves selected text and leading zeros");
+            editor_->undo();check(waitLayout()&&scriptDigest()==base&&editor_->toPlainText()==original,"marker insertion single native undo preserves exact source");
+            editor_->redo();check(waitLayout()&&editor_->toPlainText().contains("#007"),"marker insertion native redo");
+            editor_->undo();check(waitLayout()&&scriptDigest()==base,"marker insertion restored baseline");
+            const auto rev=revision_;
+            check(!insertMarkerAt("1a",0,rev)&&!insertMarkerAt(QString(65,u'1'),0,rev)&&!insertMarkerAt("1",0,rev-1)&&scriptDigest()==base,"invalid and stale insertion no source changes");
+            const QString longId=QString(80,u'7');const QString longSource="#"+longId;
+            MarkerListModel longModel(longSource,markers::Index::scan(longSource));
+            check(longModel.rowCount()==1&&longModel.occurrence(longModel.index(0,0))->number==longId,"virtual list retains full long identifier despite compact label");
+            const auto second=original.lastIndexOf("#12");bool listSeen=false,listClicked=false;
+            QTimer::singleShot(0,this,[&]{
+                auto *d=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                auto *v=d?d->findChild<QListView*>("markerOccurrences"):nullptr;
+                if(v&&d->objectName()=="markerListDialog"&&v->model()->rowCount()==3){
+                    listSeen=v->model()->index(1,0).data(Qt::UserRole).toInt()==second;
+                    const auto item=v->model()->index(1,0);v->scrollTo(item);
+                    const auto pt=v->visualRect(item).center();const QPointF local(pt),global(v->viewport()->mapToGlobal(pt));
+                    QMouseEvent press(QEvent::MouseButtonPress,local,local,global,Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
+                    QMouseEvent release(QEvent::MouseButtonRelease,local,local,global,Qt::LeftButton,Qt::NoButton,Qt::NoModifier);
+                    QCoreApplication::sendEvent(v->viewport(),&press);QCoreApplication::sendEvent(v->viewport(),&release);
+                    listClicked=d->result()==QDialog::Accepted;
+                }
+                if(d&&d->result()!=QDialog::Accepted)d->reject();
+            });
+            button("markerList")->click();
+            check(listSeen&&listClicked&&editor_->textCursor().position()==second&&playback_.position()==snapshot_->markerPositionFor(second).value()&&playback_.mode()==Playback::Mode::Paused,"actual list click jumps to specific duplicate occurrence");
+            check(markerNotice_->toolTip().contains(QStringLiteral("선택 위치"))&&scriptDigest()==base&&!jumpToMarker("12",rev,second+1),"list duplicate notice and invalid occurrence guard");
+            check(!jumpToMarker("12",rev-1,second),"stale list generation cannot seek");
+            const auto shared=snapshot_;const auto pos=playback_.position();const auto session=outputSession_;
+            bool settingsSeen=false;
+            QTimer::singleShot(0,this,[&]{
+                auto *d=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                auto *c=d?d->findChild<QCheckBox*>("showOutputMarkers"):nullptr;
+                if(c){settingsSeen=!c->isChecked();c->setChecked(true);}
+                if(d)d->reject();
+            });
+            showProductSettings();
+            check(settingsSeen&&showOutputMarkers_&&snapshot_==shared&&revision_==rev&&playback_.position()==pos&&scriptDigest()==base&&!worker_.busy(),"actual visibility setting paint only");
+            check(outputSession_==session,"visibility does not reopen output");
+            QTemporaryDir prefs;check(prefs.isValid(),"isolated marker settings directory");
+            const auto ini=prefs.filePath("marker.ini");
+            {QSettings settings(ini,QSettings::IniFormat);check(!readMarkerVisibility(settings)&&writeMarkerVisibility(settings,true),"marker preference default hidden and explicit save");}
+            {QSettings settings(ini,QSettings::IniFormat);check(readMarkerVisibility(settings),"marker preference restored");applyMarkerVisibility(readMarkerVisibility(settings));}
+            stopOutput();check(startOutput()&&renderReady()&&showOutputMarkers_,"reopened output uses show preference");
+            // A marker-only row isolates actual output pixels with lead off.
+            txt::Script single;single.text=QStringLiteral("#999\nABC DEF\n마지막");
+            check(replaceDraft(single,false,allow,why)&&waitLayout()&&renderReady(),"visibility pixel fixture after replacement");
+            toggle("lead")->setChecked(false);toggle("enter")->setChecked(false);toggle("mirror")->setChecked(false);toggle("mirrorY")->setChecked(false);
+            playback_.seek(0);refreshDisplay();const auto singleSnapshot=snapshot_;const auto singleDigest=scriptDigest();
+            const auto bright=[&]{
+                const auto image=output_->grabWindow().convertToFormat(QImage::Format_RGB32);
+                const auto rect=outSurface_->canvasRect();if(image.isNull()||rect.isEmpty())return -1;
+                const double sy=image.height()/outSurface_->height(),sx=image.width()/outSurface_->width(),scale=rect.height()/singleSnapshot->height;
+                const int top=std::max(0,int(std::ceil((rect.top()+singleSnapshot->shiftAt(0)*scale)*sy)));
+                const int bottom=std::min(image.height(),int(std::floor((rect.top()+(singleSnapshot->shiftAt(0)+singleSnapshot->rows.front().rasterHeight)*scale)*sy)));
+                const int left=std::max(0,int(std::ceil(rect.left()*sx))),right=std::min(image.width(),int(std::floor(rect.right()*sx)));
+                int count=0;for(int y=top;y<bottom;++y){const auto *p=reinterpret_cast<const QRgb*>(image.constScanLine(y));for(int x=left;x<right;++x)if(std::max({qRed(p[x]),qGreen(p[x]),qBlue(p[x])})>100)++count;}return count;
+            };
+            check(until([&]{return bright()>30;}),"persisted shown marker actual output pixels");
+            {QSettings settings(ini,QSettings::IniFormat);check(writeMarkerVisibility(settings,false),"persist hidden preference");}
+            {QSettings settings(ini,QSettings::IniFormat);check(!readMarkerVisibility(settings),"hidden preference restored");applyMarkerVisibility(readMarkerVisibility(settings));settings.setValue("OutputMarkersV1/visibility","invalid");settings.sync();check(!readMarkerVisibility(settings),"invalid preference defaults hidden");}
+            check(until([&]{return bright()==0;})&&snapshot_==singleSnapshot&&scriptDigest()==singleDigest,"hidden restored actual pixels without reflow or source change");
+            stopOutput();log<<"MARKER_MANAGEMENT_PASS insertion=1 undo=1 occurrence=1 local_preference=1 pixels=1\n";log.flush();
         }
 
         // Destructor cancels and joins in-flight worker; CI process exit is the final check.
