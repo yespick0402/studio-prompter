@@ -1,11 +1,11 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-15 KST
-현재 단계: PHASE 06-04C — v0.5.43 후보 / 양 OS CI 검증 대기
+현재 단계: PHASE 06 — v0.5.43 자동 검사 통과 / Windows 통합 실장비 검증 대기
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
 정식 2.0 배포: 없음
-신규 C++/Qt: Qt 6.12.1; v0.5.42 양 OS 자동 검사 통과; v0.5.43 후보 검사 진행 중.
+신규 C++/Qt: Qt 6.12.1; v0.5.43 양 OS CTest11/11 GUI627/637 통과.
 
 ## 확정된 사항
 - 기존 기능은 참고하고 UI/내부 엔진은 새로 설계한다. C++ + Qt 6 + CMake 방향, 웹 브라우저 엔진 미사용.
@@ -695,3 +695,9 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 - Independent exposed-surface first scene-node completion and matching frameSwapped callback timing for current layout generation; common first request on priority/final path, no retroactive timing across hidden/reopened/superseded sessions. Rolling 240 callback intervals, actual refresh when known, >1.5 periods late, unknown threshold unavailable, continuous >1s gap retained when callback resumes; no panel scanout claim. No change to playback safety, geometry or user file schema.
 - Files: native/src/frame_meter.hpp, surface.hpp/cpp, main.cpp, native/tests/engine_tests.cpp, native/CMakeLists.txt, native/packaging/README_TEST.txt, package-macos.sh, package-windows.ps1, package_checks.py, .github/workflows/v2-native.yml, STATUS and HANDOFF. Prior power gate v0.5.42 documented at 67ad308b67998fab53e5daf3b1e687b5862af18d.
 - Next action: verify actual dual OS build and regression evidence before closing 06-04C. PHASE06 physical acceptance (Windows consolidated test, Mac PHASE09 per user) and unmet numeric performance goals remain pending; do not advance past applicable gate without evidence. Main, public hosted runners, and release policy unchanged.
+
+## PHASE06-04C accepted — v0.5.43 (2026-12-15 KST)
+- Runtime source 2f264c506b07b99fcda89cb0072d791379eb65aa; [run 49525673340](https://github.com/yespick0402/studio-prompter/actions/runs/49525673340) attempt 1 completed success, source notices and legacy DOM fixtures success. Actual logs: Windows job 152476848309 CTest11/11 GUI627/627; macOS ARM64 job 152476848281 CTest11/11 GUI637/637. Both FRAME_METER_PASS, OUTPUT_FRAME_TIMING_PASS scene=1 callback=1 session=1 hidden=1 physical_scanout=pending, MARKER_MANAGEMENT_PASS, OUTPUT_ACTIVE_SAFETY_PASS, OUTPUT_POWER_PASS and PACKAGE_INTEGRATION_PASS. Previous 615/625 GUI baseline retained +12 checks each. All PHASE06 implementation/automatic regression gates accepted, physical acceptance separate.
+- Windows artifact 16871921604, outer SHA256 e6363f0db9e537bb972db6ffa53cbaf9d01b04e3734b74c427452e67bbdb46b4; inner ZIP SHA256 94b0a5acb08b61305a4e04c6ab14e8694617d8b71b5d8e3e5332720dbed479dc. Mac artifact 16871348322, outer SHA256 3edfb3c770d06ec31aa7a7d32dd70be966236ea97da7e146ae272dd357ba5d5f; inner ZIP SHA256 0db2f48e031c7a0c6612087e0dbbce93d60e7758f53d584d13a292591efaf673. Artifacts not expired when checked. Both packaged GUI uses software backend (GRAPHICS_API 1), not actual GPU/panel performance.
+- Windows/Mac small edit timing request 16.5594/34.8441ms; preview scene 24.6557/93.8991ms and callback 24.992/94.2626ms; output scene 23.762/92.8207ms and callback 24.3603/93.732ms. 100034 UTF16 geometry fixture: initial worker 1079.96/2074.21ms, publish 1094.72/2096.96ms; single char observed pixels 36.5823/109.695ms; vertical 38.6468/64.4842ms; horizontal 105.975/171.247ms; paint 14.3046/48.3039ms. Whole tracking first observed pixels 249.623/383.162ms, full worker 1568.61/3178.16ms; color first pixels 32.2296/73.7163ms. Staged latest callback preview 256.02/308.185ms, output 255.356/307.46ms, full 1751.69/3075.08ms, holds 0. Recovery geometry callback samples Windows ~97 FPS, Mac ~18–21 FPS, playing_long_gaps=0 in those windows; separate GUI diagnostic paused gaps 1/3 and playing gaps 0/0. These are noncontrolled hosted samples; no physical FPS, 8h, 100 cycles, GPU or numerical acceptance claims. One-char Mac, whole tracking both, whole calculation both and Mac color remain performance issues. No target waiver; reassess physical data and further optimize before final release.
+- Next gate: PHASE06 consolidated Windows physical monitor/output test, [PHASE06_USER_TEST_PLAN.md](PHASE06_USER_TEST_PLAN.md). User tests pending, Mac physical deferred to PHASE09 per prior user decision. Physical multi-screen availability, real hotplug, lock/idle sleep/wake, DPI/refresh must be recorded as tested/not tested, never assumed. Review Windows results before PHASE07; unresolved actual failures fixed in PHASE06. Final numerical/long-run tests remain PHASE09. No runtime edit, no additional CI requested for this docs-only checkpoint. Main/v1.2.7 untouched, no release.
