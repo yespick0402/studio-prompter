@@ -1,6 +1,6 @@
 # 개발 진행 현황 / 이어서 작업하기
-기준일: 2026-12-15 KST
-현재 단계: PHASE 07-02A — v0.5.47 Windows 자동 검사 성공 / macOS 취소, 재검사 필요
+기준일: 2026-12-16 KST
+현재 단계: PHASE 07-02A — v0.5.47 Windows 자동 검사 성공 / macOS 단독 재검사 요청 완료, attempt 2 대기
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
@@ -13,7 +13,7 @@
 - Windows x64 / macOS ARM64 우선. GitHub Actions 중심으로 자동화, 사용자 실사용 테스트 및 피드백 이후 최종 배포.
 - 기존 앱과 main을 보존한다. 신규 브랜치에서 개발 기록 및 소스를 분리한다.
 
-## 단계 현황
+## 단계 현황 (초기 역사 기록; 현재 상태는 상단 및 최신 항목 참조)
 | 단계 | 상태 | 증거/비고 |
 |---|---|---|
 | 01 기능 기획 | 완료 | 사용자 R1 기능 범위 승인 및 R2 A안 확정; PHASE01_FEATURE_PLAN.md |
@@ -27,7 +27,7 @@
 | 09 안정성 | 미착수 | |
 | 10 정식 배포 | 미착수 | |
 
-## 다음 작업 (순서)
+## 다음 작업 (초기 역사 기록; 현재 작업은 최신 항목 참조)
 1. R10B v0.4.11 양 OS CI, CROP_METRICS, 전체 행 픽셀 및 기존 GPU 텍스처 재사용 회귀 확인. 실제 속도/용량 기록, 실패 시 수정.
 2. R10B 안전한 색상 처리 추가 검토, R10C 화면 우선·선행 계산/GPU, R10D 적응 병렬 순차 검증. 효과 없는 후보 제외 근거 기록.
 3. 최종 Windows 실사용 집중 성능 검사. Mac 실장비 PHASE 09, 양 OS CI 유지. PHASE 04 통과 또는 명시 예외 후 PHASE 05 제품 UI 시안 및 편집/대본 관리. 기존 main 보존.
@@ -742,3 +742,7 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 ## PHASE07-02A — Windows passed, macOS cancelled (2026-12-16 KST)
 - Source v0.5.47 56e9350e6dc8b6fb4581afa67d0b995e226bb248, run [49655999861](https://github.com/yespick0402/studio-prompter/actions/runs/49655999861) attempt 1 completed failure. Source notices and legacy DOM success. Windows job 152941909969 actual logs CTest12/12, PRESET_STORE_PASS checks=34, GUI679/679, FILE_EDIT_KEYS_PASS, OPERATOR_KEYS_PASS, OUTPUT_SHARP_PASS, PACKAGE_INTEGRATION_PASS; artifact16934303943. Mac job 152941909889 cancelled, steps empty, logs 404 BlobNotFound. Cancellation cause unknown, no evidence of Mac source/test failure. No code change or retry performed in this handoff turn.
 - Next conversation: recheck actual run status, retry only cancelled Mac job if still required, preserve Windows success; accept only after actual dual-OS logs. If real Mac failure, diagnose and fix. Then 07-02B live management/apply/startup default/factory reset/local shortcuts, 07-02C portable TXT/legacy JSON, 07-03 timing. Windows physical integrated before PHASE08, Mac PHASE09. Main/v1.2.7 unchanged, public hosted runners, no release.
+
+## PHASE07-02A — macOS-only retry requested (2026-12-16 KST)
+- Rechecked run [49655999861](https://github.com/yespick0402/studio-prompter/actions/runs/49655999861) attempt 1: completed/failure, Mac job 152941909889 cancelled without steps; Windows job 152941909969 success. Independently reread Windows logs: CTest12/12, PRESET_STORE_PASS checks=34, INTEGRATION_PASS checks=679, FILE_EDIT_KEYS_PASS, OPERATOR_KEYS_PASS, OUTPUT_SHARP_PASS and PACKAGE_INTEGRATION_PASS. No evidence of Mac source failure; cancellation cause unknown.
+- GitHub accepted a targeted rerun of Mac job 152941909889. Run attempt 2 observed queued, new Mac job 152995407553 queued; Windows displayed completed/success (152995408658). No full workflow rerun requested. Exact source remains 56e9350e6dc8b6fb4581afa67d0b995e226bb248; no source/test/workflow changes. Last accepted dual-OS version remains v0.5.46. Verify attempt 2 actual logs, artifacts and all gates before accepting v0.5.47 or starting PHASE07-02B. If genuine failure, diagnose in same phase. Windows physical integrated before PHASE08, Mac PHASE09. Main checked at 65b6b95e92f4c5094dcdb32f22959ffa83f81365, unchanged; no release.
