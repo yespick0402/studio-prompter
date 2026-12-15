@@ -401,7 +401,7 @@ private:
 class Lab final : public QWidget {
 public:
     Lab(){
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.29"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.30"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *header=new QHBoxLayout;header->setSpacing(7);main->addLayout(header);
@@ -619,7 +619,11 @@ public:
         connect(speed_,qOverload<int>(&QSpinBox::valueChanged),this,[this](int v){playback_.setSpeed(v);refreshControls();});
         connect(minus,&QPushButton::clicked,this,[this]{playback_.adjust(-2);refreshControls();setFocus();});
         connect(plus,&QPushButton::clicked,this,[this]{playback_.adjust(2);refreshControls();setFocus();});
-        connect(lead,&QCheckBox::toggled,this,[this](bool v){lead_=v;options();});
+        connect(lead,&QCheckBox::toggled,this,[this](bool v){
+            if(storageSchema_==txt::OutputSchema::Geometry){
+                auto g=outputGeometry_.value_or(output::Geometry{});g.leadVisible=v;setOutputGeometry(g);
+            }else{lead_=v;options();}
+        });
         connect(enter,&QCheckBox::toggled,this,[this](bool v){enter_=v;options();});
         connect(mirror,&QCheckBox::toggled,this,[this](bool v){mirror_=v;options();});
         connect(mirrorY,&QCheckBox::toggled,this,[this](bool v){mirrorY_=v;options();});
@@ -791,13 +795,28 @@ private:
             if(findPanel_->isVisible())findRefresh_.start();
         });
     }
+    txt::DocumentBaseline currentBaseline()const{
+        if(storageSchema_==txt::OutputSchema::Geometry)
+            return txt::liveBaseline(*editor_->document(),background_,outputGeometry_.value_or(output::Geometry{}));
+        return txt::liveBaseline(*editor_->document(),background_);
+    }
     txt::CaptureResult captureCurrentScript()const{
-        return txt::captureDocument(*editor_->document(),txt::liveBaseline(*editor_->document(),background_),background_);
+        return txt::captureDocument(*editor_->document(),currentBaseline(),background_,storageSchema_);
+    }
+    txt::DecodeResult decodeCurrentFile(const QByteArray &bytes,bool forcePlain=false,txt::TextEncoding encoding=txt::TextEncoding::Unicode)const{
+        auto decoded=txt::decode(bytes,forcePlain,encoding,storageSchema_);
+        if(decoded.kind==txt::Kind::LegacyNeedsConversion)decoded=txt::importLegacy(bytes,encoding,storageSchema_);
+        return decoded;
+    }
+    void syncGeometryLead(){
+        if(storageSchema_!=txt::OutputSchema::Geometry||!outputGeometry_)return;
+        lead_=outputGeometry_->leadVisible;
+        if(auto *toggle=findChild<QCheckBox*>("lead")){const QSignalBlocker block(toggle);toggle->setChecked(lead_);}
     }
     // Internal memory-only path. Caller must handle file lifecycle/dirty
     // confirmation in phase 05-04 before invoking this on real user files.
     bool installScript(const txt::Script &script,QString &diagnostic){
-        auto staged=txt::stageDocument(script,txt::liveBaseline(*editor_->document(),background_));
+        auto staged=txt::stageDocument(script,currentBaseline(),storageSchema_);
         if(!staged.ok()){diagnostic=staged.diagnostic;return false;}
         // No visible mutation before validation succeeds. Discard unrelated
         // layout generations and clear both old scene graphs on replacement.
@@ -817,6 +836,7 @@ private:
         doc->clearUndoRedoStacks();doc->setModified(false);
         findChild<QPushButton*>("undoEdit")->setEnabled(false);
         findChild<QPushButton*>("redoEdit")->setEnabled(false);
+        if(storageSchema_==txt::OutputSchema::Geometry){outputGeometry_=staged.geometry;syncGeometryLead();}
         applyPromptBackground(staged.background);
         findRefresh_.stop();refreshFindResult();refreshToolbar();refreshControls();
         ++recoveryRevision_;diagnostic.clear();startLayout();return true;
@@ -826,7 +846,7 @@ private:
     QByteArray scriptDigest()const{
         const auto captured=captureCurrentScript();
         if(!captured.ok())return {};
-        const auto encoded=txt::encode(captured.script,true);
+        const auto encoded=txt::encode(captured.script,true,storageSchema_);
         return encoded.ok()?QCryptographicHash::hash(encoded.bytes,QCryptographicHash::Sha256):QByteArray{};
     }
     bool dirtyCurrent()const{
@@ -866,7 +886,7 @@ private:
         else {
             auto cap=captureCurrentScript();
             if(!cap.ok()){why=cap.diagnostic;return false;}
-            encoded=txt::encode(cap.script,true);
+            encoded=txt::encode(cap.script,true,storageSchema_);
         }
         if(!encoded.ok()){why=encoded.diagnostic;return false;}
         const auto written=txt::writeFileAtomic(expected,encoded.bytes);
@@ -919,7 +939,7 @@ private:
         if(recoveryDestination(observed.stamp.path)){why=QStringLiteral("복구 저장소는 일반 파일로 열 수 없습니다.");return false;}
         // Preflight before prompting to abandon the current document.
         {
-            const auto stage=txt::stageDocument(decoded.script,txt::liveBaseline(*editor_->document(),background_));
+            const auto stage=txt::stageDocument(decoded.script,currentBaseline(),storageSchema_);
             if(!stage.ok()){why=stage.diagnostic;return false;}
         }
         if(!permit())return false;
@@ -933,8 +953,7 @@ private:
         if(path.isEmpty())return;
         const auto observed=txt::readFile(path);
         if(!observed.ok()){fileError(observed.diagnostic.isEmpty()?QStringLiteral("파일을 읽을 수 없습니다."):observed.diagnostic);return;}
-        auto decoded=txt::decode(observed.bytes,forcePlain,encoding);
-        if(decoded.kind==txt::Kind::LegacyNeedsConversion)decoded=txt::importLegacy(observed.bytes,encoding);
+        auto decoded=decodeCurrentFile(observed.bytes,forcePlain,encoding);
         if(!decoded.ok()){fileError(decoded.diagnostic+QStringLiteral("\n파일 메뉴에서 인코딩 또는 순수 텍스트 열기를 명시적으로 선택할 수 있습니다."));return;}
         const bool protect=forcePlain||encoding!=txt::TextEncoding::Unicode||decoded.kind!=txt::Kind::Native;
         if(protect||!decoded.diagnostic.isEmpty()){
@@ -964,7 +983,7 @@ private:
     }
     bool attachRecovery(const QString &root,const std::function<RecoveryChoice(const txt::RecoveryRead &)> &choose,QString &why,int interval=10000){
         if(recovery_){why=QStringLiteral("recovery already attached");return false;}
-        auto store=std::make_unique<txt::RecoveryStore>(root);
+        auto store=std::make_unique<txt::RecoveryStore>(root,storageSchema_);
         if(!store->acquire(why))return false;
         const auto read=store->read();
         bool restored=false;
@@ -974,7 +993,7 @@ private:
             if(decision==RecoveryChoice::Discard){if(!store->discard(why))return false;}
             else {
                 if(read.state!=txt::RecoveryState::Ready){why=read.diagnostic;return false;}
-                const auto decoded=txt::decode(read.draft.nativeBytes);
+                const auto decoded=txt::decode(read.draft.nativeBytes,false,txt::TextEncoding::Unicode,storageSchema_);
                 if(decoded.kind!=txt::Kind::Native){why=QStringLiteral("invalid recovery payload");return false;}
                 if(!installScript(decoded.script,why))return false;
                 activeFile_.reset();recoveredDraft_=true;recoveredHint_=read.draft.sourceHint;sourceProtected_=true;
@@ -1020,7 +1039,7 @@ private:
         if(recoveryCleanupPending_){if(!clearRecovery())return false;recoveryHandled_=0;}
         if(recoveryHandled_==recoveryRevision_)return true;
         QElapsedTimer cost;cost.start();
-        auto capture=txt::captureDocumentValue(*editor_->document(),txt::liveBaseline(*editor_->document(),background_),background_);
+        auto capture=txt::captureDocumentValue(*editor_->document(),currentBaseline(),background_);
         if(!capture.ok()){recoveryMessage(QStringLiteral("자동 복구 실패"),capture.diagnostic);return false;}
         QString hint=activeFile_?activeFile_->path:recoveredHint_;
         if(hint.size()>4096)hint.clear();
@@ -1030,9 +1049,9 @@ private:
         const auto clean=cleanDigest_;const bool hadDraft=recoveryHasDraft_;auto *store=recovery_.get();
         recoveryCaptureMs_=cost.nsecsElapsed()/1e6;
         try{
-            recoveryJob_=std::async(std::launch::async,[store,revision,modified,clean,hadDraft,hint,script=std::move(capture.script)]{
+            recoveryJob_=std::async(std::launch::async,[store,revision,modified,clean,hadDraft,hint,schema=storageSchema_,script=std::move(capture.script)]{
                 RecoveryJobResult result;result.revision=revision;QElapsedTimer work;work.start();
-                const auto bytes=txt::encode(script,true);
+                const auto bytes=txt::encode(script,true,schema);
                 if(!bytes.ok()){result.diagnostic=bytes.diagnostic;return result;}
                 const auto digest=QCryptographicHash::hash(bytes.bytes,QCryptographicHash::Sha256);
                 result.encodeMs=work.nsecsElapsed()/1e6;
@@ -1539,7 +1558,7 @@ private:
     bool applyOutputGeometry(std::optional<output::Geometry> geometry){
         if(geometry&&!geometry->valid())return false;
         const bool changed=layoutGeometryKey(outputGeometry_)!=layoutGeometryKey(geometry);
-        outputGeometry_=std::move(geometry);options();
+        outputGeometry_=std::move(geometry);syncGeometryLead();options();
         if(changed){
             QScopedValueRollback<bool> guard(syncing_,true);
             pendingFollow_=-1;invalidateLayout();startLayout();
@@ -1756,6 +1775,8 @@ private:
     QPushButton *fullscreenButton_=nullptr,*gatherButton_=nullptr;QLabel *outputNotice_=nullptr;output::Selection outputTarget_;
     QRect normalOutputBounds_;bool outputFullscreen_=false,outputTransition_=false,outputGathered_=false;
     quint64 outputSession_=0;std::unique_ptr<QQuickWindow> output_;SnapshotPtr snapshot_;Playback playback_;QElapsedTimer clock_;QTimer timer_;
+    // Classic remains the production setting until the full activation gate.
+    txt::OutputSchema storageSchema_=txt::OutputSchema::Classic;
     std::optional<output::Geometry> outputGeometry_;
     SnapshotPtr displaySnapshot_,priorityView_;double displayPosition_=0,firstViewportMs_=0,firstSceneMs_=0,viewportHoldMs_=0;
     int viewportHolds_=0;bool holdingViewport_=false;QElapsedTimer holdClock_;
@@ -2992,6 +3013,78 @@ int Lab::integration(QTextStream &log){
             check(applyOutputGeometry(std::nullopt)&&waitLayout()&&renderReady()&&!snapshot_->input.outputGeometry&&snapshot_->height==540&&snapshot_->margin==60,"classic layout restored before leaving internal geometry test");
             stopOutput();playback_.pause();
             log<<"OUTPUT_GEOMETRY_SURFACE_PASS actual_windows=2 paint_only=1 storage=classic\n";log.flush();
+        }
+
+        // Exercise the same actual file, document and asynchronous recovery
+        // controller in explicit v2 mode before enabling ordinary launches.
+        {
+            QTemporaryDir box;check(box.isValid(),"geometry lifecycle private sandbox");
+            check(!recovery_&&!recoveryJob_.valid(),"geometry mode starts without prior recovery writer");
+            storageSchema_=txt::OutputSchema::Geometry;
+            const auto schema=storageSchema_;
+            txt::Script fixture;fixture.text=QStringLiteral("송출 설정 ABC\n\n끝 😀");fixture.settings=txt::defaultSettings(schema);
+            fixture.characterRuns={{0,2,QJsonObject{{"foreground","#FFFF3333"}}}};
+            output::Geometry g;g.canvasHeight=720;g.marginLeft=1200;g.marginRight=2300;
+            g.marginTop=1000;g.marginBottom=500;g.leadPosition=3500;g.leadVisible=false;
+            g.leadColor="#FF123456";g.leadOpacity=80;g.leadThicknessHalfPx=7;g.startMode="custom";g.startPosition=8000;g.endMode="top";
+            fixture.settings->insert("output",g.json());
+            check(replaceDraft(fixture,true,allow,why)&&waitLayout()&&outputGeometry_&&outputGeometry_->json()==g.json()&&!toggle("lead")->isChecked(),"v2 draft installs geometry and quick visibility");
+            const auto path=box.filePath("native-v2.txt"),exportPath=box.filePath("plain.txt");
+            check(persistObserved(txt::readFile(path).stamp,false,why)&&!dirtyCurrent(),"actual Save As persists v2 and clean state");
+            const auto saved=txt::readFile(path);const auto savedDigest=scriptDigest();
+            const auto decoded=decodeCurrentFile(saved.bytes);
+            check(decoded.kind==txt::Kind::Native&&decoded.script.text==fixture.text&&decoded.script.settings->value("output").toObject()==g.json()&&decoded.script.characterRuns.size()==1&&txt::decode(saved.bytes).kind==txt::Kind::Error,"v2 on-disk text style and geometry strict roundtrip");
+            toggle("lead")->setChecked(true);
+            check(dirtyCurrent()&&outputGeometry_->leadVisible&&scriptDigest()!=savedDigest,"visibility-only change participates in dirty digest");
+            editor_->undo();
+            check(!dirtyCurrent()&&!toggle("lead")->isChecked()&&outputGeometry_->json()==g.json()&&scriptDigest()==savedDigest,"undo restores exact saved geometry and clean state");
+            editor_->redo();
+            check(dirtyCurrent()&&toggle("lead")->isChecked()&&outputGeometry_->leadVisible,"redo marks portable geometry dirty");
+            const auto beforeExport=scriptDigest();
+            check(persistObserved(txt::readFile(exportPath).stamp,true,why)&&txt::readFile(exportPath).bytes==fixture.text.toUtf8()&&scriptDigest()==beforeExport&&dirtyCurrent(),"pure export leaves geometry and dirty state intact");
+            check(!loadObserved(saved,decoded,false,deny,why)&&scriptDigest()==beforeExport&&dirtyCurrent(),"cancel v2 reopen preserves geometry edit");
+            check(loadObserved(saved,decoded,false,allow,why)&&waitLayout()&&!dirtyCurrent()&&outputGeometry_->json()==g.json()&&!toggle("lead")->isChecked()&&scriptDigest()==savedDigest,"v2 reopen restores exact geometry and clean history");
+            auto bad=decoded;auto badG=g;badG.canvasHeight=1;bad.script.settings->insert("output",badG.json());
+            const auto *oldDoc=editor_->document();int prompts=0;
+            check(!loadObserved(saved,bad,false,[&]{++prompts;return true;},why)&&prompts==0&&editor_->document()==oldDoc&&scriptDigest()==savedDigest,"invalid geometry preflight before confirmation and mutation");
+            const auto plainRead=txt::readFile(exportPath);
+            check(loadObserved(plainRead,decodeCurrentFile(plainRead.bytes),true,allow,why)&&waitLayout()&&outputGeometry_->json()==g.json()&&sourceProtected_,"plain import retains current geometry with original protection");
+            check(!persistObserved(plainRead.stamp,false,why)&&txt::readFile(exportPath).bytes==fixture.text.toUtf8(),"plain original remains protected in geometry mode");
+            txt::Script classic;classic.text=QStringLiteral("이전 대본");classic.settings=txt::defaultSettings();
+            const auto oldBytes=txt::encode(classic,true);
+            const auto oldPath=box.filePath("native-v1.txt");
+            check(oldBytes.ok()&&txt::writeFileAtomic(txt::readFile(oldPath).stamp,oldBytes.bytes).ok(),"native v1 file fixture");
+            const auto oldRead=txt::readFile(oldPath);
+            check(loadObserved(oldRead,decodeCurrentFile(oldRead.bytes),false,allow,why)&&waitLayout()&&outputGeometry_->json()==output::Geometry{}.json()&&toggle("lead")->isChecked()&&!dirtyCurrent()&&txt::readFile(oldPath).bytes==oldBytes.bytes,"v1 reopen uses historical defaults without touching disk");
+            check(loadObserved(saved,decoded,false,allow,why)&&waitLayout(),"reload v2 before checkpoint");
+            const auto recoveryDir=box.filePath("recovery");
+            check(attachRecovery(recoveryDir,[](const txt::RecoveryRead &){return RecoveryChoice::Cancel;},why,10000),"geometry live recovery attaches isolated store");
+            recoveryTimer_.stop();
+            auto changed=g;changed.leadOpacity=31;
+            const auto previousRevision=recoveryRevision_;
+            check(setOutputGeometry(changed)&&dirtyCurrent()&&recoveryRevision_>previousRevision&&checkpointRecovery(),"geometry-only edit launches real async checkpoint");
+            finishRecovery(true);
+            const auto rr=recovery_->read();const auto rd=txt::decode(rr.draft.nativeBytes,false,txt::TextEncoding::Unicode,schema);
+            check(rr.state==txt::RecoveryState::Ready&&rd.kind==txt::Kind::Native&&rd.script.settings->value("output").toObject()==changed.json()&&rr.draft.sourceHint==saved.stamp.path&&txt::readFile(path).bytes==saved.bytes,"geometry-only checkpoint persists exact settings separately from original");
+            recovery_.reset();recoveryRoot_.clear();
+            check(attachRecovery(recoveryDir,[](const txt::RecoveryRead &){return RecoveryChoice::Restore;},why,10000)&&waitLayout()&&outputGeometry_->json()==changed.json()&&dirtyCurrent()&&sourceProtected_&&!activeFile_&&playback_.mode()==Playback::Mode::Paused&&!output_->isVisible(),"restore geometry as protected paused draft without output start");
+            recoveryTimer_.stop();
+            check(!persistObserved(saved.stamp,false,why)&&txt::readFile(path).bytes==saved.bytes,"restored geometry cannot overwrite original hint");
+            const auto recoveredPath=box.filePath("recovered.txt");
+            check(persistObserved(txt::readFile(recoveredPath).stamp,false,why)&&!dirtyCurrent()&&recovery_->read().state==txt::RecoveryState::Missing&&decodeCurrentFile(txt::readFile(recoveredPath).bytes).script.settings->value("output").toObject()==changed.json(),"restored Save As keeps geometry and clears checkpoint");
+            auto dirtyGeometry=changed;dirtyGeometry.leadOpacity=32;
+            check(setOutputGeometry(dirtyGeometry)&&checkpointRecovery(),"second geometry checkpoint launches");
+            finishRecovery(true);
+            check(recovery_->read().state==txt::RecoveryState::Ready,"second geometry checkpoint ready");
+            editor_->undo();
+            check(!dirtyCurrent()&&checkpointRecovery(),"geometry undo to saved point launches cleanup");
+            finishRecovery(true);
+            check(recovery_->read().state==txt::RecoveryState::Missing&&txt::readFile(path).bytes==saved.bytes,"clean geometry undo clears only recovery slot");
+            recovery_.reset();recoveryRoot_.clear();
+            // Finish in an ordinary clean in-memory draft, no sandbox binding.
+            storageSchema_=txt::OutputSchema::Classic;
+            check(applyOutputGeometry(std::nullopt)&&replaceDraft(txt::Script{},false,allow,why)&&waitLayout(),"classic test mode restored after geometry lifecycle");
+            log<<"OUTPUT_GEOMETRY_LIFECYCLE_PASS native_v2=1 geometry_recovery=1 activation=gated\n";log.flush();
         }
 
         // Destructor cancels and joins in-flight worker; CI process exit is the final check.
