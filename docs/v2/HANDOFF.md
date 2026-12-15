@@ -1,9 +1,9 @@
 # Studio Prompter PRO 2.0 — handoff
-2026-12-15 KST
+2026-12-16 KST
 
 ## Current checkpoint — authoritative
-- Last accepted executable v0.5.45 PHASE07-01A, source 90b053ba8c15e6c951e4561d7c747b628cb4d4fa, run 49538407514 success both OS CTest11/11 GUI657/667. Fullscreen physical quality and remaining Windows physical checks before PHASE08, Mac PHASE09.
-- PHASE07-01B v0.5.46 candidate source fd99001320dbc4462da123fb0206772a164427c9, [run 49549627523](https://github.com/yespick0402/studio-prompter/actions/runs/49549627523) in progress; check actual new CI before acceptance; then PHASE07-02 presets, 07-03 time. Main v1.2.7 unchanged, public hosted runners, no release. See latest dated entries.
+- Last accepted executable v0.5.46 PHASE07-01B source fd99001320dbc4462da123fb0206772a164427c9, run 49549627523 success both OS CTest11/11 GUI679/689. Windows integrated actual checks before PHASE08, Mac PHASE09.
+- PHASE07-02A v0.5.47 internal preset core candidate; check actual new CI before acceptance. Next B live management/apply/default/reset and local shortcut integration, C portable TXT/legacy JSON, then 07-03 time. Main v1.2.7 unchanged, public hosted runners, no release. See latest entries.
 
 ## Previous checkpoint — historical; see latest 06-04D entry
 - v2-development only; main legacy v1.2.7 untouched. C++/Qt 6.12.1/CMake; Public and GitHub-hosted runners unchanged; no release.
@@ -314,3 +314,8 @@ Direct GitHub connector analysis, source changes, tests, docs, version consisten
 
 ## PHASE07-01B — v0.5.46 CI checkpoint
 - Source fd99001320dbc4462da123fb0206772a164427c9, [run 49549627523](https://github.com/yespick0402/studio-prompter/actions/runs/49549627523) in progress at first direct observation; jobs legacy-dom-fixtures in_progress/pending; source-notices in_progress/pending. Check actual both OS CTest11, retained 657/667 GUI baseline and FILE_EDIT_KEYS_PASS, OPERATOR_KEYS_PASS, OUTPUT_SHARP_PASS, prior evidence and packages before advancing. File/edit native OS/IME/actual modal shortcuts and Windows consolidated physical gate before PHASE08, Mac PHASE09. Next 07-02 presets after CI acceptance. This checkpoint does not change executable source.
+
+## PHASE07-01B accepted / PHASE07-02A candidate (2026-12-16 KST)
+- v0.5.46 source fd99001320dbc4462da123fb0206772a164427c9 [run 49549627523](https://github.com/yespick0402/studio-prompter/actions/runs/49549627523) success, actual Windows152560500487 CTest11/11 GUI679/679, Mac152560500603 CTest11/11 GUI689/689. FILE_EDIT_KEYS_PASS, OPERATOR_KEYS_PASS, OUTPUT_SHARP_PASS, OUTPUT_POWER_PASS, OUTPUT_FRAME_TIMING_PASS, PACKAGE_INTEGRATION_PASS both; +22 GUI each, artifacts16883951765/16885530746. Physical OS/IME, sharpness, quantitative and long run still open; Windows integrated before PHASE08, Mac PHASE09.
+- PHASE07-02A v0.5.47: standalone preset core catalog. Reuse native v2 script settings validation with empty body/no positional styles; environment speed 0–100, zoom 50–200, follow, mirrorX/Y, Enter, marker visibility. No script text, file path, device identity, current position, running/reverse state. Local shortcut table integration in B, portable import excludes device-local state; document file schema unchanged. Factory Value is native default settings + safe environment. Names trimmed NFC, casefold unique, 80 UTF-16 units; 128 entries, internal canonical compact JSON version1 2MiB, strict keys/types/bounds/default reference; no silent replacement of corrupt data. Add/explicit overwrite/rename/duplicate/remove/default operations, deleting default returns factory reference without deleting other entries. Internal storage reuses checked QSaveFile and observed hash, cooperating lock per write, no broad filesystem lock guarantee. Actual controller/storage directory/UI/confirmation/startup/reset later B; human-editable TXT and pinned legacy JSON mapping later C. No user-facing preset feature claim yet. These limits and split are conservative implementation decisions. No changes to actual playback, live document, rendering, file lifecycle or current preferences in A.
+- Add preset_store_tests CTest target (12 total), retain all 679/689 GUI assertions and prior CTest11, package tests. CI pending. Main legacy untouched; public hosted runners; no release.

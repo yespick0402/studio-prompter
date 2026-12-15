@@ -1,11 +1,11 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-15 KST
-현재 단계: PHASE 07-01B — v0.5.46 파일·편집 단축키 후보 / 자동 검사 대기
+현재 단계: PHASE 07-02A — v0.5.47 프리셋 저장 기반 후보 / 자동 검사 대기
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
 정식 2.0 배포: 없음
-신규 C++/Qt: Qt 6.12.1; v0.5.45 양 OS CTest11/11 GUI657/667 통과; v0.5.46 후보.
+신규 C++/Qt: Qt 6.12.1; v0.5.46 양 OS CTest11/11 GUI679/689 통과; v0.5.47 후보.
 
 ## 확정된 사항
 - 기존 기능은 참고하고 UI/내부 엔진은 새로 설계한다. C++ + Qt 6 + CMake 방향, 웹 브라우저 엔진 미사용.
@@ -730,3 +730,8 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 
 ## PHASE07-01B — v0.5.46 CI checkpoint
 - Source fd99001320dbc4462da123fb0206772a164427c9, [run 49549627523](https://github.com/yespick0402/studio-prompter/actions/runs/49549627523) in progress at first direct observation; jobs legacy-dom-fixtures in_progress/pending; source-notices in_progress/pending. Check actual both OS CTest11, retained 657/667 GUI baseline and FILE_EDIT_KEYS_PASS, OPERATOR_KEYS_PASS, OUTPUT_SHARP_PASS, prior evidence and packages before advancing. File/edit native OS/IME/actual modal shortcuts and Windows consolidated physical gate before PHASE08, Mac PHASE09. Next 07-02 presets after CI acceptance. This checkpoint does not change executable source.
+
+## PHASE07-01B accepted / PHASE07-02A candidate (2026-12-16 KST)
+- v0.5.46 source fd99001320dbc4462da123fb0206772a164427c9 [run 49549627523](https://github.com/yespick0402/studio-prompter/actions/runs/49549627523) success, actual Windows152560500487 CTest11/11 GUI679/679, Mac152560500603 CTest11/11 GUI689/689. FILE_EDIT_KEYS_PASS, OPERATOR_KEYS_PASS, OUTPUT_SHARP_PASS, OUTPUT_POWER_PASS, OUTPUT_FRAME_TIMING_PASS, PACKAGE_INTEGRATION_PASS both; +22 GUI each, artifacts16883951765/16885530746. Physical OS/IME, sharpness, quantitative and long run still open; Windows integrated before PHASE08, Mac PHASE09.
+- PHASE07-02A v0.5.47: standalone preset core catalog. Reuse native v2 script settings validation with empty body/no positional styles; environment speed 0–100, zoom 50–200, follow, mirrorX/Y, Enter, marker visibility. No script text, file path, device identity, current position, running/reverse state. Local shortcut table integration in B, portable import excludes device-local state; document file schema unchanged. Factory Value is native default settings + safe environment. Names trimmed NFC, casefold unique, 80 UTF-16 units; 128 entries, internal canonical compact JSON version1 2MiB, strict keys/types/bounds/default reference; no silent replacement of corrupt data. Add/explicit overwrite/rename/duplicate/remove/default operations, deleting default returns factory reference without deleting other entries. Internal storage reuses checked QSaveFile and observed hash, cooperating lock per write, no broad filesystem lock guarantee. Actual controller/storage directory/UI/confirmation/startup/reset later B; human-editable TXT and pinned legacy JSON mapping later C. No user-facing preset feature claim yet. These limits and split are conservative implementation decisions. No changes to actual playback, live document, rendering, file lifecycle or current preferences in A.
+- Add preset_store_tests CTest target (12 total), retain all 679/689 GUI assertions and prior CTest11, package tests. CI pending. Main legacy untouched; public hosted runners; no release.
