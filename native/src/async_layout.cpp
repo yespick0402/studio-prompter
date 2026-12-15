@@ -12,6 +12,10 @@ bool usePriority(const LayoutInput &input,const SnapshotPtr &previous,const std:
     // Partial previous geometry is safe for logical anchors but cannot be
     // used as a complete raster reuse source. Rebuild the latest revision.
     if(!previous||!previous->rasterComplete||input.font!=previous->input.font)return true;
+    if(input.outputGeometry){
+        const auto &g=*input.outputGeometry;
+        if(!g.valid()||previous->width!=output::Geometry::Width||previous->margin!=output::Geometry::marginPixels(output::Geometry::Width,g.marginLeft)||previous->marginRight!=output::Geometry::marginPixels(output::Geometry::Width,g.marginRight))return true;
+    }else if(previous->width!=960||previous->margin!=60||previous->marginRight!=60)return true;
     const int m=int(previous->input.blocks.size());
     if(n!=m)return n>m*2;
     int ink=0;
@@ -48,7 +52,7 @@ void AsyncLayout::start(LayoutInput input,quint64 generation,SnapshotPtr previou
                 auto checkCancel=[&]{if(token->load(std::memory_order_relaxed))throw LayoutCancelled();};
                 auto position=[&]{
                     const int offset=state->anchor.load(std::memory_order_relaxed);
-                    return offset==std::numeric_limits<int>::max()?plan->end:plan->positionFor(offset);
+                    return offset==std::numeric_limits<int>::max()?plan->end:offset<0?0.0:plan->positionFor(offset);
                 };
                 auto missing=[&](int lo,int hi){
                     for(int i=lo;i<hi;++i)if(!assembly.blockReady(i)){

@@ -1,5 +1,7 @@
 #pragma once
+#include "output_geometry.hpp"
 #include <QImage>
+#include <cmath>
 #include <QByteArray>
 #include <QTextDocument>
 #include <QTextLayout>
@@ -22,7 +24,12 @@ struct BlockInput {
     bool sameContent(const BlockInput &other) const;
     bool sameRasterContent(const BlockInput &other) const;
 };
-struct LayoutInput { QFont font; QVector<BlockInput> blocks; };
+struct LayoutInput {
+    QFont font; QVector<BlockInput> blocks;
+    // Absent: historical explicit width/height/symmetric margin API.
+    // Present: canonical output reference geometry overrides those arguments.
+    std::optional<output::Geometry> outputGeometry;
+};
 // Capture on the document owner's thread; worker receives only value data.
 LayoutInput captureLayout(const QTextDocument &doc);
 // Internal, lossless row raster cache; not a persisted file format.
@@ -47,8 +54,20 @@ RasterPolicy chooseRasterPolicy(int blocks,unsigned logicalCpus,int laneLimit=4)
 // remain owned by their respective scene graphs.
 struct PreparedRow {int row=0;QPoint origin;QImage image;};
 struct Snapshot {
-    int width=960,height=540,margin=60;
-    double end=0,maxRasterHeight=0;
+    int width=960,height=540,margin=60,marginRight=60;
+    double end=0,contentEnd=0,maxRasterHeight=0;
+    // Row.y remains a content coordinate; playback position is scroll distance.
+    double leadY() const;
+    double startY() const;
+    double clipTop() const;
+    double clipBottom() const;
+    double endY() const;
+    double shiftAt(double position) const{return startY()-position;}
+    double readingY(double position) const{return position+(leadY()-startY());}
+    double scrollForContentY(double y) const{return y+(startY()-leadY());}
+    double rowScrollFor(int offset) const;
+    std::pair<int,int> viewportRange(double position,double prefetch=150) const;
+    double scrollEnd(double totalContentHeight) const;
     quint64 generation=0;
     qsizetype compressedBytes=0,rawBytes=0;
     int reusedBlocks=0,compactRows=0,rawRows=0,parallelBatches=0,geometryReuseBlocks=0,croppedRows=0;

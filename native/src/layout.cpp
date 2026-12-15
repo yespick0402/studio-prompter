@@ -145,17 +145,37 @@ static int rowForOffset(const Snapshot &s,int offset){
     auto it=std::upper_bound(s.rows.cbegin(),s.rows.cend(),offset,[](int p,const Row &r){return p<r.offset;});
     return it==s.rows.cbegin()?0:int(it-s.rows.cbegin()-1);
 }
+double Snapshot::leadY()const{return input.outputGeometry?height*(input.outputGeometry->leadPosition/10000.0):height/2.0;}
+double Snapshot::startY()const{
+    const auto &g=input.outputGeometry;
+    return g&&g->startMode=="custom"?height*(g->startPosition/10000.0):leadY();
+}
+double Snapshot::clipTop()const{return input.outputGeometry?output::Geometry::marginPixels(height,input.outputGeometry->marginTop):0;}
+double Snapshot::clipBottom()const{return input.outputGeometry?height-output::Geometry::marginPixels(height,input.outputGeometry->marginBottom):height;}
+double Snapshot::endY()const{return input.outputGeometry&&input.outputGeometry->endMode=="top"?clipTop():leadY();}
+double Snapshot::scrollEnd(double totalContentHeight)const{
+    // For an empty zero-height layout, no synthetic travel is introduced.
+    if(totalContentHeight<=0)return 0;
+    return std::max(0.0,totalContentHeight+(startY()-endY()));
+}
+std::pair<int,int> Snapshot::viewportRange(double position,double prefetch)const{
+    const double shift=shiftAt(position);
+    return visibleRange(clipTop()-shift-prefetch,clipBottom()-shift+prefetch);
+}
 int Snapshot::anchorAt(double y) const {
     if(rows.isEmpty())return 0;
+    y=readingY(y);
     auto it=std::upper_bound(rows.cbegin(),rows.cend(),y,[](double p,const Row &r){return p<r.y;});
     return it==rows.cbegin()?rows.front().offset:(--it)->offset;
 }
-double Snapshot::positionFor(int offset) const{return rows.isEmpty()?0:rows[rowForOffset(*this,offset)].y;}
+double Snapshot::rowScrollFor(int offset) const{return rows.isEmpty()?0:scrollForContentY(rows[rowForOffset(*this,offset)].y);}
+double Snapshot::positionFor(int offset) const{return std::clamp(rowScrollFor(offset),0.0,end);}
 double Snapshot::rowHeightFor(int offset) const{return rows.isEmpty()?0:rows[rowForOffset(*this,offset)].height;}
 double Snapshot::step(double y,int direction) const {
-    if(direction>0){auto it=std::upper_bound(rows.cbegin(),rows.cend(),y+0.01,[](double p,const Row &r){return p<r.y;});return it==rows.cend()?end:it->y;}
-    auto it=std::lower_bound(rows.cbegin(),rows.cend(),y-0.01,[](const Row &r,double p){return r.y<p;});
-    return it==rows.cbegin()?0:(--it)->y;
+    const double reading=readingY(y);
+    if(direction>0){auto it=std::upper_bound(rows.cbegin(),rows.cend(),reading+0.01,[](double p,const Row &r){return p<r.y;});return it==rows.cend()?end:std::clamp(scrollForContentY(it->y),0.0,end);}
+    auto it=std::lower_bound(rows.cbegin(),rows.cend(),reading-0.01,[](const Row &r,double p){return r.y<p;});
+    return it==rows.cbegin()?0:std::clamp(scrollForContentY((--it)->y),0.0,end);
 }
 std::pair<int,int> Snapshot::visibleRange(double top,double bottom) const {
     auto lo=std::lower_bound(rows.cbegin(),rows.cend(),top-std::max(maxRasterHeight,24.0),[](const Row &r,double p){return r.y<p;});
@@ -165,7 +185,7 @@ std::pair<int,int> Snapshot::visibleRange(double top,double bottom) const {
 bool Snapshot::viewportReady(double position,double margin) const{
     if(!std::isfinite(position)||!std::isfinite(margin)||margin<0)return false;
     if(rasterComplete)return true;
-    const auto range=visibleRange(position-height/2.0-margin,position+height/2.0+margin);
+    const auto range=viewportRange(position,margin);
     for(int i=range.first;i<range.second;++i)if(!rows[i].blank&&rows[i].raster.isEmpty())return false;
     return true;
 }
@@ -179,7 +199,7 @@ SnapshotPtr prepareViewportTextures(SnapshotPtr snapshot,double position,const s
     const auto start=Clock::now();
     auto next=std::make_shared<Snapshot>(*snapshot);
     next->preparedRows.clear();next->preparedBytes=0;
-    const auto range=next->visibleRange(position-next->height/2.0-150,position+next->height/2.0+150);
+    const auto range=next->viewportRange(position,150);
     const qsizetype limit=std::min<qsizetype>(byteLimit,16ll*1024*1024);
     for(int i=range.first;i<range.second;++i){
         if(cancel&&cancel->load(std::memory_order_relaxed))throw LayoutCancelled();
@@ -211,8 +231,8 @@ double remapPosition(const Snapshot &old,const Snapshot &next,double current,con
     if(current>=old.end)return next.end;
     const int oldAnchor=old.anchorAt(current),anchor=mapOffset(oldAnchor,edits);
     const double oldHeight=old.rowHeightFor(oldAnchor);
-    const double fraction=oldHeight>0?std::clamp((current-old.positionFor(oldAnchor))/oldHeight,0.0,1.0):0;
-    return std::clamp(next.positionFor(anchor)+fraction*next.rowHeightFor(anchor),0.0,next.end);
+    const double fraction=oldHeight>0?std::clamp((current-old.rowScrollFor(oldAnchor))/oldHeight,0.0,1.0):0;
+    return std::clamp(next.rowScrollFor(anchor)+fraction*next.rowHeightFor(anchor),0.0,next.end);
 }
 RasterPolicy chooseRasterPolicy(int blocks,unsigned logicalCpus,int laneLimit){
     // Reserve at least half of reported logical CPUs on machines with two
@@ -225,15 +245,29 @@ RasterPolicy chooseRasterPolicy(int blocks,unsigned logicalCpus,int laneLimit){
     // former two-lane x32 bound even with four lanes.
     return {lanes,lanes>2?16:32};
 }
+namespace {
+void resolveCanvas(const LayoutInput &input,int &width,int &height,int &left,int &right){
+    right=left;
+    if(input.outputGeometry){
+        const auto &g=*input.outputGeometry;
+        if(!g.valid())throw std::runtime_error("invalid output geometry");
+        width=output::Geometry::Width;height=g.canvasHeight;
+        left=output::Geometry::marginPixels(width,g.marginLeft);
+        right=output::Geometry::marginPixels(width,g.marginRight);
+    }
+    if(width<320||width>4096||height<180||height>2160||left<0||right<0||qint64(left)+right>=width)
+        throw std::runtime_error("invalid canvas");
+}
+}
 SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width,int height,int margin,SnapshotPtr previous,const std::atomic_bool *cancel,bool compactRaster,bool parallelRaster,bool croppedRaster,bool rasterizeRows,int laneLimit){
-    if(width<320||width>4096||height<180||height>2160||margin<0||margin*2>=width)throw std::runtime_error("invalid canvas");
+    int right=margin;resolveCanvas(input,width,height,margin,right);
     auto checkCancel=[&]{if(cancel&&cancel->load(std::memory_order_relaxed))throw LayoutCancelled();};
     checkCancel();
-    auto out=std::make_shared<Snapshot>();out->width=width;out->height=height;out->margin=margin;out->generation=generation;out->compactRaster=compactRaster;out->croppedRaster=croppedRaster;out->rasterComplete=rasterizeRows;
+    auto out=std::make_shared<Snapshot>();out->width=width;out->height=height;out->margin=margin;out->marginRight=right;out->generation=generation;out->compactRaster=compactRaster;out->croppedRaster=croppedRaster;out->rasterComplete=rasterizeRows;
     QFont base=input.font;if(base.pixelSize()<=0&&base.pointSizeF()<=0)base.setPixelSize(45);
     out->input=std::move(input);
-    double y=0;const double avail=width-2*margin;
-    const bool reusable=previous&&previous->rasterComplete==rasterizeRows&&previous->compactRaster==compactRaster&&previous->croppedRaster==croppedRaster&&previous->width==width&&previous->height==height&&previous->margin==margin&&previous->input.font==out->input.font&&previous->spans.size()==previous->input.blocks.size();
+    double y=0;const double avail=width-margin-right;
+    const bool reusable=previous&&previous->rasterComplete==rasterizeRows&&previous->compactRaster==compactRaster&&previous->croppedRaster==croppedRaster&&previous->width==width&&previous->margin==margin&&previous->marginRight==right&&previous->input.font==out->input.font&&previous->spans.size()==previous->input.blocks.size();
     const int n=int(out->input.blocks.size()),m=reusable?int(previous->input.blocks.size()):0;
     int prefix=0,suffix=0;
     if(reusable){
@@ -277,7 +311,7 @@ SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width,int heigh
         const int batch=policy.batchBlocks;out->parallelBatchBlocks=batch;
         const auto &blocks=std::as_const(out->input.blocks);
         auto slice=[&](int lo,int hi){
-            LayoutInput part;part.font=out->input.font;part.blocks.reserve(hi-lo);
+            LayoutInput part;part.font=out->input.font;part.outputGeometry=out->input.outputGeometry;part.blocks.reserve(hi-lo);
             for(int i=lo;i<hi;++i)part.blocks.append(blocks[i]);
             return part;
         };
@@ -374,7 +408,7 @@ SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width,int heigh
         }
         out->spans.append(BlockSpan{first,int(out->rows.size())-first,startY,y-startY});
     }
-    checkCancel();out->end=std::max(0.0,y);
+    checkCancel();out->contentEnd=std::max(0.0,y);out->end=out->scrollEnd(out->contentEnd);
     out->enterImage=QImage(24,24,QImage::Format_ARGB32_Premultiplied);out->enterImage.fill(Qt::transparent);
     QPainter mark(&out->enterImage);QFont f=base;f.setPixelSize(19);mark.setFont(f);mark.setPen(QColor("#82aaff"));mark.drawText(out->enterImage.rect(),Qt::AlignCenter,QStringLiteral("↵"));mark.end();
     return out;
@@ -385,7 +419,8 @@ SnapshotPtr buildLayoutGeometry(LayoutInput input,quint64 generation,int width,i
 SnapshotPtr reuseForegroundGeometry(const LayoutInput &input,quint64 generation,SnapshotPtr previous,int width,int height,int margin,const std::atomic_bool *cancel){
     auto checkCancel=[&]{if(cancel&&cancel->load(std::memory_order_relaxed))throw LayoutCancelled();};
     checkCancel();
-    if(!previous||!previous->rasterComplete||previous->width!=width||previous->height!=height||previous->margin!=margin||
+    int right=margin;resolveCanvas(input,width,height,margin,right);
+    if(!previous||!previous->rasterComplete||previous->width!=width||previous->margin!=margin||previous->marginRight!=right||
        !previous->compactRaster||!previous->croppedRaster||previous->input.font!=input.font||previous->input.blocks.size()!=input.blocks.size()||
        previous->spans.size()!=input.blocks.size())return {};
     bool changed=false;
@@ -407,9 +442,9 @@ SnapshotPtr reuseForegroundGeometry(const LayoutInput &input,quint64 generation,
     // Reuse only exact layout metrics. Never reuse/recolor old pixels or
     // carry over prepared texture data. All new batches still compare
     // their independently shaped row metrics to this immutable plan.
-    auto out=std::make_shared<Snapshot>();out->width=width;out->height=height;out->margin=margin;
+    auto out=std::make_shared<Snapshot>();out->width=width;out->height=height;out->margin=margin;out->marginRight=right;
     out->generation=generation;out->rasterComplete=false;out->input=input;out->spans=previous->spans;
-    out->end=previous->end;out->maxRasterHeight=previous->maxRasterHeight;out->rawBytes=previous->rawBytes;
+    out->contentEnd=previous->contentEnd;out->end=out->scrollEnd(out->contentEnd);out->maxRasterHeight=previous->maxRasterHeight;out->rawBytes=previous->rawBytes;
     out->enterImage=previous->enterImage;out->rows.reserve(previous->rows.size());
     for(const auto &row:previous->rows){
         checkCancel();Row geometry=row;geometry.raster.clear();out->rows.append(std::move(geometry));
@@ -420,7 +455,7 @@ std::pair<int,int> priorityBlockRange(const Snapshot &geometry,double position,d
     if(geometry.spans.isEmpty())return {0,0};
     if(!std::isfinite(position)||!std::isfinite(prefetch)||prefetch<0)throw std::runtime_error("invalid raster priority");
     position=std::clamp(position,0.0,geometry.end);
-    const auto range=geometry.visibleRange(position-geometry.height/2.0-prefetch,position+geometry.height/2.0+prefetch);
+    const auto range=geometry.viewportRange(position,prefetch);
     if(range.first>=range.second)return {0,0};
     const auto &spans=geometry.spans;
     auto owner=[&](int row){
@@ -433,7 +468,7 @@ std::pair<int,int> priorityBlockRange(const Snapshot &geometry,double position,d
 RasterBatch rasterizeBlocks(SnapshotPtr geometry,int firstBlock,int blockCount,const std::atomic_bool *cancel){
     if(!geometry||geometry->rasterComplete||firstBlock<0||blockCount<=0||qint64(firstBlock)+blockCount>geometry->spans.size())
         throw std::runtime_error("invalid raster batch range");
-    LayoutInput input;input.font=geometry->input.font;input.blocks.reserve(blockCount);
+    LayoutInput input;input.font=geometry->input.font;input.outputGeometry=geometry->input.outputGeometry;input.blocks.reserve(blockCount);
     for(int i=firstBlock;i<firstBlock+blockCount;++i){
         if(cancel&&cancel->load(std::memory_order_relaxed))throw LayoutCancelled();
         input.blocks.append(geometry->input.blocks[i]);
