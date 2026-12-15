@@ -208,7 +208,7 @@ struct LineKeys {
     std::array<QKeySequence,4> keys{QKeySequence(Qt::SHIFT|Qt::Key_Up),QKeySequence(Qt::SHIFT|Qt::Key_Down),QKeySequence(Qt::SHIFT|Qt::ALT|Qt::Key_Up),QKeySequence(Qt::SHIFT|Qt::ALT|Qt::Key_Down)};
     std::array<int,2> counts{1,10};
     bool valid()const{
-        const std::array<QKeySequence,5> fixed{QKeySequence(Qt::Key_Space),QKeySequence(Qt::Key_Left),QKeySequence(Qt::Key_Right),QKeySequence(QKeyCombination(reverseModifier(),Qt::Key_Left)),QKeySequence(Qt::Key_Backspace)};
+        const std::array<QKeySequence,8> fixed{QKeySequence(Qt::Key_Space),QKeySequence(Qt::Key_Left),QKeySequence(Qt::Key_Right),QKeySequence(QKeyCombination(reverseModifier(),Qt::Key_Left)),QKeySequence(Qt::Key_Backspace),QKeySequence(Qt::Key_F5),QKeySequence(Qt::Key_F11),QKeySequence(Qt::Key_Escape)};
         for(int i=0;i<4;++i){
             if(keys[i].count()!=1||keys[i].isEmpty()||keys[i][0].key()==Qt::Key_unknown)return false;
             for(int j=0;j<i;++j)if(normalizedShortcut(keys[i])==normalizedShortcut(keys[j]))return false;
@@ -276,7 +276,7 @@ private:
 class Lab final : public QWidget {
 public:
     Lab(){
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.21"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.22"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *header=new QHBoxLayout;header->setSpacing(7);main->addLayout(header);
@@ -425,7 +425,10 @@ public:
         auto *mirrorY=new QCheckBox(QStringLiteral("상하반전"));mirrorY->setObjectName("mirrorY");previewHeader->addWidget(mirrorY);
         controls->addStretch();
         fullscreenButton_=new QPushButton(QStringLiteral("전체화면"));fullscreenButton_->setObjectName("outputFullscreen");fullscreenButton_->setEnabled(false);controls->addWidget(fullscreenButton_);
+        fullscreenButton_->setToolTip(QStringLiteral("F11 · 송출창 더블클릭"));
         connect(fullscreenButton_,&QPushButton::clicked,this,[this]{toggleOutputFullscreen();});
+        gatherButton_=new QPushButton(QStringLiteral("모으기"));gatherButton_->setObjectName("outputGather");gatherButton_->setEnabled(false);gatherButton_->setToolTip(QStringLiteral("송출창을 운영 화면으로 가져옵니다. 기존 송출 대상 설정은 유지됩니다."));controls->addWidget(gatherButton_);
+        connect(gatherButton_,&QPushButton::clicked,this,[this]{gatherOutput();});
         viewModes_=new QButtonGroup(this);viewModes_->setExclusive(true);
         const std::array<QString,3> viewNames{QStringLiteral("분할"),QStringLiteral("편집"),QStringLiteral("프리뷰")};
         for(int i=0;i<3;++i){auto *b=new QPushButton(viewNames[i]);b->setObjectName(QString("viewMode%1").arg(i));b->setCheckable(true);viewModes_->addButton(b,i);controls->addWidget(b);}
@@ -495,7 +498,8 @@ public:
         connect(enter,&QCheckBox::toggled,this,[this](bool v){enter_=v;options();});
         connect(mirror,&QCheckBox::toggled,this,[this](bool v){mirror_=v;options();});
         connect(mirrorY,&QCheckBox::toggled,this,[this](bool v){mirrorY_=v;options();});
-        connect(output,&QPushButton::clicked,this,[this]{if(output_&&output_->isVisible())stopOutput();else startOutput();});
+        output->setToolTip(QStringLiteral("F5 송출 시작/종료 · Esc 송출 종료"));
+        connect(output,&QPushButton::clicked,this,[this]{toggleOutput();});
         connect(timeline_,&QSlider::valueChanged,this,[this](int v){pendingFollow_=-1;playback_.seek(playback_.end()*v/10000.0);syncEditorFromPreview();refreshDisplay();});
         initializeScreenInventory();
         refreshToolbar();applyPromptBackground(Qt::black);markFileClean();
@@ -594,6 +598,38 @@ protected:
         recoveryTimer_.stop();playback_.pause();if(output_)output_->close();e->accept();
     }
     bool eventFilter(QObject *obj,QEvent *event) override{
+        // New output controls are scoped to the operator/preview/output
+        // windows, not arbitrary application dialogs or text inputs.
+        const bool outputEvent=output_&&obj==output_.get()&&output_->isVisible();
+        if(event->type()==QEvent::MouseButtonDblClick&&outputEvent){
+            auto *mouse=static_cast<QMouseEvent*>(event);
+            if(mouse->button()==Qt::LeftButton&&!QApplication::activeModalWidget()&&!QApplication::activePopupWidget()){
+                toggleOutputFullscreen();return true;
+            }
+        }
+        if(event->type()==QEvent::KeyPress){
+            const auto *k=static_cast<QKeyEvent*>(event);
+            const bool outputKey=k->key()==Qt::Key_F5||k->key()==Qt::Key_F11||k->key()==Qt::Key_Escape;
+            if(outputKey&&k->modifiers()==Qt::NoModifier){
+                auto *target=qobject_cast<QWidget*>(obj);
+                auto *focus=QApplication::focusWidget();
+                const bool mainEvent=obj==windowHandle()||obj==previewWindow_||
+                    (target&&target->window()==this);
+                const auto inputWidget=[this](QWidget *w){
+                    return w&&(w==editor_||editor_->isAncestorOf(w)||qobject_cast<QTextEdit*>(w)||
+                        qobject_cast<QPlainTextEdit*>(w)||qobject_cast<QLineEdit*>(w)||
+                        qobject_cast<QAbstractSpinBox*>(w)||qobject_cast<QComboBox*>(w));
+                };
+                if(QApplication::activeModalWidget()||QApplication::activePopupWidget()||
+                   (!outputEvent&&(!mainEvent||editorView_->editingFocus()||inputWidget(target)||inputWidget(focus))))return false;
+                // Ignore held key auto-repeat, including F5 start/stop.
+                if(k->isAutoRepeat())return true;
+                if(k->key()==Qt::Key_F5){toggleOutput();return true;}
+                if(k->key()==Qt::Key_F11){if(output_&&output_->isVisible())toggleOutputFullscreen();return true;}
+                if(output_&&output_->isVisible()){stopOutput();return true;}
+                return false;
+            }
+        }
         // Switching apps/windows does not interrupt playback.
         if(event->type()!=QEvent::KeyPress&&event->type()!=QEvent::KeyRelease)return QWidget::eventFilter(obj,event);
         auto *e=static_cast<QKeyEvent*>(event);
@@ -966,9 +1002,13 @@ private:
         outputNotice_->setText(message);outputNotice_->setVisible(!message.isEmpty());
     }
     void stopOutput(){
+        const bool gathered=outputGathered_;
         if(output_)output_->close();
-        outputTarget_={};outputFullscreen_=false;refreshControls();
+        outputTarget_={};outputFullscreen_=false;outputGathered_=false;
+        if(gathered)outputMessage({});
+        refreshMonitorLabel();refreshControls();
     }
+    void toggleOutput(){if(output_&&output_->isVisible())stopOutput();else startOutput();}
     void failOutput(const QString &message){
         // Hide first: never intentionally continue sending to a fallback
         // monitor. The operator decides whether to start again.
@@ -993,12 +1033,18 @@ private:
         if(!screen||it==screenInventory_.cend()){
             outputMessage(QStringLiteral("송출 대상 연결 확인 필요"));return false;
         }
-        const auto pinned=output::choose(*it);
+        return createOutputSession(output::choose(*it),!isolatedRun()&&screenInventory_.size()>1,false);
+    }
+    bool createOutputSession(const output::Selection &pinned,bool fullscreen,bool gathered){
+        if(output_&&output_->isVisible())return false;
+        const auto resolved=output::resolve(screenInventory_,pinned);
+        auto *screen=resolved.ready()?screenForToken(resolved.token):nullptr;
+        if(!screen){outputMessage(QStringLiteral("송출 대상 연결 확인 필요"));return false;}
         {
             QScopedValueRollback<bool> transition(outputTransition_,true);
             if(output_)QObject::disconnect(output_.get(),nullptr,this,nullptr);
             outSurface_=nullptr;output_.reset();outputMeter_=std::make_shared<FrameMeter>();
-            ++outputSession_;outputTarget_=pinned;
+            ++outputSession_;outputTarget_=pinned;outputGathered_=gathered;
             output_=std::make_unique<QQuickWindow>();output_->setTitle(QStringLiteral("Studio Prompter — 송출 개발용"));
             output_->setColor(Qt::black);output_->setCursor(QCursor(Qt::BlankCursor));
             // Assign screen before native creation, then set logical bounds;
@@ -1009,14 +1055,39 @@ private:
             if(displaySnapshot_)outSurface_->setSnapshot(displaySnapshot_);
             options();outSurface_->setPosition(displayPosition_);
             connect(output_.get(),&QWindow::screenChanged,this,[this](QScreen *){validateOutputTarget();});
-            connect(output_.get(),&QWindow::visibleChanged,this,[this](bool visible){if(!visible&&!outputTransition_){outputFullscreen_=false;refreshControls();}});
-            // Existing packaged regression suite deliberately starts windowed
-            // even on a hosted multi-monitor machine. Real launch uses defaults.
-            outputFullscreen_=!isolatedRun()&&screenInventory_.size()>1;
+            connect(output_.get(),&QWindow::visibleChanged,this,[this](bool visible){
+                if(!visible&&!outputTransition_){
+                    if(outputGathered_)outputMessage({});
+                    outputFullscreen_=false;outputGathered_=false;
+                    refreshMonitorLabel();refreshControls();
+                }
+            });
+            outputFullscreen_=fullscreen;
             if(outputFullscreen_){output_->setGeometry(screen->geometry());output_->showFullScreen();}
             else output_->show();
         }
-        outputMessage({});validateOutputTarget();refreshControls();return output_&&output_->isVisible();
+        outputMessage(gathered?QStringLiteral("운영 화면으로 모음"):QString{});validateOutputTarget();
+        refreshMonitorLabel();refreshControls();return output_&&output_->isVisible();
+    }
+    bool gatherOutput(){
+        if(!output_||!output_->isVisible()||outputTransition_)return false;
+        refreshScreenInventory();
+        if(!output_->isVisible())return false;
+        auto *operatorScreen=windowHandle()?windowHandle()->screen():nullptr;
+        const auto token=operatorScreen?screenTokens_.value(operatorScreen):0;
+        const auto it=std::find_if(screenInventory_.cbegin(),screenInventory_.cend(),[&](const auto &s){return s.token==token;});
+        if(!token||it==screenInventory_.cend()){
+            outputMessage(QStringLiteral("운영 화면 확인 필요"));return false;
+        }
+        const auto pinned=output::choose(*it);
+        // Explicit user action, not a hotplug fallback. Close the old output
+        // before a fresh window is created; never maintain two live outputs.
+        // This avoids relying on asynchronous native fullscreen migration.
+        stopOutput();
+        if(!createOutputSession(pinned,false,true)){
+            failOutput(QStringLiteral("송출창 모으기 실패 · 재생 정지"));return false;
+        }
+        return true;
     }
     bool toggleOutputFullscreen(){
         if(!output_||!output_->isVisible())return false;
@@ -1105,12 +1176,16 @@ private:
     }
     void refreshMonitorLabel(){
         if(!monitorButton_)return;
-        QString text=QStringLiteral("모니터 확인");
-        for(int i=0;i<screenInventory_.size();++i)if(monitorResolution_.ready()&&screenInventory_[i].token==monitorResolution_.token){
-            text=(monitorChoice_.automatic?QStringLiteral("자동 · "):QStringLiteral("선택 · "))+QString::number(i+1)+QStringLiteral("번");break;
+        QString text=QStringLiteral("모니터 확인"),detail=monitorDescription();
+        const bool active=output_&&output_->isVisible();
+        const auto shown=active?output::resolve(screenInventory_,outputTarget_):monitorResolution_;
+        for(int i=0;i<screenInventory_.size();++i)if(shown.ready()&&screenInventory_[i].token==shown.token){
+            text=(active?(outputGathered_?QStringLiteral("모음 · "):QStringLiteral("송출 · ")):(monitorChoice_.automatic?QStringLiteral("자동 · "):QStringLiteral("선택 · ")))+QString::number(i+1)+QStringLiteral("번");
+            if(active)detail=QStringLiteral("현재 송출 · ")+output::label(screenInventory_[i],i+1)+QStringLiteral("\n다음 송출 대상: ")+monitorDescription();
+            break;
         }
         monitorButton_->setText(text);
-        monitorButton_->setToolTip(monitorDescription()+QStringLiteral("\n송출 시작 시 적용 · 변경하려면 송출을 종료하세요."));
+        monitorButton_->setToolTip(detail+QStringLiteral("\n송출 시작 시 적용 · 변경하려면 송출을 종료하세요."));
         monitorButton_->setAccessibleName(QStringLiteral("송출 대상 모니터 · ")+text);
     }
     bool selectMonitor(quint64 token){
@@ -1177,7 +1252,7 @@ private:
         if(candidate.valid())lineKeys_=candidate;
     }
     void updateKeyHint(){
-        keyHint_->setText(QStringLiteral("Space 재생/정지 · ←/→ 속도 · Ctrl+← 역방향 감속 · Backspace 처음 | %1 / %2 : %3줄 · %4 / %5 : %6줄")
+        keyHint_->setText(QStringLiteral("Space 재생/정지 · ←/→ 속도 · Ctrl+← 역방향 감속 · Backspace 처음 | %1 / %2 : %3줄 · %4 / %5 : %6줄 | F5 송출 · F11 전체화면 · Esc 송출 종료")
             .arg(lineKeys_.keys[0].toString(QKeySequence::NativeText),lineKeys_.keys[1].toString(QKeySequence::NativeText)).arg(lineKeys_.counts[0])
             .arg(lineKeys_.keys[2].toString(QKeySequence::NativeText),lineKeys_.keys[3].toString(QKeySequence::NativeText)).arg(lineKeys_.counts[1]));
     }
@@ -1330,6 +1405,7 @@ private:
         const QString label=playback_.mode()==Playback::Mode::Paused?QStringLiteral("재생"):QStringLiteral("정지");
         if(play_->text()!=label)play_->setText(label);
         if(monitorButton_){const bool allowed=!output_||!output_->isVisible();if(monitorButton_->isEnabled()!=allowed)monitorButton_->setEnabled(allowed);}
+        if(gatherButton_){const bool active=output_&&output_->isVisible();if(gatherButton_->isEnabled()!=active)gatherButton_->setEnabled(active);}
         if(fullscreenButton_){const bool active=output_&&output_->isVisible();if(fullscreenButton_->isEnabled()!=active)fullscreenButton_->setEnabled(active);
             const auto label=outputFullscreen_&&active?QStringLiteral("창모드"):QStringLiteral("전체화면");if(fullscreenButton_->text()!=label)fullscreenButton_->setText(label);}
         if(auto *button=findChild<QPushButton*>("output")){
@@ -1513,8 +1589,8 @@ private:
     EditorZoomView *editorView_=nullptr;ScriptEdit *editor_=nullptr;Surface *preview_=nullptr,*outSurface_=nullptr;QPushButton *play_=nullptr;QSpinBox *speed_=nullptr;QSlider *timeline_=nullptr;QLabel *status_=nullptr;QPlainTextEdit *metrics_=nullptr;QQuickWindow *previewWindow_=nullptr;
     QPushButton *monitorButton_=nullptr;QHash<QScreen*,quint64> screenTokens_;QSet<QScreen*> removedScreens_;quint64 nextScreenToken_=0;
     QVector<output::ScreenInfo> screenInventory_;output::Selection monitorChoice_;output::Resolution monitorResolution_;
-    QPushButton *fullscreenButton_=nullptr;QLabel *outputNotice_=nullptr;output::Selection outputTarget_;
-    QRect normalOutputBounds_;bool outputFullscreen_=false,outputTransition_=false;
+    QPushButton *fullscreenButton_=nullptr,*gatherButton_=nullptr;QLabel *outputNotice_=nullptr;output::Selection outputTarget_;
+    QRect normalOutputBounds_;bool outputFullscreen_=false,outputTransition_=false,outputGathered_=false;
     quint64 outputSession_=0;std::unique_ptr<QQuickWindow> output_;SnapshotPtr snapshot_;Playback playback_;QElapsedTimer clock_;QTimer timer_;
     SnapshotPtr displaySnapshot_,priorityView_;double displayPosition_=0,firstViewportMs_=0,firstSceneMs_=0,viewportHoldMs_=0;
     int viewportHolds_=0;bool holdingViewport_=false;QElapsedTimer holdClock_;
@@ -2516,6 +2592,86 @@ int Lab::integration(QTextStream &log){
             check(!output_->isVisible()&&playback_.mode()==Playback::Mode::Forward&&playback_.position()==beforeClose,"normal output stop leaves rehearsal playback unchanged");
             playback_.pause();check(selectMonitor(0),"return to automatic preference");
             log<<"OUTPUT_NATIVE_SESSION_PASS actual_window=1 fullscreen=1 physical_hotplug=pending\n";log.flush();
+        }
+
+        // C2: real app event dispatch, not direct calls to shortcut handlers.
+        {
+            txt::Script fixture;fixture.text=QStringLiteral("단축키 송출 검사 ABC\n\n마지막");
+            check(replaceDraft(fixture,false,allow,why)&&waitLayout(),"output shortcut fixture ready");
+            auto sendKey=[&](QObject *target,int keyCode,Qt::KeyboardModifiers mods=Qt::NoModifier,bool repeat=false){
+                QKeyEvent e(QEvent::KeyPress,keyCode,mods,QString(),repeat);QCoreApplication::sendEvent(target,&e);
+            };
+            for(int k:{Qt::Key_F5,Qt::Key_F11,Qt::Key_Escape}){
+                auto collision=LineKeys{};collision.keys[0]=QKeySequence(k);check(!collision.valid(),"output key reserved against line shortcut collision");
+            }
+            activateWindow();setFocus();check(until([&]{return !editorView_->editingFocus();}),"operator non-editing focus for output shortcuts");
+            const auto digest=scriptDigest();const auto rev=revision_;const auto pos=playback_.position();
+            const auto beforeStart=outputSession_;sendKey(this,Qt::Key_F5,Qt::NoModifier,true);
+            check(outputSession_==beforeStart&&!output_->isVisible(),"repeated F5 does not start output");
+            sendKey(this,Qt::Key_F5);
+            check(until([&]{return output_&&output_->isVisible()&&output_->isExposed()&&outSurface_->renderedGeneration()==rev;}),"F5 starts actual output session");
+            const auto session=outputSession_;
+            sendKey(output_.get(),Qt::Key_F5,Qt::NoModifier,true);
+            check(output_->isVisible()&&outputSession_==session,"repeated F5 does not stop output");
+            sendKey(output_.get(),Qt::Key_F11);
+            check(until([&]{return output_->isVisible()&&output_->windowState()==Qt::WindowFullScreen&&output_->isExposed();}),"F11 from output enters native fullscreen");
+            sendKey(output_.get(),Qt::Key_F11,Qt::NoModifier,true);
+            check(outputFullscreen_,"repeated F11 ignored");
+            auto dbl=[&](Qt::MouseButton b){
+                const QPointF pt(20,20);
+                QMouseEvent e(QEvent::MouseButtonDblClick,pt,pt,output_->mapToGlobal(pt.toPoint()),b,b,Qt::NoModifier);
+                QCoreApplication::sendEvent(output_.get(),&e);
+            };
+            dbl(Qt::RightButton);check(outputFullscreen_,"right double-click not a fullscreen command");
+            dbl(Qt::LeftButton);
+            check(until([&]{return output_->isVisible()&&output_->windowState()!=Qt::WindowFullScreen&&output_->isExposed();}),"left double-click exits fullscreen");
+            dbl(Qt::LeftButton);
+            check(until([&]{return output_->isVisible()&&output_->windowState()==Qt::WindowFullScreen&&output_->isExposed();}),"left double-click enters fullscreen");
+            sendKey(output_.get(),Qt::Key_Escape,Qt::ShiftModifier);
+            check(output_->isVisible(),"modified Escape is not output close");
+            sendKey(output_.get(),Qt::Key_Escape);
+            check(!output_->isVisible()&&isVisible()&&!gatherButton_->isEnabled(),"Escape closes only output");
+            activateWindow();setFocus();check(until([&]{return !editorView_->editingFocus();}),"operator focus restored");
+            sendKey(this,Qt::Key_F11);check(!output_->isVisible(),"F11 never starts a stopped output");
+            // Text input receives ordinary key events, no output action.
+            editorView_->focusEditor();
+            sendKey(editor_,Qt::Key_F5);check(!output_->isVisible(),"editor F5 does not start output");
+            check(revision_==rev&&scriptDigest()==digest&&playback_.position()==pos,"shortcut mode changes preserve document and position");
+            activateWindow();setFocus();check(until([&]{return !editorView_->editingFocus();}),"operator focus before gather test");
+            sendKey(this,Qt::Key_F5);
+            check(output_->isVisible()&&gatherButton_->isEnabled(),"gather enabled only during output");
+            const auto stored=output::serialize(monitorChoice_);
+            const auto selectedToken=monitorChoice_.token;
+            const auto beforeGather=outputSession_;
+            auto *operatorScreen=windowHandle()->screen();check(operatorScreen!=nullptr,"actual operator screen available");
+            const auto operatorToken=screenTokens_.value(operatorScreen);
+            sendKey(output_.get(),Qt::Key_F11);
+            check(until([&]{return output_->isVisible()&&output_->windowState()==Qt::WindowFullScreen&&output_->isExposed();}),"fullscreen before gather");
+            playback_.setSpeed(10);playback_.toggle();const auto gatherPos=playback_.position();
+            gatherButton_->click();
+            check(output_&&output_->isVisible()&&outputSession_==beforeGather+1&&outputGathered_&&outputTarget_.token==operatorToken&&!outputFullscreen_,"gather creates one fresh windowed session on operator screen");
+            check(playback_.mode()==Playback::Mode::Forward&&playback_.position()==gatherPos&&output::serialize(monitorChoice_)==stored&&monitorChoice_.token==selectedToken,"gather preserves playback and configured next target");
+            playback_.pause();
+            check(until([&]{return output_->isExposed()&&output_->screen()==operatorScreen&&output_->windowState()!=Qt::WindowFullScreen&&outSurface_->renderedGeneration()==rev;}),"gathered native window rendered on operator screen");
+            check(requireOutputPixels("gathered output")&&revision_==rev&&scriptDigest()==digest,"gathered output exact current document");
+            // Modal/input guards must not trigger output close. Dispatch to
+            // actual editor and a modal dialog, not a synthetic policy stub.
+            editorView_->focusEditor();sendKey(editor_,Qt::Key_Escape);sendKey(editor_,Qt::Key_F11);
+            check(output_->isVisible()&&!outputFullscreen_,"editor Escape and F11 do not control output");
+            {
+                QDialog modal(this);modal.setModal(true);modal.show();
+                check(until([&]{return QApplication::activeModalWidget()==&modal;}),"modal dialog active");
+                sendKey(output_.get(),Qt::Key_F5);sendKey(output_.get(),Qt::Key_F11);sendKey(output_.get(),Qt::Key_Escape);
+                check(output_->isVisible()&&!outputFullscreen_,"modal blocks all output shortcuts");modal.close();
+            }
+            sendKey(output_.get(),Qt::Key_F5);
+            check(!output_->isVisible()&&!outputGathered_&&output::serialize(monitorChoice_)==stored,"F5 stops gathered window without changing preference");
+            activateWindow();setFocus();check(until([&]{return !editorView_->editingFocus();}),"operator focus before configured restart");
+            sendKey(this,Qt::Key_F5);
+            check(output_->isVisible()&&!outputGathered_&&outputTarget_.token==monitorResolution_.token,"restart uses configured monitor not temporary gather target");
+            sendKey(output_.get(),Qt::Key_Escape);
+            check(!output_->isVisible()&&isVisible()&&revision_==rev&&scriptDigest()==digest,"output shortcuts leave operator document intact");
+            log<<"OUTPUT_SHORTCUT_GATHER_PASS actual_window=1 physical_multi_screen=pending\n";log.flush();
         }
 
         // Destructor cancels and joins in-flight worker; CI process exit is the final check.
