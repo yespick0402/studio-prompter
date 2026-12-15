@@ -1,4 +1,4 @@
-Studio Prompter PRO 2.0 — ENGINE LAB v0.5.18 (PHASE 05-03D1)
+Studio Prompter PRO 2.0 — ENGINE LAB v0.5.19 (PHASE 05-03D1)
 핵심 엔진 시험 전용. 실제 방송 및 업무 대본 사용 금지. 정식 배포 아님.
 Windows x64: ZIP 전체를 풀고 PrompterEngineLab.exe 실행. DLL과 platforms 폴더를 분리하지 마십시오. Qt/개발 환경 설치 불필요. Microsoft Visual C++ v14 x64 런타임이 없는 PC는 Microsoft 공식 재배포 패키지 설치 필요: https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist
 macOS: Apple Silicon, macOS 14.4 이상. ZIP 전체를 풀고 PrompterEngineLab.app 실행. ad-hoc 서명(Developer ID/공증 없음). Gatekeeper 경고가 발생할 수 있으며 시스템 보안 기능 전체 해제 금지.
@@ -83,3 +83,5 @@ PHASE 05-04C1: isolated recovery store, native payload and header checksum, atom
 PHASE 05-04C2: normal launch uses an exclusive app-local recovery slot and a 10-second changed-document timer. Startup restore/discard/cancel, source protection, successful-save and confirmed replacement cleanup. Integration uses isolated temporary paths and accelerated real timer; --integration and --smoke never access the user recovery folder. Actual killed-process/relaunch and recovery cost evidence remain C3; physical tests remain 05-05/09.
 
 PHASE 05-04C3: packaged child process real timer checkpoint, force-kill and fresh process restore; stale lock and original sentinel verified. Recovery cost and frame callbacks sampled on 100k mixed text, follow off/on. Metrics are diagnostic, not physical FPS acceptance; synchronous capture/validation/I/O unchanged pending measured evidence.
+
+PHASE 05-04C4: recovery value extraction stays on document owner thread, encoding/hash/validation/file I/O move to a single async writer. New edit revisions cannot be acknowledged by stale completion; guarded cleanup drains writer. Reset frame meters for separate equal 1500ms windows; report GUI capture, worker encode and I/O separately. Physical FPS not certified.

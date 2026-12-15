@@ -25,6 +25,9 @@ struct StagedDocument {
 DocumentBaseline liveBaseline(const QTextDocument &document,const QColor &background);
 // Read-only, document owner's thread. Explicit baseline for brushes/row/align.
 CaptureResult captureDocument(const QTextDocument &document,const DocumentBaseline &baseline,const QColor &background);
+// Owner-thread structural extraction only. Value must pass encode() on the
+// worker before being published or persisted. Never treat ok() as schema validation.
+CaptureResult captureDocumentValue(const QTextDocument &document,const DocumentBaseline &baseline,const QColor &background);
 // Pure text export is independent of format representability. No mutation,
 // no metadata, canonical UTF-8 and exact raw paragraphs (including NBSP).
 EncodeResult exportPlainDocument(const QTextDocument &document);

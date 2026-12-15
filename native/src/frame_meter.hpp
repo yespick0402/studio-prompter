@@ -20,6 +20,8 @@ public:
             else if(ms>0){values_[next_]=ms;next_=(next_+1)%values_.size();count_=std::min(count_+1,values_.size());}
         }last_=now;
     }
+    // Explicit measurement window; no prior idle/seek interval mixed in.
+    void reset(){std::lock_guard<std::mutex> lock(mutex_);last_={};count_=0;next_=0;}
     FrameStats read(double refreshHz=60)const{
         std::lock_guard<std::mutex> lock(mutex_);
         FrameStats s;if(count_==0||std::chrono::steady_clock::now()-last_>std::chrono::seconds(1))return s;

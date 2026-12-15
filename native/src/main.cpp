@@ -83,6 +83,8 @@
 #include <QTextStream>
 #include <QThread>
 #include <thread>
+#include <future>
+#include <chrono>
 #include <QEventLoop>
 #include <QSGRendererInterface>
 #include <QPainter>
@@ -270,7 +272,7 @@ private:
 class Lab final : public QWidget {
 public:
     Lab(){
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.18"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.19"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *header=new QHBoxLayout;header->setSpacing(7);main->addLayout(header);
@@ -583,7 +585,7 @@ public:
         }
         return 2;
     }
-    ~Lab() override{recoveryTimer_.stop();qApp->removeEventFilter(this);timer_.stop();worker_.cancel();}
+    ~Lab() override{recoveryTimer_.stop();timer_.stop();if(recoveryJob_.valid())recoveryJob_.wait();qApp->removeEventFilter(this);worker_.cancel();}
 protected:
     void closeEvent(QCloseEvent *e) override{
         if(!confirmLeave()){e->ignore();return;}
@@ -787,6 +789,9 @@ private:
         recoveryStatus_->setText(text);recoveryStatus_->setToolTip(detail);
     }
     bool clearRecovery(){
+        // Explicit lifecycle transitions drain the sole writer before deleting
+        // its slot. A late completion can never recreate a cleared checkpoint.
+        finishRecovery(true);
         if(!recovery_)return true;
         QString why;
         if(!recovery_->discard(why)){
@@ -822,32 +827,63 @@ private:
                         QStringLiteral("10초 간격 · 원본과 분리된 복구 데이터"));
         recoveryTimer_.start(interval);why.clear();return true;
     }
+    struct RecoveryJobResult {
+        quint64 revision=0;
+        bool ok=false,hasDraft=false,written=false;
+        double encodeMs=0,ioMs=0,workerMs=0;
+        QString diagnostic;
+    };
+    // Only the owner thread touches UI/QTextDocument. Only one recovery
+    // writer may be in flight; its store remains alive until joined.
+    void finishRecovery(bool wait){
+        if(!recoveryJob_.valid())return;
+        if(!wait&&recoveryJob_.wait_for(std::chrono::milliseconds(0))!=std::future_status::ready)return;
+        try{
+            const auto result=recoveryJob_.get();
+            if(!result.ok){recoveryMessage(QStringLiteral("자동 복구 실패"),result.diagnostic);return;}
+            recoveryHasDraft_=result.hasDraft;
+            // A newer edit is never acknowledged by an older checkpoint.
+            recoveryHandled_=result.revision;
+            recoveryEncodeMs_=result.encodeMs;recoveryIoMs_=result.ioMs;recoveryTotalMs_=recoveryCaptureMs_+result.workerMs;
+            if(result.written)++recoveryWrites_;
+            recoveryMessage(result.hasDraft?QStringLiteral("자동 복구 %1").arg(QTime::currentTime().toString("HH:mm:ss")):QStringLiteral("자동 복구 대기"),
+                            QStringLiteral("별도 복구 파일 · 일반 저장 아님"));
+        }catch(const std::exception &e){recoveryMessage(QStringLiteral("자동 복구 실패"),QString::fromUtf8(e.what()));}
+        catch(...){recoveryMessage(QStringLiteral("자동 복구 실패"),QStringLiteral("unknown recovery worker failure"));}
+    }
     bool checkpointRecovery(){
         if(!recovery_)return false;
+        finishRecovery(false);
+        if(recoveryJob_.valid())return true;
         if(recoveryCleanupPending_){if(!clearRecovery())return false;recoveryHandled_=0;}
         if(recoveryHandled_==recoveryRevision_)return true;
-        QElapsedTimer recoveryCost;recoveryCost.start();
-        const auto capture=captureCurrentScript();
+        QElapsedTimer cost;cost.start();
+        auto capture=txt::captureDocumentValue(*editor_->document(),txt::liveBaseline(*editor_->document(),background_),background_);
         if(!capture.ok()){recoveryMessage(QStringLiteral("자동 복구 실패"),capture.diagnostic);return false;}
-        const auto bytes=txt::encode(capture.script,true);
-        if(!bytes.ok()){recoveryMessage(QStringLiteral("자동 복구 실패"),bytes.diagnostic);return false;}
-        const auto digest=QCryptographicHash::hash(bytes.bytes,QCryptographicHash::Sha256);
-        recoveryCaptureMs_=recoveryCost.nsecsElapsed()/1e6;
-        if(!editor_->document()->isModified()&&!cleanDigest_.isEmpty()&&digest==cleanDigest_){
-            if(recoveryHasDraft_)return clearRecovery();
-            recoveryHandled_=recoveryRevision_;return true;
-        }
         QString hint=activeFile_?activeFile_->path:recoveredHint_;
-        // File names may contain control characters on POSIX. The hint is
-        // optional display text, never a destination to open or write.
         if(hint.size()>4096)hint.clear();
         bool unsafeHint=false;for(auto c:hint)if(c.unicode()<32||c.unicode()==127){unsafeHint=true;break;}
         if(unsafeHint)hint.clear();
-        QString why;QElapsedTimer ioCost;ioCost.start();
-        if(!recovery_->checkpoint({bytes.bytes,hint},why)){recoveryMessage(QStringLiteral("자동 복구 실패"),why);return false;}
-        recoveryIoMs_=ioCost.nsecsElapsed()/1e6;recoveryTotalMs_=recoveryCost.nsecsElapsed()/1e6;++recoveryWrites_;
-        recoveryHasDraft_=true;recoveryHandled_=recoveryRevision_;
-        recoveryMessage(QStringLiteral("자동 복구 %1").arg(QTime::currentTime().toString("HH:mm:ss")),QStringLiteral("별도 복구 파일 저장 완료 · 일반 저장 아님"));
+        const auto revision=recoveryRevision_;const bool modified=editor_->document()->isModified();
+        const auto clean=cleanDigest_;const bool hadDraft=recoveryHasDraft_;auto *store=recovery_.get();
+        recoveryCaptureMs_=cost.nsecsElapsed()/1e6;
+        try{
+            recoveryJob_=std::async(std::launch::async,[store,revision,modified,clean,hadDraft,hint,script=std::move(capture.script)]{
+                RecoveryJobResult result;result.revision=revision;QElapsedTimer work;work.start();
+                const auto bytes=txt::encode(script,true);
+                if(!bytes.ok()){result.diagnostic=bytes.diagnostic;return result;}
+                const auto digest=QCryptographicHash::hash(bytes.bytes,QCryptographicHash::Sha256);
+                result.encodeMs=work.nsecsElapsed()/1e6;
+                QElapsedTimer io;io.start();
+                if(!modified&&!clean.isEmpty()&&digest==clean){
+                    result.ok=!hadDraft||store->discard(result.diagnostic);
+                }else{
+                    result.ok=store->checkpoint({bytes.bytes,hint},result.diagnostic);
+                    result.hasDraft=result.ok;result.written=result.ok;
+                }
+                result.ioMs=io.nsecsElapsed()/1e6;result.workerMs=work.nsecsElapsed()/1e6;return result;
+            });
+        }catch(const std::exception &e){recoveryMessage(QStringLiteral("자동 복구 실패"),QString::fromUtf8(e.what()));return false;}
         return true;
     }
     Qt::CaseSensitivity findSensitivity()const{return findCase_->isChecked()?Qt::CaseSensitive:Qt::CaseInsensitive;}
@@ -1229,7 +1265,7 @@ private:
         QElapsedTimer stage;stage.start();TickTiming::Stages stages{};
         auto measure=[&](size_t index){stages[index]=stage.nsecsElapsed()/1e6;stage.restart();};
         playback_.advance(dt);measure(0);
-        pollLayout();measure(1);
+        pollLayout();finishRecovery(false);measure(1);
         if(followEditorToggle_->isChecked()&&(wasPlaying||playback_.mode()!=Playback::Mode::Paused)){
             followElapsed_+=dt;if(followElapsed_>=.032){followElapsed_=0;syncEditorFromPreview(false);}
         }else followElapsed_=0;
@@ -1253,7 +1289,8 @@ private:
     QLabel *fileStatus_=nullptr,*recoveryStatus_=nullptr;std::optional<txt::FileStamp> activeFile_;QByteArray cleanDigest_;bool sourceProtected_=false;
     std::unique_ptr<txt::RecoveryStore> recovery_;QTimer recoveryTimer_;QString recoveryRoot_,recoveredHint_;
     quint64 recoveryRevision_=1,recoveryHandled_=0,recoveryWrites_=0;bool recoveryHasDraft_=false,recoveryCleanupPending_=false,recoveredDraft_=false;
-    double recoveryCaptureMs_=0,recoveryIoMs_=0,recoveryTotalMs_=0;
+    std::future<RecoveryJobResult> recoveryJob_;
+    double recoveryCaptureMs_=0,recoveryEncodeMs_=0,recoveryIoMs_=0,recoveryTotalMs_=0;
     QColor background_=Qt::black;bool toolbarRefreshQueued_=false,backgroundHistorySignal_=false;
     QCheckBox *followEditorToggle_=nullptr;
     QWidget *findPanel_=nullptr;QLineEdit *findQuery_=nullptr,*findReplacement_=nullptr;QCheckBox *findCase_=nullptr,*findIgnoreBreaks_=nullptr;QLabel *findResult_=nullptr;QTimer findRefresh_;
@@ -2085,7 +2122,7 @@ int Lab::integration(QTextStream &log){
             select(0,0);editor_->insertPlainText(QStringLiteral("추가 "));
             const auto revisionAtEdit=revision_;
             const auto afterEditDigest=scriptDigest();
-            check(until([&]{const auto rr=recovery_->read();return rr.state==txt::RecoveryState::Ready&&txt::decode(rr.draft.nativeBytes).script.text==editor_->toPlainText()&&recoveryHandled_==recoveryRevision_;},5000),"real timer writes latest unsaved edit");
+            check(until([&]{if(recoveryJob_.valid())return false;const auto rr=recovery_->read();return rr.state==txt::RecoveryState::Ready&&txt::decode(rr.draft.nativeBytes).script.text==editor_->toPlainText()&&recoveryHandled_==recoveryRevision_;},5000),"real timer writes latest unsaved edit");
             check(dirtyCurrent()&&revision_==revisionAtEdit&&scriptDigest()==afterEditDigest&&editor_->document()->isUndoAvailable()&&!activeFile_,"checkpoint read only for live editor and renderer");
             auto checkpointBeforeCancel=txt::readFile(recoverySlot);
             check(!replaceDraft(txt::Script{},false,deny,why)&&txt::sameStamp(checkpointBeforeCancel.stamp,txt::readFile(recoverySlot).stamp)&&dirtyCurrent(),"cancel replacement retains recovery");
@@ -2095,11 +2132,11 @@ int Lab::integration(QTextStream &log){
             auto recoverySave=recoverySandbox.filePath("restored.txt");
             check(persistObserved(txt::readFile(recoverySave).stamp,false,why)&&!dirtyCurrent()&&!recoveredDraft_&&!sourceProtected_&&recovery_->read().state==txt::RecoveryState::Missing&&txt::readFile(sourcePath).bytes=="original bytes","successful native Save As clears recovery only");
             select(0,0);editor_->insertPlainText("X");
-            check(until([&]{return recovery_->read().state==txt::RecoveryState::Ready;},5000),"second edited draft checkpoint");
+            check(until([&]{return !recoveryJob_.valid()&&recovery_->read().state==txt::RecoveryState::Ready;},5000),"second edited draft checkpoint");
             editor_->undo();
-            check(until([&]{return recovery_->read().state==txt::RecoveryState::Missing;},5000)&&!dirtyCurrent(),"undo to clean saved state clears recovery");
+            check(until([&]{return !recoveryJob_.valid()&&recovery_->read().state==txt::RecoveryState::Missing;},5000)&&!dirtyCurrent(),"undo to clean saved state clears recovery");
             setPromptBackground(QColor("#ABCDEF"));
-            check(until([&]{const auto rr=recovery_->read();return rr.state==txt::RecoveryState::Ready&&txt::decode(rr.draft.nativeBytes).script.settings->value("background")=="#FFABCDEF";},5000),"background-only change checkpoint");
+            check(until([&]{if(recoveryJob_.valid())return false;const auto rr=recovery_->read();return rr.state==txt::RecoveryState::Ready&&txt::decode(rr.draft.nativeBytes).script.settings->value("background")=="#FFABCDEF";},5000),"background-only change checkpoint");
             check(replaceDraft(txt::Script{},false,allow,why)&&recovery_->read().state==txt::RecoveryState::Missing&&!dirtyCurrent(),"confirmed replacement clears previous recovery");
             recoveryTimer_.stop();recovery_.reset();recoveryRoot_.clear();
             check(!recoveryTimer_.isActive()&&txt::readFile(sourcePath).bytes=="original bytes","test recovery released without touching original");
@@ -2166,16 +2203,18 @@ int Lab::integration(QTextStream &log){
             check(longDraft.text.size()>=100000&&!longDraft.characterRuns.isEmpty()&&replaceDraft(longDraft,true,allow,why)&&waitLayout()&&renderReady(),"100k mixed recovery fixture rendered");
             const auto reportRecoveryCost=[&](bool follow){
                 playback_.reset();followEditorToggle_->setChecked(follow);playback_.setSpeed(10);playback_.toggle();
-                timing_=TickTiming{};until([]{return false;},1000);
+                until([]{return false;},300);previewMeter_->reset();outputMeter_->reset();
+                timing_=TickTiming{};until([]{return false;},1500);
                 const auto baselineGap=timing_.maxGap;
                 const auto baseP=previewMeter_->read(),baseO=outputMeter_->read();
-                timing_=TickTiming{};const auto priorWrites=recoveryWrites_;const auto rev=revision_;const auto beforePos=playback_.position();
+                previewMeter_->reset();outputMeter_->reset();
+                timing_=TickTiming{};const auto priorWrites=recoveryWrites_;const auto rev=revision_;const auto beforePos=playback_.position();QElapsedTimer window;window.start();
                 recoveryTimer_.start(500);
                 const bool written=until([&]{return recoveryWrites_>priorWrites;},10000);
-                recoveryTimer_.stop();until([]{return false;},500);
+                recoveryTimer_.stop();const int remaining=std::max(0,1500-int(window.elapsed()));if(remaining)until([]{return false;},remaining);
                 const auto nextP=previewMeter_->read(),nextO=outputMeter_->read();
                 log<<"RECOVERY_PERF units="<<longDraft.text.size()<<" style_runs="<<longDraft.characterRuns.size()
-                   <<" follow="<<int(follow)<<" capture_encode_ms="<<recoveryCaptureMs_
+                   <<" follow="<<int(follow)<<" gui_capture_ms="<<recoveryCaptureMs_<<" worker_encode_ms="<<recoveryEncodeMs_
                    <<" validate_io_ms="<<recoveryIoMs_<<" total_ms="<<recoveryTotalMs_
                    <<" baseline_gap_ms="<<baselineGap<<" checkpoint_gap_ms="<<timing_.maxGap
                    <<" playing_long_gaps="<<timing_.playingGaps
@@ -2192,7 +2231,17 @@ int Lab::integration(QTextStream &log){
             reportRecoveryCost(false);
             setPromptBackground(QColor("#112233"));
             reportRecoveryCost(true);
-            check(replaceDraft(txt::Script{},false,allow,why)&&recovery_->read().state==txt::RecoveryState::Missing,"performance fixture clean replacement");
+            select(0,0);editor_->insertPlainText("OLD ");
+            check(checkpointRecovery()&&recoveryJob_.valid(),"async recovery worker launched");
+            const auto launchedRevision=recoveryRevision_;
+            editor_->insertPlainText("NEW ");
+            check(recoveryRevision_>launchedRevision,"new edit during in-flight checkpoint");
+            check(until([&]{return !recoveryJob_.valid();},10000)&&recoveryHandled_==launchedRevision&&recoveryHandled_!=recoveryRevision_,"older completion cannot acknowledge newer edit");
+            check(checkpointRecovery()&&until([&]{return !recoveryJob_.valid();},10000)&&recoveryHandled_==recoveryRevision_&&
+                  txt::decode(recovery_->read().draft.nativeBytes).script.text==editor_->toPlainText(),"newer checkpoint eventually persists exact live text");
+            editor_->insertPlainText("PENDING ");
+            check(checkpointRecovery()&&recoveryJob_.valid(),"pending writer before replacement");
+            check(replaceDraft(txt::Script{},false,allow,why)&&!recoveryJob_.valid()&&recovery_->read().state==txt::RecoveryState::Missing,"confirmed replacement drains writer before clearing checkpoint");
             recoveryTimer_.stop();recovery_.reset();recoveryRoot_.clear();
             log<<"RECOVERY_PERFORMANCE_EVIDENCE_PASS samples=2 physical_gate=pending\n";log.flush();
         }

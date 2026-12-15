@@ -132,7 +132,7 @@ DocumentBaseline liveBaseline(const QTextDocument &doc,const QColor &background)
     s.insert("blankFactor",blankFactor(doc));s.insert("background",background.name(QColor::HexArgb).toUpper());
     return {s};
 }
-CaptureResult captureDocument(const QTextDocument &doc,const DocumentBaseline &baseline,const QColor &background){
+CaptureResult captureDocumentValue(const QTextDocument &doc,const DocumentBaseline &baseline,const QColor &background){
     if(doc.characterCount()>MaxTextUnits+1||!doc.rootFrame()->childFrames().isEmpty()||!background.isValid()||background.alpha()!=255)
         return capError(QStringLiteral("unsupported document structure, background or size"));
     Script s;
@@ -176,8 +176,14 @@ CaptureResult captureDocument(const QTextDocument &doc,const DocumentBaseline &b
     }
     auto raw=doc.toRawText();raw.replace(QChar(0x2029),u'\n');
     if(s.text!=raw)return capError(QStringLiteral("raw document text mismatch"));
-    const auto check=encode(s,true);if(!check.ok())return capError(check.diagnostic);
     CaptureResult result;result.script=std::move(s);return result;
+}
+CaptureResult captureDocument(const QTextDocument &doc,const DocumentBaseline &baseline,const QColor &background){
+    auto result=captureDocumentValue(doc,baseline,background);
+    if(!result.ok())return result;
+    const auto check=encode(result.script,true);
+    if(!check.ok())return capError(check.diagnostic);
+    return result;
 }
 EncodeResult exportPlainDocument(const QTextDocument &doc){
     if(doc.characterCount()>MaxTextUnits+1||!doc.rootFrame()->childFrames().isEmpty())
