@@ -1,12 +1,19 @@
 # Studio Prompter PRO 2.0 — handoff
-2026-12-14 KST
+2026-12-15 KST
 
-## Current checkpoint
+## Current checkpoint — authoritative
+- Development branch v2-development; main legacy v1.2.7 untouched. Qt 6.12.1/C++/CMake; Public and GitHub-hosted runners unchanged. No release.
+- Last accepted executable: v0.5.42 PHASE06-04B, source 172e7a8a4722c8586859e8519e2d79d08909dd30, run 49516247835 attempt 2 actual Windows/macOS CTest11/11 GUI615/625, OUTPUT_POWER_PASS and package PASS.
+- Current executable candidate v0.5.43 PHASE06-04C source 2f264c506b07b99fcda89cb0072d791379eb65aa. Run [49525673340](https://github.com/yespick0402/studio-prompter/actions/runs/49525673340). Latest direct observation: source-notices and legacy-dom-fixtures success; Windows job 152476848309 in_progress; Mac job 152476848281 queued. Branch HEAD may be newer documentation-only checkpoint; distinguish source SHA from HEAD.
+- Next: verify this run's actual logs, preserve all previous regression tests and verify FRAME_METER_PASS and OUTPUT_FRAME_TIMING_PASS. If failure inspect actual failure; if runner cancellation only retry necessary job. Do not advance or claim PHASE06-04C completed before dual OS verification. See latest dated entries below and STATUS/PROJECT_SPEC/ROADMAP. Windows consolidated physical and Mac PHASE09 physical validation, long-run and unmet performance gates remain pending. User approval required for release/main merge only as documented.
+- Read AGENTS.md plus docs/v2 PROJECT_SPEC, ROADMAP, STATUS, HANDOFF, PHASE01_FEATURE_PLAN, PHASE02_UI_PLAN, PHASE04_USER_TEST_PLAN, PHASE05_PRODUCT_PLAN, PHASE05_TXT_FORMAT_PLAN, PHASE06_OUTPUT_PLAN and PHASE06_GEOMETRY_PLAN. Prior checkpoint below is retained as history, not the current task.
+
+## Historical checkpoint (2026-12-14; superseded)
 - Repository yespick0402/studio-prompter; development branch v2-development; main is legacy Electron v1.2.7, SHA 65b6b95e92f4c5094dcdb32f22959ffa83f81365. Never modify main or release without explicit approval.
 - Native C++/Qt 6.12.1/CMake, Engine Lab v0.5.6. Accepted source 7ff93cb970dfb82c0b1bc667126c68f178e2f08f, Actions run 49292571590 success both OS 225/225. The latest handoff commit is documentation only; distinguish HEAD from last tested source. Read AGENTS.md, PROJECT_SPEC.md, ROADMAP.md, STATUS.md, PHASE01_FEATURE_PLAN.md, PHASE02_UI_PLAN.md, PHASE04_USER_TEST_PLAN.md, PHASE05_PRODUCT_PLAN.md (all plan/status files under docs/v2). Check actual branch/source/CI before any changes. Current documents and explicit user instructions take precedence over old prototypes.
 - PHASE01–03 complete. PHASE04 user overall Windows performance satisfaction recorded; numerical/physical final gate not all passed. PHASE05-01/02 automated scope accepted. PHASE05-03A next. PHASE05-04 lifecycle and recovery, 05-05 Windows physical, 06 output, 07 shortcuts/presets/time, 08 integrated design polish, 09 final stability/Mac physical, 10 explicit release approval.
 
-## Next work: PHASE05-03A
+## Historical next work: PHASE05-03A (superseded)
 Read actual legacy v1.2.7 main TXT reader/writer, format markers, settings/ranges/encoding and available fixtures, and native document/model. Propose a versioned human-readable TXT scheme and compatibility tests before implementing. Plain TXT without settings keeps current settings (no reuse of old positional spans); TXT with settings must restore supported partial styles. No custom extension. Distinguish actually verified legacy behavior from unknowns. Plan UTF-8/BOM/CRLF, delimiter collision, UTF-16 offsets and Unicode/emoji/combining text, empty paragraphs, invalid/truncated metadata, bounds, unknown version, style fidelity, no executable input, original preservation. Atomic writes/dirty state/external modification/recovery in 05-04. Do not add fake file buttons or change core rendering for persistence.
 
 ## Preserve accepted behaviors
