@@ -1,6 +1,6 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-15 KST
-현재 단계: PHASE 07-02A — v0.5.47 프리셋 저장 기반 후보 / 자동 검사 대기
+현재 단계: PHASE 07-02A — v0.5.47 Windows 자동 검사 성공 / macOS 취소, 재검사 필요
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
@@ -738,3 +738,7 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 
 ## PHASE07-02A — v0.5.47 CI checkpoint
 - Source 56e9350e6dc8b6fb4581afa67d0b995e226bb248, [run 49655999861](https://github.com/yespick0402/studio-prompter/actions/runs/49655999861) in progress at first direct observation; jobs source-notices in_progress/pending; legacy-dom-fixtures in_progress/pending. Check actual both OS CTest12/12, PRESET_STORE_PASS, retained GUI679/689 and FILE_EDIT_KEYS_PASS, OPERATOR_KEYS_PASS, OUTPUT_SHARP_PASS, prior evidence and packages. Next B live preset controller/UI/default/reset/local shortcut integration, then C portable TXT and pinned legacy JSON. Windows integrated physical gate before PHASE08, Mac PHASE09. No runtime edit in checkpoint.
+
+## PHASE07-02A — Windows passed, macOS cancelled (2026-12-16 KST)
+- Source v0.5.47 56e9350e6dc8b6fb4581afa67d0b995e226bb248, run [49655999861](https://github.com/yespick0402/studio-prompter/actions/runs/49655999861) attempt 1 completed failure. Source notices and legacy DOM success. Windows job 152941909969 actual logs CTest12/12, PRESET_STORE_PASS checks=34, GUI679/679, FILE_EDIT_KEYS_PASS, OPERATOR_KEYS_PASS, OUTPUT_SHARP_PASS, PACKAGE_INTEGRATION_PASS; artifact16934303943. Mac job 152941909889 cancelled, steps empty, logs 404 BlobNotFound. Cancellation cause unknown, no evidence of Mac source/test failure. No code change or retry performed in this handoff turn.
+- Next conversation: recheck actual run status, retry only cancelled Mac job if still required, preserve Windows success; accept only after actual dual-OS logs. If real Mac failure, diagnose and fix. Then 07-02B live management/apply/startup default/factory reset/local shortcuts, 07-02C portable TXT/legacy JSON, 07-03 timing. Windows physical integrated before PHASE08, Mac PHASE09. Main/v1.2.7 unchanged, public hosted runners, no release.

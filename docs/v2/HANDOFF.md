@@ -2,6 +2,7 @@
 2026-12-16 KST
 
 ## Current checkpoint — authoritative
+- Latest update: v0.5.47 run 49655999861 attempt 1 failure solely due to Mac job cancellation; Windows CTest12/12 PRESET_STORE_PASS34 GUI679/679 package PASS. Mac empty steps/log unavailable; retry only Mac after rechecking current state. See latest entry. No retry performed yet.
 - Last accepted executable v0.5.46 PHASE07-01B source fd99001320dbc4462da123fb0206772a164427c9, run 49549627523 success both OS CTest11/11 GUI679/689. Windows integrated actual checks before PHASE08, Mac PHASE09.
 - PHASE07-02A v0.5.47 internal preset core candidate source 56e9350e6dc8b6fb4581afa67d0b995e226bb248, [run 49655999861](https://github.com/yespick0402/studio-prompter/actions/runs/49655999861) in progress; check actual new CI before acceptance. Next B live management/apply/default/reset and local shortcut integration, C portable TXT/legacy JSON, then 07-03 time. Main v1.2.7 unchanged, public hosted runners, no release. See latest entries.
 
@@ -322,3 +323,7 @@ Direct GitHub connector analysis, source changes, tests, docs, version consisten
 
 ## PHASE07-02A — v0.5.47 CI checkpoint
 - Source 56e9350e6dc8b6fb4581afa67d0b995e226bb248, [run 49655999861](https://github.com/yespick0402/studio-prompter/actions/runs/49655999861) in progress at first direct observation; jobs source-notices in_progress/pending; legacy-dom-fixtures in_progress/pending. Check actual both OS CTest12/12, PRESET_STORE_PASS, retained GUI679/689 and FILE_EDIT_KEYS_PASS, OPERATOR_KEYS_PASS, OUTPUT_SHARP_PASS, prior evidence and packages. Next B live preset controller/UI/default/reset/local shortcut integration, then C portable TXT and pinned legacy JSON. Windows integrated physical gate before PHASE08, Mac PHASE09. No runtime edit in checkpoint.
+
+## PHASE07-02A — Windows passed, macOS cancelled (2026-12-16 KST)
+- Source v0.5.47 56e9350e6dc8b6fb4581afa67d0b995e226bb248, run [49655999861](https://github.com/yespick0402/studio-prompter/actions/runs/49655999861) attempt 1 completed failure. Source notices and legacy DOM success. Windows job 152941909969 actual logs CTest12/12, PRESET_STORE_PASS checks=34, GUI679/679, FILE_EDIT_KEYS_PASS, OPERATOR_KEYS_PASS, OUTPUT_SHARP_PASS, PACKAGE_INTEGRATION_PASS; artifact16934303943. Mac job 152941909889 cancelled, steps empty, logs 404 BlobNotFound. Cancellation cause unknown, no evidence of Mac source/test failure. No code change or retry performed in this handoff turn.
+- Next conversation: recheck actual run status, retry only cancelled Mac job if still required, preserve Windows success; accept only after actual dual-OS logs. If real Mac failure, diagnose and fix. Then 07-02B live management/apply/startup default/factory reset/local shortcuts, 07-02C portable TXT/legacy JSON, 07-03 timing. Windows physical integrated before PHASE08, Mac PHASE09. Main/v1.2.7 unchanged, public hosted runners, no release.
