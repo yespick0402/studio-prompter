@@ -403,7 +403,7 @@ class Lab final : public QWidget {
 public:
     explicit Lab(txt::OutputSchema schema=txt::OutputSchema::Geometry):storageSchema_(schema){
         if(schema==txt::OutputSchema::Geometry)outputGeometry_=output::Geometry{};
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.31"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.32"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *header=new QHBoxLayout;header->setSpacing(7);main->addLayout(header);
@@ -3137,6 +3137,93 @@ int Lab::integration(QTextStream &log){
             storageSchema_=txt::OutputSchema::Classic;
             check(applyOutputGeometry(std::nullopt)&&replaceDraft(txt::Script{},false,allow,why)&&waitLayout(),"classic test mode restored after geometry lifecycle");
             log<<"OUTPUT_GEOMETRY_LIFECYCLE_PASS native_v2=1 geometry_recovery=1 activation=gated\n";log.flush();
+        }
+
+        // PHASE06-02D4A: same live geometry controller and native v2 file
+        // path with a 100k mixed-style document, actual two-window pixels,
+        // operation-specific timing and recovery during playback.
+        {
+            QTemporaryDir perf;check(perf.isValid()&&!recovery_&&!recoveryJob_.valid(),"geometry performance isolated sandbox");
+            storageSchema_=txt::OutputSchema::Geometry;
+            const auto schema=storageSchema_;
+            txt::Script fixture;fixture.settings=txt::defaultSettings(schema);fixture.text=text;
+            int lineStart=0,lines=0;
+            while(lineStart<fixture.text.size()){
+                const int nl=int(fixture.text.indexOf(u'\n',lineStart));
+                const int lineEnd=nl<0?int(fixture.text.size()):nl;
+                if(lineEnd-lineStart>=4&&lines++%20==0)fixture.characterRuns.append({lineStart,3,QJsonObject{{"foreground","#FFFF3333"},{"weight",700}}});
+                if(nl<0)break;lineStart=nl+1;
+            }
+            output::Geometry g;g.canvasHeight=720;g.marginLeft=1250;g.marginRight=1750;
+            g.marginTop=1000;g.marginBottom=1000;g.leadPosition=4000;g.startMode="lead";
+            fixture.settings->insert("output",g.json());
+            toggle("mirror")->setChecked(false);toggle("mirrorY")->setChecked(false);toggle("enter")->setChecked(false);
+            QElapsedTimer op;op.start();
+            check(fixture.text.size()>=100000&&!fixture.characterRuns.isEmpty()&&replaceDraft(fixture,false,allow,why)&&waitLayout()&&startOutput()&&renderReady(),"100k v2 geometry mixed document renders both real windows");
+            log<<"GEOMETRY_PERF operation=initial units="<<fixture.text.size()<<" style_runs="<<fixture.characterRuns.size()<<" capture_ms="<<captureMs_<<" worker_ms="<<layoutMs_<<" publish_ms="<<changeMs_<<" elapsed_ms="<<op.nsecsElapsed()/1e6<<"\n";log.flush();
+            playback_.pause();const auto anchor=snapshot_->input.blocks[100].offset;
+            playback_.seek(snapshot_->positionFor(anchor)+snapshot_->rowHeightFor(anchor)*.25);refreshDisplay();
+            const auto bothPixels=[&]{
+                return displaySnapshot_&&displaySnapshot_->generation==revision_&&preview_->renderedGeneration()==revision_&&outSurface_&&outSurface_->renderedGeneration()==revision_&&probe(previewWindow_,preview_,displayPosition_).ok()&&probe(output_.get(),outSurface_,displayPosition_).ok();
+            };
+            check(until(bothPixels),"100k configured middle viewport actual glyph pixels");
+            auto measureGeometry=[&](const char *name,const output::Geometry &next,bool reuse){
+                const auto prior=snapshot_;const auto pos=playback_.position();const auto rev=revision_;
+                QElapsedTimer cost;cost.start();const bool applied=setOutputGeometry(next);
+                const double foreground=cost.nsecsElapsed()/1e6;
+                const bool pixels=until(bothPixels,30000);const double pixelsMs=cost.nsecsElapsed()/1e6;
+                const bool ready=waitLayout()&&renderReady();
+                log<<"GEOMETRY_PERF operation="<<name<<" foreground_ms="<<foreground<<" capture_ms="<<captureMs_<<" first_viewport_ms="<<firstViewportMs_<<" observed_pixels_ms="<<pixelsMs<<" worker_ms="<<layoutMs_<<" publish_ms="<<changeMs_<<" reused="<<(snapshot_?snapshot_->reusedBlocks:0)<<" holds="<<viewportHolds_<<" max_hold_ms="<<viewportHoldMs_<<"\n";log.flush();
+                check(applied&&pixels&&ready&&revision_==rev+1&&snapshot_->input.outputGeometry->json()==next.json(),"geometry change publishes one latest generation and both real pixels");
+                check(std::abs(playback_.position()-remapPosition(*prior,*snapshot_,pos,{}))<.01,"geometry change preserves logical reading anchor");
+                if(reuse)check(snapshot_->reusedBlocks==snapshot_->input.blocks.size()&&snapshot_->compressedBytes==prior->compressedBytes,"vertical geometry preserves all exact raster blocks");
+            };
+            auto vertical=g;vertical.canvasHeight=768;vertical.marginTop=1500;vertical.leadPosition=4500;
+            measureGeometry("vertical",vertical,true);
+            auto horizontal=vertical;horizontal.marginLeft=2000;horizontal.marginRight=1000;
+            measureGeometry("horizontal",horizontal,false);
+            auto painted=horizontal;painted.leadColor="#FF22AA66";painted.leadOpacity=75;painted.leadThicknessHalfPx=5;
+            const auto rev=revision_;const auto snap=snapshot_;const auto pos=playback_.position();const auto serial=outSurface_->renderSerial();
+            op.restart();const bool changed=setOutputGeometry(painted);const double paintForeground=op.nsecsElapsed()/1e6;
+            const bool paintedFrame=until([&]{return outSurface_->renderSerial()>serial&&bothPixels();});
+            log<<"GEOMETRY_PERF operation=paint foreground_ms="<<paintForeground<<" observed_pixels_ms="<<op.nsecsElapsed()/1e6<<"\n";log.flush();
+            check(changed&&paintedFrame&&revision_==rev&&snapshot_==snap&&playback_.position()==pos&&!worker_.busy(),"100k paint edit never rebuilds or seeks");
+            // Measure real one-character edit with configured geometry.
+            QTextCursor edit(editor_->document());edit.setPosition(0);op.restart();edit.insertText("X");
+            const double editForeground=op.nsecsElapsed()/1e6;
+            const bool editPixels=until(bothPixels,30000);const double editPixelsMs=op.nsecsElapsed()/1e6;
+            check(editPixels&&waitLayout()&&renderReady()&&snapshot_->reusedBlocks>=snapshot_->input.blocks.size()-2&&editor_->toPlainText()=="X"+fixture.text,"100k configured single-character edit preserves incremental reuse");
+            log<<"GEOMETRY_PERF operation=single_char foreground_ms="<<editForeground<<" capture_ms="<<captureMs_<<" observed_pixels_ms="<<editPixelsMs<<" worker_ms="<<layoutMs_<<" publish_ms="<<changeMs_<<" reused="<<snapshot_->reusedBlocks<<"\n";log.flush();
+            const auto file=perf.filePath("geometry-large.txt");
+            check(persistObserved(txt::readFile(file).stamp,false,why)&&!dirtyCurrent(),"100k configured native v2 save");
+            const auto saved=txt::readFile(file);const auto decoded=decodeCurrentFile(saved.bytes);
+            check(decoded.kind==txt::Kind::Native&&decoded.script.settings->value("output").toObject()==painted.json()&&decoded.script.text==editor_->toPlainText(),"100k saved portable geometry and exact text");
+            const auto savedDigest=scriptDigest();
+            check(loadObserved(saved,decoded,false,allow,why)&&waitLayout()&&renderReady()&&scriptDigest()==savedDigest&&outputGeometry_->json()==painted.json(),"100k canonical file roundtrip both native windows");
+            playback_.seek(snapshot_->positionFor(snapshot_->input.blocks[100].offset));refreshDisplay();
+            check(until(bothPixels),"100k restored actual glyph pixels both surfaces");
+            check(attachRecovery(perf.filePath("recovery"),[](const txt::RecoveryRead &){return RecoveryChoice::Cancel;},why,10000),"100k v2 recovery store attached");
+            recoveryTimer_.stop();
+            for(bool follow:{false,true}){
+                auto value=*outputGeometry_;value.leadOpacity=follow?62:61;
+                check(setOutputGeometry(value),"geometry-only dirty edit before playback checkpoint");
+                followEditorToggle_->setChecked(follow);playback_.setSpeed(10);playback_.toggle();
+                until([]{return false;},250);previewMeter_->reset();outputMeter_->reset();timing_=TickTiming{};
+                const auto startPos=playback_.position();const auto generation=revision_;const auto writes=recoveryWrites_;
+                recoveryTimer_.start(250);const bool wrote=until([&]{return recoveryWrites_>writes;},10000);
+                recoveryTimer_.stop();until([]{return false;},750);
+                const auto p=previewMeter_->read(),o=outputMeter_->read();
+                log<<"GEOMETRY_RECOVERY_PERF follow="<<int(follow)<<" gui_capture_ms="<<recoveryCaptureMs_<<" worker_encode_ms="<<recoveryEncodeMs_<<" validate_io_ms="<<recoveryIoMs_<<" total_ms="<<recoveryTotalMs_<<" max_gap_ms="<<timing_.maxGap<<" playing_long_gaps="<<timing_.playingGaps<<" preview_fps="<<p.fps<<" output_fps="<<o.fps<<" preview_p95_ms="<<p.p95<<" output_p95_ms="<<o.p95<<"\n";log.flush();
+                check(wrote&&p.samples>0&&o.samples>0&&playback_.mode()==Playback::Mode::Forward&&playback_.position()>startPos&&revision_==generation,"geometry checkpoint preserves live playback and frame callbacks");
+                playback_.pause();finishRecovery(true);
+                const auto rr=recovery_->read();const auto restored=decodeCurrentFile(rr.draft.nativeBytes);
+                check(rr.state==txt::RecoveryState::Ready&&restored.kind==txt::Kind::Native&&restored.script.settings->value("output").toObject()==value.json()&&restored.script.text==editor_->toPlainText()&&txt::readFile(file).bytes==saved.bytes,"100k geometry-only checkpoint exact and original protected");
+            }
+            check(replaceDraft(txt::Script{},false,allow,why)&&recovery_->read().state==txt::RecoveryState::Missing,"geometry performance teardown clears isolated checkpoint");
+            recoveryTimer_.stop();recovery_.reset();recoveryRoot_.clear();stopOutput();playback_.pause();
+            storageSchema_=txt::OutputSchema::Classic;
+            check(applyOutputGeometry(std::nullopt)&&waitLayout(),"classic mode restored after v2 performance trial");
+            log<<"OUTPUT_GEOMETRY_PERFORMANCE_EVIDENCE_PASS units="<<fixture.text.size()<<" physical_gate=pending timing_targets=review\n";log.flush();
         }
 
         // Destructor cancels and joins in-flight worker; CI process exit is the final check.
