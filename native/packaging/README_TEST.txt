@@ -1,4 +1,4 @@
-Studio Prompter PRO 2.0 — ENGINE LAB v0.5.22 (PHASE 06-01C2)
+Studio Prompter PRO 2.0 — ENGINE LAB v0.5.23 (PHASE 06-01C2)
 핵심 엔진 시험 전용. 실제 방송 및 업무 대본 사용 금지. 정식 배포 아님.
 Windows x64: ZIP 전체를 풀고 PrompterEngineLab.exe 실행. DLL과 platforms 폴더를 분리하지 마십시오. Qt/개발 환경 설치 불필요. Microsoft Visual C++ v14 x64 런타임이 없는 PC는 Microsoft 공식 재배포 패키지 설치 필요: https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist
 macOS: Apple Silicon, macOS 14.4 이상. ZIP 전체를 풀고 PrompterEngineLab.app 실행. ad-hoc 서명(Developer ID/공증 없음). Gatekeeper 경고가 발생할 수 있으며 시스템 보안 기능 전체 해제 금지.
@@ -91,3 +91,5 @@ PHASE 06-01B: Qt monitor inventory, automatic secondary preference, explicit saf
 PHASE 06-01C1: selected QScreen native window routing, initial movable window on one monitor/fullscreen on multiple, explicit fullscreen/window toggle and saved normal size/geometry request. Pinned target loss or screen mismatch hides/closes output and pauses; no automatic reroute. Existing integration starts windowed, new explicit native fullscreen transition and simulated target-loss checks. Physical taskbar/Dock, multi-monitor/hotplug and native transition behavior still pending. F5/F11/Esc/double-click/gather next 06-01C2. Historical notes superseded.
 
 PHASE 06-01C2: app-local F5 start/stop, F11 and left double-click fullscreen/window toggle, Esc close output only; input/modal guards, no held-key repetition. Gather deliberately closes old output and opens one new windowed session on operator screen, preserving playback and next-start monitor preference. Brief output interruption possible; no automatic routing. Actual multi-monitor/hotplug/DPI tests pending. Historical notes superseded.
+
+PHASE 06-02B: internal portable geometry value and opt-in metadata v2 codec, legacy conversion tests. Live editor/file/recovery still uses metadata v1; v2 is rejected by the existing live controller until all geometry fields can be preserved and rendered. No new settings UI or output geometry behavior yet. Do not use internal v2 fixtures as work documents.

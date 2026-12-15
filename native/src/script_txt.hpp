@@ -20,6 +20,8 @@ struct Script {
 };
 // Never guess a Korean encoding from invalid UTF-8; caller selects explicitly.
 enum class TextEncoding { Unicode, CP949, EUCKR };
+// Geometry codec is opt-in until the live controller preserves all fields.
+enum class OutputSchema { Classic, Geometry };
 enum class Kind { Error, Plain, Native, EditedBody, LegacyNeedsConversion, LegacyConverted };
 struct DecodeResult {
     Kind kind=Kind::Error;
@@ -34,9 +36,9 @@ struct EncodeResult {
 };
 QString header();
 QString footer();
-QJsonObject defaultSettings();
-DecodeResult decode(const QByteArray &bytes,bool forcePlain=false,TextEncoding encoding=TextEncoding::Unicode);
+QJsonObject defaultSettings(OutputSchema schema=OutputSchema::Classic);
+DecodeResult decode(const QByteArray &bytes,bool forcePlain=false,TextEncoding encoding=TextEncoding::Unicode,OutputSchema schema=OutputSchema::Classic);
 // Explicit legacy conversion, separate from native routing. Does not mutate files.
-DecodeResult importLegacy(const QByteArray &bytes,TextEncoding encoding=TextEncoding::Unicode);
-EncodeResult encode(const Script &script,bool includeSettings);
+DecodeResult importLegacy(const QByteArray &bytes,TextEncoding encoding=TextEncoding::Unicode,OutputSchema schema=OutputSchema::Classic);
+EncodeResult encode(const Script &script,bool includeSettings,OutputSchema schema=OutputSchema::Classic);
 }
