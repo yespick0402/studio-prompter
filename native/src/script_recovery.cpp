@@ -20,10 +20,10 @@ bool validHint(const QString &s){
     for(auto c:s)if(c.unicode()<32||c.unicode()==127)return false;
     return true;
 }
-QByteArray envelope(const RecoveryDraft &draft,QString &why){
+QByteArray envelope(const RecoveryDraft &draft,QString &why,OutputSchema schema){
     if(!validHint(draft.sourceHint)){why=QStringLiteral("invalid recovery source hint");return {};}
     if(draft.nativeBytes.isEmpty()||draft.nativeBytes.size()>MaxFileBytes){why=QStringLiteral("invalid recovery payload size");return {};}
-    const auto decoded=decode(draft.nativeBytes);
+    const auto decoded=decode(draft.nativeBytes,false,TextEncoding::Unicode,schema);
     if(decoded.kind!=Kind::Native){why=QStringLiteral("recovery requires valid native TXT");return {};}
     // Bind the display hint as well as the exact native payload into the
     // checksum. Do not use the hint as a filesystem destination.
@@ -34,7 +34,7 @@ QByteArray envelope(const RecoveryDraft &draft,QString &why){
     if(meta.size()>MaxHeader||meta.size()+1+draft.nativeBytes.size()>MaxFileBytes){why=QStringLiteral("recovery envelope exceeds limit");return {};}
     why.clear();return meta+'\n'+draft.nativeBytes;
 }
-RecoveryRead parse(const QByteArray &data){
+RecoveryRead parse(const QByteArray &data,OutputSchema schema){
     const auto split=data.indexOf('\n');
     if(split<=0||split>MaxHeader)return failure(QStringLiteral("invalid recovery header"));
     QJsonParseError error;const auto raw=data.left(split);
@@ -50,11 +50,11 @@ RecoveryRead parse(const QByteArray &data){
     if(!validHint(hint)||h.value("bytes").toDouble()!=double(bytes.size())||bytes.isEmpty()||
        h.value("sha256").toString()!=QString::fromLatin1(digest(hint.toUtf8()+'\0'+bytes)))
         return failure(QStringLiteral("recovery checksum or size mismatch"));
-    if(decode(bytes).kind!=Kind::Native)return failure(QStringLiteral("invalid recovery native payload"));
+    if(decode(bytes,false,TextEncoding::Unicode,schema).kind!=Kind::Native)return failure(QStringLiteral("invalid recovery native payload"));
     RecoveryRead r;r.state=RecoveryState::Ready;r.draft={bytes,hint};return r;
 }
 }
-RecoveryStore::RecoveryStore(const QString &directory):directory_(QDir::cleanPath(directory)){}
+RecoveryStore::RecoveryStore(const QString &directory,OutputSchema schema):schema_(schema),directory_(QDir::cleanPath(directory)){}
 RecoveryStore::~RecoveryStore()=default;
 bool RecoveryStore::safeDirectory()const{
     const QFileInfo info(directory_);
@@ -91,16 +91,16 @@ RecoveryRead RecoveryStore::read()const{
     const auto f=readFile(slot_);
     if(f.stamp.state==FileState::Missing){RecoveryRead r;r.state=RecoveryState::Missing;return r;}
     if(!f.ok())return failure(f.diagnostic);
-    return parse(f.bytes);
+    return parse(f.bytes,schema_);
 }
 bool RecoveryStore::checkpoint(const RecoveryDraft &draft,QString &why){
     if(!ownsLock()){why=QStringLiteral("recovery lock required");return false;}
-    const auto bytes=envelope(draft,why);if(bytes.isEmpty())return false;
+    const auto bytes=envelope(draft,why,schema_);if(bytes.isEmpty())return false;
     const auto old=readFile(slot_);
     if(old.stamp.state==FileState::Error){why=old.diagnostic;return false;}
     // A corrupt old draft must not be silently replaced. User must decide
     // to discard it explicitly in the subsequent controller phase.
-    if(old.ok()&&parse(old.bytes).state!=RecoveryState::Ready){why=QStringLiteral("existing recovery draft is corrupt; explicit discard required");return false;}
+    if(old.ok()&&parse(old.bytes,schema_).state!=RecoveryState::Ready){why=QStringLiteral("existing recovery draft is corrupt; explicit discard required");return false;}
     if(old.ok()&&old.bytes==bytes){why.clear();return true;}
     const auto result=writeFileAtomic(old.stamp,bytes);
     if(!result.ok()){why=result.diagnostic;return false;}

@@ -1,4 +1,5 @@
 #include "script_recovery.hpp"
+#include "output_geometry.hpp"
 #include <QCoreApplication>
 #include <QTemporaryDir>
 #include <QFile>
@@ -67,6 +68,53 @@ int main(int argc,char **argv){
 #endif
         RecoveryStore relative("relative-recovery");check(!relative.acquire(why),"relative recovery directory refused");
         check(readFile(source).bytes=="original bytes","all operations preserve source");
+        // Opt-in geometry recovery keeps the identical envelope, lock and
+        // atomic write rules, while accepting both native metadata versions.
+        const auto geometryRoot=temp.filePath("geometry-recovery");
+        const auto geometrySlot=QDir(geometryRoot).filePath("draft.recovery");
+        const auto schema=OutputSchema::Geometry;
+        auto v2=script;v2.settings=defaultSettings(schema);
+        prompter::output::Geometry g;g.canvasHeight=1707;g.marginLeft=1234;g.marginRight=2468;
+        g.leadVisible=false;g.leadPosition=2345;g.leadColor="#FF123456";g.leadOpacity=70;
+        g.startMode="custom";g.startPosition=11111;g.endMode="top";
+        v2.settings->insert("output",g.json());
+        const auto v2Bytes=encode(v2,true,schema);
+        check(v2Bytes.ok()&&decode(v2Bytes.bytes).kind==Kind::Error,"valid geometry recovery fixture is not accepted by classic codec");
+        {
+            RecoveryStore classic(geometryRoot);
+            check(classic.acquire(why)&&classic.checkpoint(draft,why),"classic session creates existing v1 checkpoint");
+            const auto stable=readFile(geometrySlot);
+            check(!classic.checkpoint({v2Bytes.bytes,source},why)&&readFile(geometrySlot).bytes==stable.bytes,"classic writer rejects v2 without replacing v1");
+        }
+        {
+            RecoveryStore geometry(geometryRoot,schema);
+            check(geometry.acquire(why),"geometry session acquires same recovery slot");
+            const auto previous=geometry.read();
+            const auto migrated=decode(previous.draft.nativeBytes,false,TextEncoding::Unicode,schema);
+            check(previous.state==RecoveryState::Ready&&previous.draft.nativeBytes==encoded.bytes&&migrated.kind==Kind::Native&&migrated.script.settings->value("output").toObject()==prompter::output::Geometry{}.json(),"geometry reader accepts v1 exact bytes with historical defaults");
+            check(geometry.checkpoint({v2Bytes.bytes,source},why),"atomic v1 to v2 recovery checkpoint");
+            const auto newer=geometry.read();const auto stable=readFile(geometrySlot);
+            auto restored=decode(newer.draft.nativeBytes,false,TextEncoding::Unicode,schema);
+            check(newer.state==RecoveryState::Ready&&newer.draft.nativeBytes==v2Bytes.bytes&&newer.draft.sourceHint==source&&restored.kind==Kind::Native&&restored.script.text==script.text&&restored.script.settings->value("output").toObject()==g.json()&&restored.script.characterRuns.size()==1&&restored.script.characterRuns[0].style==script.characterRuns[0].style,"exact v2 geometry style text and source hint recover");
+            check(geometry.checkpoint({v2Bytes.bytes,source},why)&&sameStamp(stable.stamp,readFile(geometrySlot).stamp),"identical geometry checkpoint stable");
+            auto tampered=v2Bytes.bytes;tampered[0]='X';
+            check(decode(tampered,false,TextEncoding::Unicode,schema).kind!=Kind::Native&&!geometry.checkpoint({tampered,source},why)&&readFile(geometrySlot).bytes==stable.bytes,"edited-body geometry payload refused without checkpoint loss");
+            auto malformed=v2Bytes.bytes;malformed.replace("\"canvasHeight\":1707","\"canvasHeight\":1");
+            check(malformed!=v2Bytes.bytes&&decode(malformed,false,TextEncoding::Unicode,schema).kind==Kind::Error&&!geometry.checkpoint({malformed,source},why)&&readFile(geometrySlot).bytes==stable.bytes,"invalid geometry metadata refused without checkpoint loss");
+            RecoveryStore contender(geometryRoot);
+            check(!contender.acquire(why),"classic and geometry share one writer lock");
+        }
+        {
+            RecoveryStore classic(geometryRoot);
+            check(classic.acquire(why)&&classic.read().state==RecoveryState::Error,"classic reader refuses v2 instead of dropping geometry");
+            const auto before=readFile(geometrySlot);
+            check(!classic.checkpoint(draft,why)&&readFile(geometrySlot).bytes==before.bytes,"classic writer cannot silently replace newer recovery");
+        }
+        {
+            RecoveryStore geometry(geometryRoot,schema);
+            check(geometry.acquire(why)&&geometry.read().draft.nativeBytes==v2Bytes.bytes,"geometry survives later session and refused classic write");
+            check(geometry.discard(why)&&geometry.read().state==RecoveryState::Missing&&readFile(source).bytes=="original bytes","geometry discard never modifies original source");
+        }
         std::cout<<"SCRIPT_RECOVERY_TESTS_PASS checks="<<checks<<"\n";return 0;
     }catch(const std::exception &e){std::cerr<<"SCRIPT_RECOVERY_FAIL "<<e.what()<<"\n";return 1;}
 }

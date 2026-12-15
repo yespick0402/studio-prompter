@@ -20,7 +20,9 @@ struct RecoveryRead {
 // on destruction: a crash or ordinary scope exit must leave the last draft.
 class RecoveryStore final {
 public:
-    explicit RecoveryStore(const QString &directory);
+    // Geometry mode validates both native v1 and v2; exact payload bytes
+    // are retained. Classic remains the default until live activation.
+    explicit RecoveryStore(const QString &directory,OutputSchema schema=OutputSchema::Classic);
     ~RecoveryStore();
     RecoveryStore(const RecoveryStore &)=delete;
     RecoveryStore &operator=(const RecoveryStore &)=delete;
@@ -30,6 +32,7 @@ public:
     bool checkpoint(const RecoveryDraft &draft,QString &diagnostic);
     bool discard(QString &diagnostic);
 private:
+    const OutputSchema schema_;
     QString directory_;
     QString slot_;
     std::unique_ptr<QLockFile> lock_;
