@@ -239,15 +239,18 @@ double remapPosition(const Snapshot &old,const Snapshot &next,double current,con
     return std::clamp(next.rowScrollFor(anchor)+fraction*next.rowHeightFor(anchor),0.0,next.end);
 }
 RasterPolicy chooseRasterPolicy(int blocks,unsigned logicalCpus,int laneLimit){
-    // Reserve at least half of reported logical CPUs on machines with two
-    // or more; an unknown CPU count is treated conservatively as one lane.
-    int lanes=int(std::min(4u,std::max(1u,logicalCpus/2)));
+    // Reserve at least one logical CPU for GUI/render on low-core hosts.
+    // At five or more reserve at least two; never exceed four raster lanes.
+    // Avoid subtracting from an unsigned zero/unknown CPU count.
+    const unsigned reserve=logicalCpus>=5?2u:1u;
+    const unsigned available=logicalCpus>reserve?logicalCpus-reserve:1u;
+    int lanes=int(std::min(4u,available));
     lanes=std::min(lanes,std::clamp(laneLimit,1,4));
     if(blocks<256)lanes=1;
     else if(blocks<1024)lanes=std::min(lanes,2);
-    // Keep at most 64 paragraphs in a background wave, matching the
-    // former two-lane x32 bound even with four lanes.
-    return {lanes,lanes>2?16:32};
+    // Keep the existing 64-paragraph wave bound. Three lanes use 21
+    // blocks instead of leaving a quarter of the wave unused.
+    return {lanes,std::min(32,64/lanes)};
 }
 namespace {
 void resolveCanvas(const LayoutInput &input,int &width,int &height,int &left,int &right){

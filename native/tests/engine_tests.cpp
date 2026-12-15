@@ -22,7 +22,11 @@ int main(int argc,char **argv){
     QGuiApplication app(argc,argv);
     try{
         check(chooseRasterPolicy(4305,0).lanes==1&&chooseRasterPolicy(4305,1).lanes==1&&chooseRasterPolicy(4305,2).lanes==1,"unknown and low-core CPU policy reserves GUI capacity");
-        check(chooseRasterPolicy(4305,4).lanes==2&&chooseRasterPolicy(4305,6).lanes==3&&chooseRasterPolicy(4305,8).lanes==4&&chooseRasterPolicy(4305,128).lanes==4,"adaptive CPU lane ceiling 2 to 4");
+        check(chooseRasterPolicy(4305,3).lanes==2&&chooseRasterPolicy(4305,4).lanes==3&&chooseRasterPolicy(4305,5).lanes==3&&chooseRasterPolicy(4305,6).lanes==4&&chooseRasterPolicy(4305,8).lanes==4&&chooseRasterPolicy(4305,128).lanes==4,"adaptive CPU lane ceiling with low-core GUI reservation");
+        check(chooseRasterPolicy(4305,3).batchBlocks==32&&chooseRasterPolicy(4305,4).batchBlocks==21&&chooseRasterPolicy(4305,6).batchBlocks==16,"maximize bounded wave without exceeding 64 paragraphs");
+        bool reserveOk=true;
+        for(unsigned cpu=2;cpu<=128;++cpu){const auto p=chooseRasterPolicy(4305,cpu);reserveOk=reserveOk&&unsigned(p.lanes)<cpu&&(cpu<5||unsigned(p.lanes)<=cpu-2);}
+        check(reserveOk,"at least one low-core and two higher-core logical CPUs reserved");
         check(chooseRasterPolicy(255,64).lanes==1&&chooseRasterPolicy(512,64).lanes==2&&chooseRasterPolicy(4305,64,2).lanes==2,"small work and explicit comparison cap limit lanes");
         bool waveBound=true;
         for(unsigned cpu=0;cpu<=64;++cpu){auto p=chooseRasterPolicy(4305,cpu);waveBound=waveBound&&p.lanes*p.batchBlocks<=64&&p.lanes>=1&&p.lanes<=4;}

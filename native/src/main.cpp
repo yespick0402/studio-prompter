@@ -403,7 +403,7 @@ class Lab final : public QWidget {
 public:
     explicit Lab(txt::OutputSchema schema=txt::OutputSchema::Geometry):storageSchema_(schema){
         if(schema==txt::OutputSchema::Geometry)outputGeometry_=output::Geometry{};
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.32"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.33"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *header=new QHBoxLayout;header->setSpacing(7);main->addLayout(header);
@@ -3160,7 +3160,7 @@ int Lab::integration(QTextStream &log){
             toggle("mirror")->setChecked(false);toggle("mirrorY")->setChecked(false);toggle("enter")->setChecked(false);
             QElapsedTimer op;op.start();
             check(fixture.text.size()>=100000&&!fixture.characterRuns.isEmpty()&&replaceDraft(fixture,false,allow,why)&&waitLayout()&&startOutput()&&renderReady(),"100k v2 geometry mixed document renders both real windows");
-            log<<"GEOMETRY_PERF operation=initial units="<<fixture.text.size()<<" style_runs="<<fixture.characterRuns.size()<<" capture_ms="<<captureMs_<<" worker_ms="<<layoutMs_<<" publish_ms="<<changeMs_<<" elapsed_ms="<<op.nsecsElapsed()/1e6<<"\n";log.flush();
+            log<<"GEOMETRY_PERF operation=initial units="<<fixture.text.size()<<" style_runs="<<fixture.characterRuns.size()<<" capture_ms="<<captureMs_<<" worker_ms="<<layoutMs_<<" publish_ms="<<changeMs_<<" actual_lanes="<<snapshot_->parallelLanes<<" parallel_batches="<<snapshot_->parallelBatches<<" batch_blocks="<<snapshot_->parallelBatchBlocks<<" elapsed_ms="<<op.nsecsElapsed()/1e6<<"\n";log.flush();
             playback_.pause();const auto anchor=snapshot_->input.blocks[100].offset;
             playback_.seek(snapshot_->positionFor(anchor)+snapshot_->rowHeightFor(anchor)*.25);refreshDisplay();
             const auto bothPixels=[&]{
@@ -3173,7 +3173,7 @@ int Lab::integration(QTextStream &log){
                 const double foreground=cost.nsecsElapsed()/1e6;
                 const bool pixels=until(bothPixels,30000);const double pixelsMs=cost.nsecsElapsed()/1e6;
                 const bool ready=waitLayout()&&renderReady();
-                log<<"GEOMETRY_PERF operation="<<name<<" foreground_ms="<<foreground<<" capture_ms="<<captureMs_<<" first_viewport_ms="<<firstViewportMs_<<" observed_pixels_ms="<<pixelsMs<<" worker_ms="<<layoutMs_<<" publish_ms="<<changeMs_<<" reused="<<(snapshot_?snapshot_->reusedBlocks:0)<<" holds="<<viewportHolds_<<" max_hold_ms="<<viewportHoldMs_<<"\n";log.flush();
+                log<<"GEOMETRY_PERF operation="<<name<<" foreground_ms="<<foreground<<" capture_ms="<<captureMs_<<" first_viewport_ms="<<firstViewportMs_<<" observed_pixels_ms="<<pixelsMs<<" worker_ms="<<layoutMs_<<" publish_ms="<<changeMs_<<" reused="<<(snapshot_?snapshot_->reusedBlocks:0)<<" actual_lanes="<<(snapshot_?snapshot_->parallelLanes:0)<<" parallel_batches="<<(snapshot_?snapshot_->parallelBatches:0)<<" batch_blocks="<<(snapshot_?snapshot_->parallelBatchBlocks:0)<<" holds="<<viewportHolds_<<" max_hold_ms="<<viewportHoldMs_<<"\n";log.flush();
                 check(applied&&pixels&&ready&&revision_==rev+1&&snapshot_->input.outputGeometry->json()==next.json(),"geometry change publishes one latest generation and both real pixels");
                 check(std::abs(playback_.position()-remapPosition(*prior,*snapshot_,pos,{}))<.01,"geometry change preserves logical reading anchor");
                 if(reuse)check(snapshot_->reusedBlocks==snapshot_->input.blocks.size()&&snapshot_->compressedBytes==prior->compressedBytes,"vertical geometry preserves all exact raster blocks");
