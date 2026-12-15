@@ -132,6 +132,11 @@ DocumentBaseline liveBaseline(const QTextDocument &doc,const QColor &background)
     s.insert("blankFactor",blankFactor(doc));s.insert("background",background.name(QColor::HexArgb).toUpper());
     return {s};
 }
+DocumentBaseline liveBaseline(const QTextDocument &doc,const QColor &background,const output::Geometry &geometry){
+    auto baseline=liveBaseline(doc,background);
+    baseline.settings.insert("output",geometry.json());
+    return baseline;
+}
 CaptureResult captureDocumentValue(const QTextDocument &doc,const DocumentBaseline &baseline,const QColor &background){
     if(doc.characterCount()>MaxTextUnits+1||!doc.rootFrame()->childFrames().isEmpty()||!background.isValid()||background.alpha()!=255)
         return capError(QStringLiteral("unsupported document structure, background or size"));
@@ -178,10 +183,10 @@ CaptureResult captureDocumentValue(const QTextDocument &doc,const DocumentBaseli
     if(s.text!=raw)return capError(QStringLiteral("raw document text mismatch"));
     CaptureResult result;result.script=std::move(s);return result;
 }
-CaptureResult captureDocument(const QTextDocument &doc,const DocumentBaseline &baseline,const QColor &background){
+CaptureResult captureDocument(const QTextDocument &doc,const DocumentBaseline &baseline,const QColor &background,OutputSchema schema){
     auto result=captureDocumentValue(doc,baseline,background);
     if(!result.ok())return result;
-    const auto check=encode(result.script,true);
+    const auto check=encode(result.script,true,schema);
     if(!check.ok())return capError(check.diagnostic);
     return result;
 }
@@ -201,13 +206,13 @@ EncodeResult exportPlainDocument(const QTextDocument &doc){
     if(s.text!=raw)return {{},QStringLiteral("raw document text mismatch")};
     return encode(s,false);
 }
-StagedDocument stageDocument(const Script &input,const DocumentBaseline &plainBaseline){
+StagedDocument stageDocument(const Script &input,const DocumentBaseline &plainBaseline,OutputSchema schema){
     Script s=input;
     if(!s.settings){
         if(!s.characterRuns.isEmpty()||!s.paragraphs.isEmpty())return stageError(QStringLiteral("plain input cannot carry positional styles"));
         s.settings=plainBaseline.settings;
     }
-    const auto checked=encode(s,true);if(!checked.ok())return stageError(checked.diagnostic);
+    const auto checked=encode(s,true,schema);if(!checked.ok())return stageError(checked.diagnostic);
     const auto settings=*s.settings;
     const auto base=settings.value("defaultStyle").toObject();
     auto doc=std::make_unique<QTextDocument>();doc->setUndoRedoEnabled(false);
@@ -240,6 +245,11 @@ StagedDocument stageDocument(const Script &input,const DocumentBaseline &plainBa
     auto raw=doc->toRawText();raw.replace(QChar(0x2029),u'\n');
     if(raw!=s.text||doc->characterCount()!=s.text.size()+1||run!=s.characterRuns.size()||para!=s.paragraphs.size())return stageError(QStringLiteral("staged document text or offsets mismatch"));
     doc->setUndoRedoEnabled(true);doc->clearUndoRedoStacks();doc->setModified(false);
-    StagedDocument out;out.document=std::move(doc);out.settings=settings;out.background=QColor(settings.value("background").toString());return out;
+    StagedDocument out;out.document=std::move(doc);out.settings=settings;out.background=QColor(settings.value("background").toString());
+    if(schema==OutputSchema::Geometry){
+        out.geometry=output::Geometry::fromJson(settings.value("output").toObject());
+        if(!out.geometry)return stageError(QStringLiteral("invalid staged output geometry"));
+    }
+    return out;
 }
 }

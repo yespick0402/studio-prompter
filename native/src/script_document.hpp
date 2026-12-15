@@ -1,5 +1,6 @@
 #pragma once
 #include "script_txt.hpp"
+#include "output_geometry.hpp"
 #include <QTextDocument>
 #include <QColor>
 #include <memory>
@@ -19,12 +20,15 @@ struct StagedDocument {
     std::unique_ptr<QTextDocument> document;
     QJsonObject settings;
     QColor background;
+    std::optional<output::Geometry> geometry;
     QString diagnostic;
     bool ok() const {return bool(document)&&diagnostic.isEmpty();}
 };
 DocumentBaseline liveBaseline(const QTextDocument &document,const QColor &background);
+// Explicit geometry baseline; no device or transient playback state.
+DocumentBaseline liveBaseline(const QTextDocument &document,const QColor &background,const output::Geometry &geometry);
 // Read-only, document owner's thread. Explicit baseline for brushes/row/align.
-CaptureResult captureDocument(const QTextDocument &document,const DocumentBaseline &baseline,const QColor &background);
+CaptureResult captureDocument(const QTextDocument &document,const DocumentBaseline &baseline,const QColor &background,OutputSchema schema=OutputSchema::Classic);
 // Owner-thread structural extraction only. Value must pass encode() on the
 // worker before being published or persisted. Never treat ok() as schema validation.
 CaptureResult captureDocumentValue(const QTextDocument &document,const DocumentBaseline &baseline,const QColor &background);
@@ -33,5 +37,5 @@ CaptureResult captureDocumentValue(const QTextDocument &document,const DocumentB
 EncodeResult exportPlainDocument(const QTextDocument &document);
 // Builds a detached document. Plain input uses only supplied global baseline.
 // Never touches a live document, its cursor, history, dirty state or renderer.
-StagedDocument stageDocument(const Script &script,const DocumentBaseline &plainBaseline);
+StagedDocument stageDocument(const Script &script,const DocumentBaseline &plainBaseline,OutputSchema schema=OutputSchema::Classic);
 }

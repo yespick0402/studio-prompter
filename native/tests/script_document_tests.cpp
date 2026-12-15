@@ -142,6 +142,42 @@ int main(int argc,char **argv){
             compareRaster(*first.document,*second.document);
         }
 
+
+        // Geometry is explicit and portable, separate from the Qt text and device state.
+        const auto schema=OutputSchema::Geometry;
+        prompter::output::Geometry geometry;
+        geometry.canvasHeight=1707;geometry.marginLeft=1250;geometry.marginRight=2500;
+        geometry.marginTop=500;geometry.marginBottom=1000;geometry.leadPosition=3500;
+        geometry.leadVisible=false;geometry.leadColor=QStringLiteral("#FF20D040");
+        geometry.leadOpacity=55;geometry.leadThicknessHalfPx=7;
+        geometry.startMode=QStringLiteral("custom");geometry.startPosition=8000;
+        geometry.endMode=QStringLiteral("top");
+        check(geometry.valid(),"geometry document fixture valid");
+        auto geometryBase=liveBaseline(*sd.document,sd.background,geometry);
+        auto gc=captureDocument(*sd.document,geometryBase,sd.background,schema);
+        check(gc.ok()&&gc.script.settings->value("output").toObject()==geometry.json()&&gc.script.text==styled.text,"capture explicit output geometry with real mixed document");
+        check(!captureDocument(*sd.document,geometryBase,sd.background).ok(),"classic capture refuses geometry rather than dropping it");
+        auto gb=encode(gc.script,true,schema);
+        auto gd=decode(gb.bytes,false,TextEncoding::Unicode,schema);
+        auto gs=stageDocument(gd.script,geometryBase,schema);
+        check(gb.ok()&&gd.kind==Kind::Native&&gs.ok()&&gs.geometry&&gs.geometry->json()==geometry.json(),"native v2 detached stage restores all output fields");
+        check(!stageDocument(gd.script,base).ok(),"classic staging rejects v2 geometry");
+        auto gr=captureDocument(*gs.document,liveBaseline(*gs.document,gs.background,*gs.geometry),gs.background,schema);
+        check(gr.ok()&&encode(gr.script,true,schema).bytes==gb.bytes,"v2 document canonical recapture exact");
+        compareRaster(*sd.document,*gs.document);
+        auto gp=stageDocument(plain.script,geometryBase,schema);
+        check(gp.ok()&&gp.geometry&&gp.geometry->json()==geometry.json()&&gp.document->toPlainText()==plain.script.text,"plain staging retains current output geometry");
+        auto migrated=decode(bytes.bytes,false,TextEncoding::Unicode,schema);
+        auto gm=stageDocument(migrated.script,geometryBase,schema);
+        check(gm.ok()&&gm.geometry&&gm.geometry->json()==prompter::output::Geometry{}.json(),"v1 migration uses historical geometry not current settings");
+        auto invalidGeometry=geometry;invalidGeometry.canvasHeight=1;
+        auto invalidBase=liveBaseline(*sd.document,sd.background,invalidGeometry);
+        auto badGeometry=gd.script;badGeometry.settings->insert("output",invalidGeometry.json());
+        const auto liveRaw=sd.document->toRawText();const auto liveRevision=sd.document->revision();
+        check(!captureDocument(*sd.document,invalidBase,sd.background,schema).ok()&&!stageDocument(badGeometry,geometryBase,schema).ok()&&!stageDocument(plain.script,invalidBase,schema).ok(),"invalid geometry refused on capture and staging");
+        check(sd.document->toRawText()==liveRaw&&sd.document->revision()==liveRevision,"invalid geometry cannot mutate real source document");
+        check(exportPlainDocument(*gs.document).bytes==styled.text.toUtf8(),"geometry pure export excludes metadata");
+
         Script large;large.text=QString(100000,u'가');large.settings=base.settings;
         QElapsedTimer timer;timer.start();auto largeDoc=stageDocument(large,base);auto largeCap=largeDoc.ok()?captureDocument(*largeDoc.document,{largeDoc.settings},largeDoc.background):CaptureResult{};
         check(largeDoc.ok()&&largeCap.ok()&&largeCap.script.text==large.text,"100k detached document roundtrip");
