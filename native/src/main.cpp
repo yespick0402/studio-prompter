@@ -1,5 +1,6 @@
 #include "document.hpp"
 #include "script_document.hpp"
+#include "script_markers.hpp"
 #include "script_file.hpp"
 #include "script_recovery.hpp"
 #include "output_screen.hpp"
@@ -217,6 +218,9 @@ struct LineKeys {
             if(keys[i].count()!=1||keys[i].isEmpty()||keys[i][0].key()==Qt::Key_unknown)return false;
             for(int j=0;j<i;++j)if(normalizedShortcut(keys[i])==normalizedShortcut(keys[j]))return false;
             for(const auto &k:fixed)if(normalizedShortcut(keys[i])==k)return false;
+            const auto key=keys[i][0];
+            if((key.keyboardModifiers()&~Qt::KeypadModifier)==Qt::NoModifier&&
+                ((key.key()>=Qt::Key_0&&key.key()<=Qt::Key_9)||key.key()==Qt::Key_Return||key.key()==Qt::Key_Enter))return false;
         }
         return counts[0]>=1&&counts[0]<=100&&counts[1]>=1&&counts[1]<=100;
     }
@@ -406,7 +410,7 @@ class Lab final : public QWidget {
 public:
     explicit Lab(txt::OutputSchema schema=txt::OutputSchema::Geometry):storageSchema_(schema){
         if(schema==txt::OutputSchema::Geometry)outputGeometry_=output::Geometry{};
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.38"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.39"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *header=new QHBoxLayout;header->setSpacing(7);main->addLayout(header);
@@ -568,6 +572,20 @@ public:
         status_=new QLabel;status_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);statusRow->addWidget(status_,1);
         recoveryStatus_=new QLabel(QStringLiteral("자동 복구 대기"));recoveryStatus_->setObjectName("recoveryStatus");recoveryStatus_->setTextFormat(Qt::PlainText);statusRow->addWidget(recoveryStatus_);
         outputNotice_=new QLabel;outputNotice_->setObjectName("outputNotice");outputNotice_->setTextFormat(Qt::PlainText);outputNotice_->hide();statusRow->addWidget(outputNotice_);
+        markerNotice_=new QLabel;markerNotice_->setObjectName("markerNotice");markerNotice_->setTextFormat(Qt::PlainText);
+        markerNotice_->setMaximumWidth(340);markerNotice_->hide();statusRow->addWidget(markerNotice_);
+        markerClock_.start();markerTimer_.setSingleShot(true);markerTimer_.setTimerType(Qt::PreciseTimer);
+        connect(&markerTimer_,&QTimer::timeout,this,[this]{
+            if(markerOverflow_){
+                const auto remaining=markerOverflowUntil_-markerClock_.elapsed();
+                if(remaining>0){markerTimer_.start(int(remaining));return;}
+                cancelMarkerInput(QStringLiteral("마커 입력 시간 초과"));return;
+            }
+            if(markerInput_.digits().isEmpty())return;
+            const auto remaining=markerInput_.remaining(markerClock_.elapsed());
+            if(remaining>0){markerTimer_.start(int(remaining));return;}
+            cancelMarkerInput(QStringLiteral("마커 입력 시간 초과"));
+        });
         auto *testNotice=new QLabel(QStringLiteral("개발용 · 실제 방송 금지"));testNotice->setObjectName("testNotice");statusRow->addWidget(testNotice);
         auto *diagnosticButton=new QPushButton(QStringLiteral("진단"));diagnosticButton->setObjectName("showDiagnostics");statusRow->addWidget(diagnosticButton);
         diagnostics_=new QDialog(this);diagnostics_->setObjectName("diagnosticsDialog");diagnostics_->setWindowTitle(QStringLiteral("성능 진단 · 개발용"));diagnostics_->setModal(false);diagnostics_->resize(800,260);
@@ -639,6 +657,8 @@ public:
         refreshToolbar();applyPromptBackground(Qt::black);markFileClean();
         connect(&recoveryTimer_,&QTimer::timeout,this,[this]{if(!QApplication::activeModalWidget()||geometrySettingsOpen_)checkpointRecovery();});
         setFocusPolicy(Qt::StrongFocus);qApp->installEventFilter(this);
+        connect(qApp,&QApplication::focusChanged,this,[this](QWidget *,QWidget *){if(markerPending())cancelMarkerInput();});
+        connect(qApp,&QGuiApplication::focusWindowChanged,this,[this](QWindow *){if(markerPending())cancelMarkerInput();});
         changeClock_.start();startLayout();clock_.start();timer_.setTimerType(Qt::PreciseTimer);timer_.setInterval(8);
         connect(&timer_,&QTimer::timeout,this,[this]{tick();});timer_.start();
     }
@@ -732,7 +752,7 @@ public:
         }
         return 2;
     }
-    ~Lab() override{recoveryTimer_.stop();timer_.stop();if(recoveryJob_.valid())recoveryJob_.wait();qApp->removeEventFilter(this);if(output_){QObject::disconnect(output_.get(),nullptr,this,nullptr);outSurface_=nullptr;output_.reset();}worker_.cancel();}
+    ~Lab() override{recoveryTimer_.stop();timer_.stop();if(recoveryJob_.valid())recoveryJob_.wait();qApp->removeEventFilter(this);QObject::disconnect(qApp,nullptr,this,nullptr);if(output_){QObject::disconnect(output_.get(),nullptr,this,nullptr);outSurface_=nullptr;output_.reset();}worker_.cancel();}
 protected:
     void closeEvent(QCloseEvent *e) override{
         if(!confirmLeave()){e->ignore();return;}
@@ -743,6 +763,10 @@ protected:
         // New output controls are scoped to the operator/preview/output
         // windows, not arbitrary application dialogs or text inputs.
         const bool outputEvent=output_&&obj==output_.get()&&output_->isVisible();
+        if(markerPending()&&(event->type()==QEvent::MouseButtonPress||event->type()==QEvent::InputMethod||event->type()==QEvent::ApplicationDeactivate))
+            cancelMarkerInput();
+        if((event->type()==QEvent::KeyPress||event->type()==QEvent::ShortcutOverride)&&markerKeyEvent(obj,static_cast<QKeyEvent*>(event),outputEvent))
+            return true;
 #ifdef Q_OS_MACOS
         if(event->type()==QEvent::Close&&outputEvent&&!outputTransition_&&
             (nativeModePending_||nativeFullscreen_||nativeClosePending_)){
@@ -802,6 +826,104 @@ protected:
         return false;
     }
 private:
+    bool markerPending()const{return markerOverflow_||!markerInput_.digits().isEmpty();}
+    void markerMessage(const QString &message){
+        markerNotice_->setToolTip(message);
+        markerNotice_->setText(markerNotice_->fontMetrics().elidedText(message,Qt::ElideRight,330));
+        markerNotice_->setVisible(!message.isEmpty());
+    }
+    void cancelMarkerInput(const QString &message={}){
+        markerInput_.cancel();markerOverflow_=false;markerOverflowUntil_=0;markerTimer_.stop();markerMessage(message);
+    }
+    bool markerControlScope(QObject *obj,bool outputEvent)const{
+        if(QApplication::activeModalWidget()||QApplication::activePopupWidget()||nativeClosePending_)return false;
+        if(outputEvent)return true;
+        auto *target=qobject_cast<QWidget*>(obj);auto *focus=QApplication::focusWidget();
+        const auto inputWidget=[this](QWidget *w){
+            return w&&(w==editorView_||w==editor_||editor_->isAncestorOf(w)||editorView_->isAncestorOf(w)||
+                qobject_cast<QTextEdit*>(w)||qobject_cast<QPlainTextEdit*>(w)||qobject_cast<QLineEdit*>(w)||
+                qobject_cast<QAbstractSpinBox*>(w)||qobject_cast<QComboBox*>(w)||qobject_cast<QKeySequenceEdit*>(w));
+        };
+        return (obj==windowHandle()||obj==previewWindow_||(target&&target->window()==this))&&
+            !editorView_->editingFocus()&&!inputWidget(target)&&!inputWidget(focus);
+    }
+    bool jumpToMarker(const QString &number,quint64 inputRevision){
+        // Refuse stale or partial geometry. Never queue a jump that might
+        // unexpectedly execute after the operator edits or replaces a script.
+        if(inputRevision!=revision_||!snapshot_||snapshot_->generation!=revision_||
+            !snapshot_->rasterComplete||worker_.busy()||layoutDirty_||!layoutError_.isEmpty()){
+            markerMessage(QStringLiteral("최신 대본 계산 후 마커 번호를 다시 입력하세요"));return false;
+        }
+        try{
+            // Lazy value index, once per accepted document revision. No
+            // per-frame scanning or work for users who never navigate cues.
+            if(markerIndexRevision_!=revision_){
+                markerIndex_=markers::Index::scan(editor_->toPlainText());markerIndexRevision_=revision_;
+            }
+            const auto marker=markerIndex_.first(number);
+            if(!marker){markerMessage(QStringLiteral("마커 #%1 없음").arg(number));return false;}
+            const auto position=snapshot_->markerPositionFor(marker->offset);
+            if(!position||!snapshot_->viewportReady(*position)){
+                markerMessage(QStringLiteral("마커 이동 영역 확인 필요"));return false;
+            }
+            pendingFollow_=-1;playback_.pause();playback_.seek(*position);
+            // Explicit marker navigation selects its exact UTF-16 source
+            // offset, even if a custom startY differs from the reading lead.
+            {
+                QScopedValueRollback<bool> guard(syncing_,true);
+                QTextCursor cursor(editor_->document());cursor.setPosition(marker->offset);editor_->setTextCursor(cursor);
+                auto *bar=editor_->verticalScrollBar();
+                const int delta=editor_->cursorRect(cursor).center().y()-editor_->viewport()->height()/2;
+                bar->setValue(std::clamp(bar->value()+delta,bar->minimum(),bar->maximum()));
+            }
+            refreshDisplay();refreshControls();
+            const int duplicates=markerIndex_.count(number);
+            markerMessage(duplicates>1?QStringLiteral("마커 #%1 중복 %2개 · 첫 번째로 이동").arg(number).arg(duplicates):
+                QStringLiteral("마커 #%1 이동 · 정지").arg(number));
+            return true;
+        }catch(const std::exception &){
+            markerMessage(QStringLiteral("마커 확인 실패 · 다시 입력하세요"));return false;
+        }
+    }
+    bool markerKeyEvent(QObject *obj,QKeyEvent *key,bool outputEvent){
+        if(!markerControlScope(obj,outputEvent)){
+            if(key->type()==QEvent::KeyPress&&markerPending())cancelMarkerInput();
+            return false;
+        }
+        const bool plain=(key->modifiers()&~Qt::KeypadModifier)==Qt::NoModifier;
+        const int code=key->key();
+        const bool digit=plain&&code>=Qt::Key_0&&code<=Qt::Key_9;
+        const bool enter=plain&&(code==Qt::Key_Return||code==Qt::Key_Enter);
+        const bool escape=plain&&code==Qt::Key_Escape;
+        const bool relevant=digit||(markerPending()&&(enter||escape));
+        if(key->type()==QEvent::ShortcutOverride){
+            if(relevant){key->accept();return true;}return false;
+        }
+        if(!relevant){
+            if(markerPending())cancelMarkerInput();
+            return false;
+        }
+        // Never append held keys or submit a repeated Enter/Escape.
+        if(key->isAutoRepeat())return true;
+        const auto now=markerClock_.elapsed();
+        if(digit){
+            if(markerOverflow_&&now>=markerOverflowUntil_)cancelMarkerInput();
+            if(markerOverflow_){markerOverflowUntil_=now+markers::JumpInput::TimeoutMs;markerTimer_.start(int(markers::JumpInput::TimeoutMs));return true;}
+            markerInput_.expire(now);
+            if(markerInput_.digits().isEmpty())markerInputRevision_=revision_;
+            if(!markerInput_.append(QChar(ushort('0'+code-Qt::Key_0)),now)){
+                markerOverflow_=true;markerOverflowUntil_=now+markers::JumpInput::TimeoutMs;markerMessage(QStringLiteral("마커 번호 64자리 초과 · 입력 취소"));
+            }else markerMessage(QStringLiteral("마커 #%1 · Enter 이동 / Esc 취소").arg(markerInput_.digits()));
+            markerTimer_.start(int(markers::JumpInput::TimeoutMs));return true;
+        }
+        if(escape){cancelMarkerInput(QStringLiteral("마커 입력 취소"));return true;}
+        const auto number=markerOverflow_?std::optional<QString>{}:markerInput_.submit(now);
+        const auto rev=markerInputRevision_;
+        cancelMarkerInput();
+        if(number)jumpToMarker(*number,rev);
+        else markerMessage(QStringLiteral("마커 입력 취소 · 번호를 다시 입력하세요"));
+        return true;
+    }
     void bindDocumentSignals(){
         auto *doc=editor_->document();
         connect(doc,&QTextDocument::modificationChanged,this,[this](bool){refreshFileStatus();});
@@ -842,6 +964,7 @@ private:
         QScopedValueRollback<bool> guard(syncing_,true);
         auto *old=editor_->document();
         QObject::disconnect(old,nullptr,this,nullptr);
+        cancelMarkerInput();markerIndex_=markers::Index{};markerIndexRevision_=0;
         playback_.reset();playback_.setEnd(0);followElapsed_=0;pendingFollow_=-1;
         invalidateLayout();snapshot_.reset();displaySnapshot_.reset();priorityView_.reset();
         edits_.clear();displayPosition_=0;layoutError_.clear();visualHistorySignal_=false;
@@ -1165,6 +1288,7 @@ private:
         outputNotice_->setText(message);outputNotice_->setVisible(!message.isEmpty());
     }
     void stopOutputImmediately(){
+        if(markerPending())cancelMarkerInput();
         const bool gathered=outputGathered_;
         cancelNativeOutputMode();
         nativeClosePending_=false;pendingGather_.reset();
@@ -1547,7 +1671,7 @@ private:
         if(candidate.valid())lineKeys_=candidate;
     }
     void updateKeyHint(){
-        keyHint_->setText(QStringLiteral("Space 재생/정지 · ←/→ 속도 · Ctrl+← 역방향 감속 · Backspace 처음 | %1 / %2 : %3줄 · %4 / %5 : %6줄 | F5 송출 · F11 전체화면 · Esc 송출 종료")
+        keyHint_->setText(QStringLiteral("Space 재생/정지 · ←/→ 속도 · Ctrl+← 역방향 감속 · Backspace 처음 | %1 / %2 : %3줄 · %4 / %5 : %6줄 | F5 송출 · F11 전체화면 · 숫자+Enter 마커 이동 · Esc 입력 취소/송출 종료")
             .arg(lineKeys_.keys[0].toString(QKeySequence::NativeText),lineKeys_.keys[1].toString(QKeySequence::NativeText)).arg(lineKeys_.counts[0])
             .arg(lineKeys_.keys[2].toString(QKeySequence::NativeText),lineKeys_.keys[3].toString(QKeySequence::NativeText)).arg(lineKeys_.counts[1]));
     }
@@ -1919,6 +2043,8 @@ private:
     QWidget *findPanel_=nullptr;QLineEdit *findQuery_=nullptr,*findReplacement_=nullptr;QCheckBox *findCase_=nullptr,*findIgnoreBreaks_=nullptr;QLabel *findResult_=nullptr;QTimer findRefresh_;
     QSplitter *split_=nullptr;QWidget *editorPane_=nullptr,*previewPane_=nullptr;QButtonGroup *viewModes_=nullptr;QDialog *diagnostics_=nullptr;
     QList<int> splitSizes_;int workspaceMode_=0;
+    markers::JumpInput markerInput_;markers::Index markerIndex_;quint64 markerInputRevision_=0,markerIndexRevision_=0;
+    bool markerOverflow_=false;qint64 markerOverflowUntil_=0;QElapsedTimer markerClock_;QTimer markerTimer_;QLabel *markerNotice_=nullptr;
     LineKeys lineKeys_;QLabel *keyHint_=nullptr;bool syncing_=false;int pendingFollow_=-1;double followElapsed_=0;
     EditorZoomView *editorView_=nullptr;ScriptEdit *editor_=nullptr;Surface *preview_=nullptr,*outSurface_=nullptr;QPushButton *play_=nullptr;QSpinBox *speed_=nullptr;QSlider *timeline_=nullptr;QLabel *status_=nullptr;QPlainTextEdit *metrics_=nullptr;QQuickWindow *previewWindow_=nullptr;
     QPushButton *monitorButton_=nullptr;QHash<QScreen*,quint64> screenTokens_;QSet<QScreen*> removedScreens_;quint64 nextScreenToken_=0;
@@ -3424,6 +3550,72 @@ int Lab::integration(QTextStream &log){
             stopOutput();check(startOutput()&&renderReady()&&snapshot_==shared,"reopened output uses same hidden snapshot");
             log<<"MARKER_SURFACE_PASS sparse_bytes="<<shared->markerBytes<<" total_cache="<<shared->compressedBytes<<" source_unchanged=1 shared_geometry=1\n";log.flush();
             stopOutput();
+        }
+
+        // Operator keyboard cues: real dispatch, exact shared geometry,
+        // no automatic resume or edits, distinct leading zeros and duplicates.
+        {
+            txt::Script fixture;fixture.text=QStringLiteral("시작 ABC\n")+QString(200,u'가')+
+                QStringLiteral("\nABC #12 DEF\nABC #012 DEF\nABC #12 SECOND\n마지막 ABC\n")+QString(200,u'나');
+            check(replaceDraft(fixture,false,allow,why)&&waitLayout()&&startOutput()&&renderReady(),"marker navigation fixture ready");
+            activateWindow();setFocus();check(until([&]{return !editorView_->editingFocus();}),"marker operator focus");
+            auto send=[&](QObject *target,int code,Qt::KeyboardModifiers mods=Qt::NoModifier,bool repeat=false,const QString &value=QString()){
+                QKeyEvent e(QEvent::KeyPress,code,mods,value,repeat);QCoreApplication::sendEvent(target,&e);
+            };
+            auto digits=[&](QObject *target,const QString &number,Qt::KeyboardModifiers mods=Qt::NoModifier){
+                for(const auto c:number)send(target,Qt::Key_0+c.digitValue(),mods,false,QString(c));
+            };
+            const auto current=snapshot_;const auto rev=revision_;const auto digest=scriptDigest();const auto session=outputSession_;
+            const auto first=fixture.text.indexOf("#12"),zero=fixture.text.indexOf("#012");
+            for(int k:{Qt::Key_0,Qt::Key_9,Qt::Key_Return,Qt::Key_Enter}){
+                auto collision=LineKeys{};collision.keys[0]=QKeySequence(k);check(!collision.valid(),"marker key reserved against line shortcut");
+                collision.keys[0]=QKeySequence(QKeyCombination(Qt::KeypadModifier,Qt::Key(k)));check(!collision.valid(),"keypad marker key reserved");
+            }
+            playback_.seek(0);playback_.setSpeed(10);playback_.toggle();
+            digits(this,"12");check(markerInput_.digits()=="12"&&playback_.mode()==Playback::Mode::Forward,"digits alone do not jump or pause");
+            send(this,Qt::Key_Return);
+            check(playback_.mode()==Playback::Mode::Paused&&playback_.position()==current->markerPositionFor(first).value()&&editor_->textCursor().position()==first&&markerNotice_->toolTip().contains(QStringLiteral("중복 2개")),"duplicate jump pauses and selects first exact source offset");
+            check(until([&]{return displayPosition_==playback_.position()&&probe(previewWindow_,preview_,displayPosition_).ok()&&probe(output_.get(),outSurface_,displayPosition_).ok();}),"marker jump real preview and output glyph pixels");
+            digits(output_.get(),"012",Qt::KeypadModifier);send(output_.get(),Qt::Key_Enter,Qt::KeypadModifier);
+            check(playback_.position()==current->markerPositionFor(zero).value()&&editor_->textCursor().position()==zero&&markerNotice_->toolTip().contains("#012"),"keypad exact leading zero jump from output");
+            const auto pos=playback_.position();
+            digits(this,"999");send(this,Qt::Key_Return);
+            check(playback_.position()==pos&&markerNotice_->toolTip().contains(QStringLiteral("없음")),"missing marker notice without jump");
+            digits(output_.get(),"12");send(output_.get(),Qt::Key_Escape);
+            check(!markerPending()&&output_->isVisible()&&playback_.position()==pos,"Escape cancels marker without closing output");
+            digits(this,"1");send(this,Qt::Key_2,Qt::NoModifier,true,"2");
+            check(markerInput_.digits()=="1","held digit ignored");
+            check(until([&]{return !markerPending();},3500)&&markerNotice_->toolTip().contains(QStringLiteral("시간 초과"))&&playback_.position()==pos,"actual inactivity timeout cancels marker without jump");
+            digits(this,QString(65,u'1'));digits(this,"12");send(this,Qt::Key_Return);
+            check(!markerPending()&&playback_.position()==pos,"overflow rejects entire sequence including trailing valid digits");
+            send(this,Qt::Key_1,Qt::ControlModifier,false,"1");check(!markerPending(),"modified numeric key not marker");
+            check(snapshot_==current&&revision_==rev&&scriptDigest()==digest&&outputSession_==session,"navigation preserves layout revision source and session");
+            // Actual text/IME input must never be intercepted.
+            editorView_->focusEditor();select(0,0);send(editor_,Qt::Key_1,Qt::NoModifier,false,"1");send(editor_,Qt::Key_Return,Qt::NoModifier,false,"\r");
+            QInputMethodEvent ime;ime.setCommitString(QStringLiteral("한"));QCoreApplication::sendEvent(editor_,&ime);
+            check(!markerPending()&&editor_->toPlainText().startsWith(QStringLiteral("1\n한")),"editor digits Return and IME remain ordinary text");
+            activateWindow();setFocus();check(until([&]{return !editorView_->editingFocus();}),"operator focus restored after text input");
+            check(waitLayout(),"edited marker layout ready");
+            digits(this,"12");QTextCursor edit(editor_->document());edit.setPosition(0);edit.insertText("X");
+            const auto stalePos=playback_.position();send(this,Qt::Key_Return);
+            check(!markerPending()&&playback_.position()==stalePos&&markerNotice_->toolTip().contains(QStringLiteral("최신 대본")),"revision changed during input rejects stale jump");
+            check(waitLayout(),"latest edited marker layout ready");
+            const auto latest=editor_->toPlainText().indexOf("#12");
+            digits(this,"12");send(this,Qt::Key_Return);
+            check(editor_->textCursor().position()==latest&&playback_.position()==snapshot_->markerPositionFor(latest).value(),"re-enter after edit uses latest marker source");
+            digits(this,"12");editorView_->focusEditor();
+            check(!markerPending(),"focus change cancels pending marker");
+            {
+                QDialog modal(this);modal.setModal(true);modal.show();
+                check(until([&]{return QApplication::activeModalWidget()==&modal;}),"marker modal active");
+                digits(output_.get(),"12");send(output_.get(),Qt::Key_Return);
+                check(!markerPending(),"modal blocks marker keyboard commands");modal.close();
+            }
+            activateWindow();setFocus();check(until([&]{return !editorView_->editingFocus();}),"marker focus after modal");
+            digits(this,"12");
+            check(replaceDraft(txt::Script{},false,allow,why)&&!markerPending()&&markerIndexRevision_==0&&waitLayout(),"replacement clears pending marker and cached index");
+            stopOutput();
+            log<<"MARKER_NAVIGATION_PASS exact_id=1 paused=1 duplicate_first=1 timeout=1 stale_guard=1 ime=1\n";log.flush();
         }
 
         // Destructor cancels and joins in-flight worker; CI process exit is the final check.
