@@ -19,10 +19,22 @@ struct Root:QSGNode{
     QSGTransformNode *canvas=new QSGTransformNode;
     QSGClipNode *clip=new QSGClipNode;
     QSGSimpleRectNode *background=new QSGSimpleRectNode;
+    QSGClipNode *textClip=new QSGClipNode;
     QSGTransformNode *track=new QSGTransformNode;
     QSGSimpleRectNode *lead=new QSGSimpleRectNode;
     std::map<int,QSGSimpleTextureNode*> images,marks;
-    Root(){appendChildNode(canvas);canvas->appendChildNode(clip);clip->setIsRectangular(true);auto *geometry=new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(),4);geometry->setDrawingMode(QSGGeometry::DrawTriangleStrip);clip->setGeometry(geometry);clip->setFlag(QSGNode::OwnsGeometry,true);clip->appendChildNode(background);clip->appendChildNode(track);clip->appendChildNode(lead);background->setColor(Qt::black);}
+    static void initClip(QSGClipNode *node){
+        node->setIsRectangular(true);auto *geometry=new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(),4);
+        geometry->setDrawingMode(QSGGeometry::DrawTriangleStrip);node->setGeometry(geometry);node->setFlag(QSGNode::OwnsGeometry,true);
+    }
+    static void setClipBounds(QSGClipNode *node,const QRectF &bounds){
+        if(node->clipRect()!=bounds){QSGGeometry::updateRectGeometry(node->geometry(),bounds);node->setClipRect(bounds);node->markDirty(QSGNode::DirtyGeometry);}
+    }
+    Root(){
+        appendChildNode(canvas);canvas->appendChildNode(clip);initClip(clip);initClip(textClip);
+        clip->appendChildNode(background);clip->appendChildNode(textClip);textClip->appendChildNode(track);clip->appendChildNode(lead);
+        background->setColor(Qt::black);
+    }
     void updateSnapshot(const SnapshotPtr &next){
         reused=0;
         // Textures belong to this window. Reuse only exact same-index pixel
@@ -77,6 +89,18 @@ void Surface::setSnapshot(SnapshotPtr s){snapshot_=std::move(s);update();}
 void Surface::setPosition(double v){if(position_!=v){position_=v;update();}}
 void Surface::setOptions(bool e,bool l,bool x,bool y){enter_=e;lead_=l;flipX_=x;flipY_=y;update();}
 void Surface::setBackground(const QColor &color){if(background_!=color){background_=color;update();}}
+void Surface::setLeadAppearance(const std::optional<output::Geometry> &geometry){
+    if(!geometry){
+        if(leadAppearance_){leadAppearance_.reset();update();}
+        return;
+    }
+    if(!geometry->valid())return;
+    QColor color(geometry->leadColor);color.setAlphaF(geometry->leadOpacity/100.0);
+    const LeadAppearance next{color,geometry->leadThicknessHalfPx/2.0,geometry->leadVisible};
+    if(!leadAppearance_||leadAppearance_->color!=next.color||leadAppearance_->thickness!=next.thickness||leadAppearance_->visible!=next.visible){
+        leadAppearance_=next;update();
+    }
+}
 void Surface::geometryChange(const QRectF &now,const QRectF &before){QQuickItem::geometryChange(now,before);update();}
 QSGNode *Surface::updatePaintNode(QSGNode *old,UpdatePaintNodeData*){
     auto *root=static_cast<Root*>(old);if(!root)root=new Root;
@@ -99,14 +123,29 @@ QSGNode *Surface::updatePaintNode(QSGNode *old,UpdatePaintNodeData*){
     QMatrix4x4 canvas;canvas.translate((width()-s.width*scale)/2,(height()-s.height*scale)/2);
     canvas.scale(scale);if(flipX_){canvas.translate(s.width,0);canvas.scale(-1,1);}if(flipY_){canvas.translate(0,s.height);canvas.scale(1,-1);}root->canvas->setMatrix(canvas);
     const QRectF bounds(0,0,s.width,s.height);
-    if(root->clip->clipRect()!=bounds){QSGGeometry::updateRectGeometry(root->clip->geometry(),bounds);root->clip->setClipRect(bounds);root->clip->markDirty(QSGNode::DirtyGeometry);}
-    root->background->setRect(QRectF(0,0,s.width,s.height));root->background->setColor(background_);
-    const double shift=s.height/2.0-position_;
+    Root::setClipBounds(root->clip,bounds);
+    // Keep historical unconfigured geometry exactly as before. Configured
+    // geometry clips text and Enter markers, not background or lead.
+    const QRectF safe=s.input.outputGeometry?
+        QRectF(s.margin,s.clipTop(),s.width-s.margin-s.marginRight,s.clipBottom()-s.clipTop()):bounds;
+    Root::setClipBounds(root->textClip,safe);
+    root->background->setRect(bounds);root->background->setColor(background_);
+    const double shift=s.shiftAt(position_);
     QMatrix4x4 track;track.translate(0,shift);root->track->setMatrix(track);
-    root->lead->setColor(lead_?QColor("#d94841"):QColor(Qt::transparent));
-    root->lead->setRect(QRectF(0,s.height/2.0,s.width,1.5));
-    // Binary-search only visible rows plus prefetch margin.
-    const auto range=s.visibleRange(-shift-150,s.height-shift+150);
+    LeadAppearance appearance{QColor("#d94841"),1.5,true};
+    if(s.input.outputGeometry){
+        const auto &g=*s.input.outputGeometry;
+        appearance.color=QColor(g.leadColor);appearance.color.setAlphaF(g.leadOpacity/100.0);
+        appearance.thickness=g.leadThicknessHalfPx/2.0;appearance.visible=g.leadVisible;
+    }
+    if(leadAppearance_)appearance=*leadAppearance_;
+    root->lead->setColor(lead_&&appearance.visible?appearance.color:QColor(Qt::transparent));
+    // The historical default line starts at its reading coordinate. Retain
+    // that exact 50%/1.5px placement; other lines center on the coordinate.
+    const double leadTop=s.leadY()==s.height/2.0&&appearance.thickness==1.5?s.leadY():s.leadY()-appearance.thickness/2.0;
+    root->lead->setRect(QRectF(0,leadTop,s.width,appearance.thickness));
+    // Common viewport calculation used by worker, readiness and scene graph.
+    const auto range=s.viewportRange(position_,150);
     const int lo=range.first,hi=range.second;
     discardOutside(root->images,root->track,lo,hi);
     discardOutside(root->marks,root->track,enter_?lo:0,enter_?hi:0);

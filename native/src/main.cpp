@@ -276,7 +276,7 @@ private:
 class Lab final : public QWidget {
 public:
     Lab(){
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.24"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.25"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *header=new QHBoxLayout;header->setSpacing(7);main->addLayout(header);
@@ -1397,7 +1397,30 @@ private:
         doc.appendUndoItem(new BackgroundUndo([this](QColor c){backgroundHistorySignal_=true;applyPromptBackground(c);},before,value));
         cursor.endEditBlock();backgroundHistorySignal_=false;
     }
-    void options(){preview_->setOptions(enter_,lead_);preview_->setBackground(background_);if(outSurface_){outSurface_->setOptions(false,lead_,mirror_,mirrorY_);outSurface_->setBackground(background_);}}
+    void options(){
+        preview_->setOptions(enter_,lead_);preview_->setBackground(background_);preview_->setLeadAppearance(outputGeometry_);
+        if(outSurface_){outSurface_->setOptions(false,lead_,mirror_,mirrorY_);outSurface_->setBackground(background_);outSurface_->setLeadAppearance(outputGeometry_);}
+    }
+    static QJsonObject layoutGeometryKey(const std::optional<output::Geometry> &geometry){
+        if(!geometry)return {};
+        auto key=geometry->json();
+        for(const auto *name:{"leadVisible","leadColor","leadOpacity","leadThicknessHalfPx"})key.remove(name);
+        // An unused stored custom start does not affect layout in linked mode.
+        if(geometry->startMode=="lead")key.remove("startPosition");
+        return key;
+    }
+    // Internal controller entry point; no user-facing v2 file/settings path
+    // until the document, undo, dirty-state and recovery integration is ready.
+    bool applyOutputGeometry(std::optional<output::Geometry> geometry){
+        if(geometry&&!geometry->valid())return false;
+        const bool changed=layoutGeometryKey(outputGeometry_)!=layoutGeometryKey(geometry);
+        outputGeometry_=std::move(geometry);options();
+        if(changed){
+            QScopedValueRollback<bool> guard(syncing_,true);
+            pendingFollow_=-1;invalidateLayout();startLayout();
+        }
+        return true;
+    }
     void refreshControls(){
         const QSignalBlocker b(speed_);const int value=int(playback_.speed()),minimum=std::min(0,value);
         if(speed_->minimum()!=minimum)speed_->setMinimum(minimum);
@@ -1424,12 +1447,12 @@ private:
     void startLayout(){
         if(worker_.busy()||!layoutDirty_)return;
         layoutDirty_=false;
-        try{QElapsedTimer capture;capture.start();auto input=captureLayout(*editor_->document());captureMs_=capture.nsecsElapsed()/1e6;timing_.observeCapture(captureMs_);worker_.start(std::move(input),revision_,snapshot_,true,priorityAnchor());}
+        try{QElapsedTimer capture;capture.start();auto input=captureLayout(*editor_->document());input.outputGeometry=outputGeometry_;captureMs_=capture.nsecsElapsed()/1e6;timing_.observeCapture(captureMs_);worker_.start(std::move(input),revision_,snapshot_,true,priorityAnchor());}
         catch(const std::exception &e){layoutError_=QString::fromUtf8(e.what());}
     }
     int priorityAnchor() const{
         if(pendingFollow_>=0&&playback_.mode()==Playback::Mode::Paused)return pendingFollow_;
-        if(!snapshot_||playback_.position()<=0)return 0;
+        if(!snapshot_||playback_.position()<=0)return -1;
         if(playback_.position()>=snapshot_->end)return std::numeric_limits<int>::max();
         return mapOffset(snapshot_->anchorAt(playback_.position()),edits_);
     }
@@ -1592,6 +1615,7 @@ private:
     QPushButton *fullscreenButton_=nullptr,*gatherButton_=nullptr;QLabel *outputNotice_=nullptr;output::Selection outputTarget_;
     QRect normalOutputBounds_;bool outputFullscreen_=false,outputTransition_=false,outputGathered_=false;
     quint64 outputSession_=0;std::unique_ptr<QQuickWindow> output_;SnapshotPtr snapshot_;Playback playback_;QElapsedTimer clock_;QTimer timer_;
+    std::optional<output::Geometry> outputGeometry_;
     SnapshotPtr displaySnapshot_,priorityView_;double displayPosition_=0,firstViewportMs_=0,firstSceneMs_=0,viewportHoldMs_=0;
     int viewportHolds_=0;bool holdingViewport_=false;QElapsedTimer holdClock_;
     AsyncLayout worker_;QVector<TextEdit> edits_;QElapsedTimer changeClock_;quint64 revision_=1;bool layoutDirty_=true,lead_=true,enter_=false,mirror_=false,mirrorY_=false;QString layoutError_;double captureMs_=0,layoutMs_=0,changeMs_=0;
@@ -1632,14 +1656,15 @@ int Lab::integration(QTextStream &log){
         const auto &snap=*displaySnapshot_;const auto rect=surface->canvasRect();
         const double sx=actual.width()/surface->width(),sy=actual.height()/surface->height();
         QImage expected(actual.size(),QImage::Format_RGB32);expected.fill(Qt::black);
-        const double shift=snap.height/2.0-pos;
+        const double shift=snap.shiftAt(pos);
         {
             QPainter p(&expected);p.setRenderHint(QPainter::SmoothPixmapTransform,true);
             p.scale(sx,sy);p.translate(rect.left(),rect.top());p.scale(rect.width()/snap.width,rect.height()/snap.height);
             if(surface==outSurface_&&mirror_){p.translate(snap.width,0);p.scale(-1,1);}
             if(surface==outSurface_&&mirrorY_){p.translate(0,snap.height);p.scale(1,-1);}
-            p.setClipRect(QRectF(0,0,snap.width,snap.height));
-            const auto range=snap.visibleRange(-shift,snap.height-shift);
+            const QRectF safe=snap.input.outputGeometry?QRectF(snap.margin,snap.clipTop(),snap.width-snap.margin-snap.marginRight,snap.clipBottom()-snap.clipTop()):QRectF(0,0,snap.width,snap.height);
+            p.setClipRect(safe);
+            const auto range=snap.viewportRange(pos,0);
             for(int i=range.first;i<range.second;++i){
                 const auto &row=snap.rows[i];if(row.raster.isEmpty())continue;
                 auto img=row.image(snap.width);if(!img.isNull())p.drawImage(QPointF(0,row.y+shift),img);
@@ -1647,9 +1672,11 @@ int Lab::integration(QTextStream &log){
         }
         const int left=std::max(0,int(std::ceil(rect.left()*sx))),right=std::min(actual.width(),int(std::floor(rect.right()*sx)));
         const int top=std::max(0,int(std::ceil(rect.top()*sy))),bottom=std::min(actual.height(),int(std::floor(rect.bottom()*sy)));
-        const double lead=rect.center().y()*sy;
+        const double leadRatio=snap.leadY()/snap.height;
+        const double lead=(rect.top()+rect.height()*(surface==outSurface_&&mirrorY_?1-leadRatio:leadRatio))*sy;
+        const double leadGuard=std::max(5.0,outputGeometry_?outputGeometry_->leadThicknessHalfPx/4.0*rect.height()/snap.height+2:5.0)*sy;
         for(int y=top;y<bottom;y+=2){
-            if(std::abs(y-lead)<5*sy)continue;
+            if(std::abs(y-lead)<leadGuard)continue;
             const auto *ar=reinterpret_cast<const QRgb*>(actual.constScanLine(y));
             const auto *er=reinterpret_cast<const QRgb*>(expected.constScanLine(y));
             for(int x=left;x<right;x+=2){
@@ -2672,6 +2699,86 @@ int Lab::integration(QTextStream &log){
             sendKey(output_.get(),Qt::Key_Escape);
             check(!output_->isVisible()&&isVisible()&&revision_==rev&&scriptDigest()==digest,"output shortcuts leave operator document intact");
             log<<"OUTPUT_SHORTCUT_GATHER_PASS actual_window=1 physical_multi_screen=pending\n";log.flush();
+        }
+
+        // Opt-in geometry controller, exercised against both actual windows.
+        // No file/UI activation until the complete document lifecycle is ready.
+        {
+            txt::Script fixture;fixture.settings=txt::defaultSettings();
+            QString body;for(int i=0;i<32;++i)body+=QStringLiteral("ABC 가나다 1234567890 ABCDEFG HIJKLMN\n");
+            fixture.text=body;
+            check(replaceDraft(fixture,false,allow,why)&&waitLayout(),"geometry fixture installed through classic document path");
+            toggle("lead")->setChecked(true);toggle("enter")->setChecked(false);toggle("mirror")->setChecked(false);toggle("mirrorY")->setChecked(false);
+            check(startOutput()&&waitLayout()&&renderReady(),"geometry fixture both native windows ready");
+            const auto digest=scriptDigest();const auto initialRevision=revision_;
+            output::Geometry g;g.canvasHeight=720;g.marginLeft=1800;g.marginRight=800;g.marginTop=1800;g.marginBottom=2200;
+            g.leadPosition=3500;g.leadColor="#FF00FF00";g.leadThicknessHalfPx=40;g.startMode="custom";g.startPosition=7500;g.endMode="top";
+            check(applyOutputGeometry(g)&&revision_==initialRevision+1&&waitLayout()&&renderReady(),"configured shared geometry publishes to both surfaces");
+            check(snapshot_->input.outputGeometry&&snapshot_->input.outputGeometry->json()==g.json()&&snapshot_->height==720&&snapshot_->margin==173&&snapshot_->marginRight==77&&snapshot_->clipTop()==130&&snapshot_->clipBottom()==562,"configured canvas and independently rounded safe margins");
+            check(playback_.position()==0&&playback_.end()==snapshot_->end&&std::abs(snapshot_->startY()-540)<1e-7&&std::abs(snapshot_->leadY()-252)<1e-7,"configured home and end use shared scroll coordinates");
+            const auto off=snapshot_->input.blocks[7].offset;
+            playback_.seek(snapshot_->positionFor(off)+snapshot_->rowHeightFor(off)*.25);refreshDisplay();
+            check(until([&]{return probe(previewWindow_,preview_,displayPosition_).ok()&&probe(output_.get(),outSurface_,displayPosition_).ok();}),"configured actual glyph pixels on preview and output");
+            check(snapshot_->anchorAt(playback_.position())==off,"configured reading anchor identifies current paragraph row");
+            const auto sample=[&](QQuickWindow *window,Surface *surface,double x,double y){
+                const auto im=window->grabWindow().convertToFormat(QImage::Format_RGB32);if(im.isNull())return QColor();
+                const auto rect=surface->canvasRect();
+                const int px=int((rect.left()+rect.width()*x)*im.width()/surface->width());
+                const int py=int((rect.top()+rect.height()*y)*im.height()/surface->height());
+                if(px<0||px>=im.width()||py<0||py>=im.height())return QColor();
+                return im.pixelColor(px,py);
+            };
+            const auto green=[](const QColor &c){return c.isValid()&&c.green()>170&&c.red()<45&&c.blue()<45;};
+            const auto dark=[](const QColor &c){return c.isValid()&&std::max({c.red(),c.green(),c.blue()})<20;};
+            check(until([&]{return green(sample(previewWindow_,preview_,.04,.35))&&green(sample(output_.get(),outSurface_,.04,.35));}),"lead actual color and configured vertical position on both surfaces");
+            // Count bright pixels in the clipped interior margin regions.
+            // Exclude the independent lead strip and antialiased clip edges.
+            auto marginsDark=[&](QQuickWindow *window,Surface *surface,bool fx,bool fy){
+                const auto im=window->grabWindow().convertToFormat(QImage::Format_RGB32);if(im.isNull())return false;
+                const auto rect=surface->canvasRect();
+                const double sx=im.width()/surface->width(),sy=im.height()/surface->height();
+                const double w=rect.width()*sx,h=rect.height()*sy;
+                if(w<30||h<30)return false;
+                int tested=0,bright=0;
+                for(int y=int(rect.top()*sy)+3;y<int(rect.bottom()*sy)-3;y+=2){
+                    for(int x=int(rect.left()*sx)+3;x<int(rect.right()*sx)-3;x+=2){
+                        double u=(x-rect.left()*sx)/w,v=(y-rect.top()*sy)/h;if(fx)u=1-u;if(fy)v=1-v;
+                        if(std::abs(v-.35)<.025)continue;
+                        if(u>.015&&u<.985&&v>.015&&v<.985&&(u<.15||u>.95||v<.15||v>.81)){
+                            ++tested;auto c=im.pixel(x,y);if(std::max({qRed(c),qGreen(c),qBlue(c)})>35)++bright;
+                        }
+                    }
+                }
+                return tested>100&&bright==0;
+            };
+            check(marginsDark(previewWindow_,preview_,false,false)&&marginsDark(output_.get(),outSurface_,false,false),"fixed safe-area margins contain no glyph pixels");
+            const auto pos=playback_.position();const auto rev=revision_;const auto same=snapshot_;const auto scene=outSurface_->renderSerial();
+            g.leadOpacity=50;g.leadColor="#FFFF0000";g.leadThicknessHalfPx=24;
+            check(applyOutputGeometry(g)&&revision_==rev&&snapshot_==same&&playback_.position()==pos&&!worker_.busy(),"paint-only lead appearance never rebuilds layout");
+            check(until([&]{auto c=sample(output_.get(),outSurface_,.04,.35);return outSurface_->renderSerial()>scene&&c.isValid()&&c.red()>95&&c.red()<165&&c.green()<25&&c.blue()<25;}),"actual lead opacity and color update without layout");
+            g.leadVisible=false;check(applyOutputGeometry(g)&&revision_==rev&&until([&]{return dark(sample(previewWindow_,preview_,.04,.35))&&dark(sample(output_.get(),outSurface_,.04,.35));}),"hidden lead remains same reading coordinate and disappears on both");
+            g.leadVisible=true;g.leadOpacity=100;g.leadColor="#FF00FF00";g.leadThicknessHalfPx=40;
+            check(applyOutputGeometry(g)&&revision_==rev,"restore lead paint without layout");
+            toggle("mirror")->setChecked(true);toggle("mirrorY")->setChecked(true);
+            check(until([&]{return probe(output_.get(),outSurface_,displayPosition_).ok()&&green(sample(output_.get(),outSurface_,.96,.65))&&green(sample(previewWindow_,preview_,.04,.35));}),"output mirrors geometry and lead independently from normal preview");
+            check(marginsDark(output_.get(),outSurface_,true,true),"mirrored safe area clips glyphs");
+            toggle("mirror")->setChecked(false);toggle("mirrorY")->setChecked(false);
+            const auto beforeChange=playback_.position();const auto beforeSnapshot=snapshot_;
+            g.canvasHeight=900;g.leadPosition=4500;g.startPosition=8500;
+            check(applyOutputGeometry(g)&&waitLayout()&&renderReady(),"changed aspect and lead publish together");
+            check(snapshot_->height==900&&snapshot_->reusedBlocks==snapshot_->input.blocks.size()&&std::abs(playback_.position()-remapPosition(*beforeSnapshot,*snapshot_,beforeChange,{}))<.01,"vertical geometry reuses row rasters and preserves reading anchor");
+            check(until([&]{return probe(previewWindow_,preview_,displayPosition_).ok()&&probe(output_.get(),outSurface_,displayPosition_).ok();}),"new aspect actual pixels on both windows");
+            const auto invalidRevision=revision_;auto bad=g;bad.marginLeft=4001;
+            check(!applyOutputGeometry(bad)&&revision_==invalidRevision&&outputGeometry_->json()==g.json(),"invalid geometry leaves live state unchanged");
+            // Superseding requests retain last coherent pair until latest ready.
+            auto older=g;older.marginLeft=1200;
+            auto latest=g;latest.marginLeft=2400;latest.marginRight=1200;latest.canvasHeight=720;
+            check(applyOutputGeometry(older)&&applyOutputGeometry(latest)&&waitLayout()&&renderReady(),"rapid geometry revisions complete latest");
+            check(snapshot_->input.outputGeometry->json()==latest.json()&&displaySnapshot_->generation==revision_&&snapshot_->margin==230&&snapshot_->marginRight==115,"superseded geometry never replaces latest");
+            check(scriptDigest()==digest,"geometry internal stage leaves classic file digest unchanged");
+            check(applyOutputGeometry(std::nullopt)&&waitLayout()&&renderReady()&&!snapshot_->input.outputGeometry&&snapshot_->height==540&&snapshot_->margin==60,"classic layout restored before leaving internal geometry test");
+            stopOutput();playback_.pause();
+            log<<"OUTPUT_GEOMETRY_SURFACE_PASS actual_windows=2 paint_only=1 storage=classic\n";log.flush();
         }
 
         // Destructor cancels and joins in-flight worker; CI process exit is the final check.

@@ -1,4 +1,4 @@
-Studio Prompter PRO 2.0 — ENGINE LAB v0.5.24 (PHASE 06-01C2)
+Studio Prompter PRO 2.0 — ENGINE LAB v0.5.25 (PHASE 06-01C2)
 핵심 엔진 시험 전용. 실제 방송 및 업무 대본 사용 금지. 정식 배포 아님.
 Windows x64: ZIP 전체를 풀고 PrompterEngineLab.exe 실행. DLL과 platforms 폴더를 분리하지 마십시오. Qt/개발 환경 설치 불필요. Microsoft Visual C++ v14 x64 런타임이 없는 PC는 Microsoft 공식 재배포 패키지 설치 필요: https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist
 macOS: Apple Silicon, macOS 14.4 이상. ZIP 전체를 풀고 PrompterEngineLab.app 실행. ad-hoc 서명(Developer ID/공증 없음). Gatekeeper 경고가 발생할 수 있으며 시스템 보안 기능 전체 해제 금지.
@@ -95,3 +95,5 @@ PHASE 06-01C2: app-local F5 start/stop, F11 and left double-click fullscreen/win
 PHASE 06-02B: internal portable geometry value and opt-in metadata v2 codec, legacy conversion tests. Live editor/file/recovery still uses metadata v1; v2 is rejected by the existing live controller until all geometry fields can be preserved and rendered. No new settings UI or output geometry behavior yet. Do not use internal v2 fixtures as work documents.
 
 PHASE 06-02C1: opt-in shared layout geometry, asymmetric horizontal wrap, vertical safe-area/lead/start/end calculations, priority and raster reuse. Actual Surface rendering and live document settings remain classic pending C2/D. New offscreen layout tests include ~100k input. Do not use internal v2 fixtures as work documents.
+
+PHASE 06-02C2: configured geometry through internal controller, shared actual preview/output safe-area clip, lead coordinate/style/opacity and independent flips; paint-only lead changes do not start layout. Actual GUI pixel regression runs with opt-in geometry then restores classic mode. User-facing settings, TXT v2 live storage, undo and recovery activation remain pending PHASE06-02D; current live app uses classic geometry and v1 files.
