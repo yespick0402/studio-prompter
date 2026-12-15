@@ -273,10 +273,20 @@ public:
 private:
     std::function<void(QColor)> apply_;QColor before_,after_;
 };
+class GeometryUndo final : public QAbstractUndoItem {
+public:
+    using Value=std::optional<output::Geometry>;
+    GeometryUndo(std::function<void(Value)> apply,Value before,Value after)
+        : apply_(std::move(apply)),before_(std::move(before)),after_(std::move(after)){}
+    void undo() override{apply_(before_);}
+    void redo() override{apply_(after_);}
+private:
+    std::function<void(Value)> apply_;Value before_,after_;
+};
 class Lab final : public QWidget {
 public:
     Lab(){
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.25"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.27"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *header=new QHBoxLayout;header->setSpacing(7);main->addLayout(header);
@@ -479,7 +489,7 @@ public:
         connect(leftAlign,&QPushButton::clicked,this,[this]{applyAlignment(*editor_->document(),editor_->textCursor(),Qt::AlignLeft);});
         connect(rightAlign,&QPushButton::clicked,this,[this]{applyAlignment(*editor_->document(),editor_->textCursor(),Qt::AlignRight);});
         connect(blank,qOverload<double>(&QDoubleSpinBox::valueChanged),this,[this](double v){setBlankFactor(*editor_->document(),v);});
-        connect(editor_,&QTextEdit::cursorPositionChanged,this,[this]{queueToolbarRefresh();if(!syncing_&&!backgroundHistorySignal_&&editorView_->editingFocus())followEditor(editor_->textCursor().position());});
+        connect(editor_,&QTextEdit::cursorPositionChanged,this,[this]{queueToolbarRefresh();if(!syncing_&&!visualHistorySignal_&&editorView_->editingFocus())followEditor(editor_->textCursor().position());});
         connect(editor_,&QTextEdit::selectionChanged,this,[this]{queueToolbarRefresh();});
         connect(editor_,&QTextEdit::currentCharFormatChanged,this,[this](const QTextCharFormat &){queueToolbarRefresh();});
         connect(followEditorToggle_,&QCheckBox::toggled,this,[this](bool enabled){
@@ -660,7 +670,7 @@ private:
         connect(doc,&QTextDocument::contentsChange,this,[this](int at,int removed,int added){if(snapshot_&&removed!=added)edits_.append(TextEdit{at,removed,added});});
         connect(doc,&QTextDocument::contentsChanged,this,[this]{
             ++recoveryRevision_;
-            if(backgroundHistorySignal_)backgroundHistorySignal_=false;
+            if(visualHistorySignal_)visualHistorySignal_=false;
             else invalidateLayout();
             queueToolbarRefresh();
             if(findPanel_->isVisible())findRefresh_.start();
@@ -681,7 +691,7 @@ private:
         QObject::disconnect(old,nullptr,this,nullptr);
         playback_.reset();playback_.setEnd(0);followElapsed_=0;pendingFollow_=-1;
         invalidateLayout();snapshot_.reset();displaySnapshot_.reset();priorityView_.reset();
-        edits_.clear();displayPosition_=0;layoutError_.clear();backgroundHistorySignal_=false;
+        edits_.clear();displayPosition_=0;layoutError_.clear();visualHistorySignal_=false;
         preview_->setSnapshot({});preview_->setPosition(0);
         if(outSurface_){outSurface_->setSnapshot({});outSurface_->setPosition(0);}
         auto *doc=staged.document.release();doc->setParent(editor_);
@@ -1393,9 +1403,9 @@ private:
         if(!doc.isUndoRedoEnabled()){applyPromptBackground(value);return;}
         // Separate custom command: no native glyph or paragraph changes.
         QTextCursor cursor(&doc);cursor.beginEditBlock();
-        backgroundHistorySignal_=true;applyPromptBackground(value);
-        doc.appendUndoItem(new BackgroundUndo([this](QColor c){backgroundHistorySignal_=true;applyPromptBackground(c);},before,value));
-        cursor.endEditBlock();backgroundHistorySignal_=false;
+        visualHistorySignal_=true;applyPromptBackground(value);
+        doc.appendUndoItem(new BackgroundUndo([this](QColor c){visualHistorySignal_=true;applyPromptBackground(c);},before,value));
+        cursor.endEditBlock();visualHistorySignal_=false;
     }
     void options(){
         preview_->setOptions(enter_,lead_);preview_->setBackground(background_);preview_->setLeadAppearance(outputGeometry_);
@@ -1419,6 +1429,22 @@ private:
             QScopedValueRollback<bool> guard(syncing_,true);
             pendingFollow_=-1;invalidateLayout();startLayout();
         }
+        return true;
+    }
+    // Native history entry for an already validated portable geometry value.
+    // Internal only until the complete file/recovery path preserves geometry.
+    bool setOutputGeometry(const output::Geometry &geometry){
+        if(!geometry.valid())return false;
+        if(outputGeometry_&&outputGeometry_->json()==geometry.json())return true;
+        auto &doc=*editor_->document();const auto before=outputGeometry_;
+        if(!doc.isUndoRedoEnabled())return applyOutputGeometry(geometry);
+        QTextCursor cursor(&doc);cursor.beginEditBlock();
+        visualHistorySignal_=true;
+        applyOutputGeometry(geometry);
+        doc.appendUndoItem(new GeometryUndo([this](std::optional<output::Geometry> value){
+            visualHistorySignal_=true;applyOutputGeometry(std::move(value));
+        },before,geometry));
+        cursor.endEditBlock();visualHistorySignal_=false;
         return true;
     }
     void refreshControls(){
@@ -1603,7 +1629,7 @@ private:
     quint64 recoveryRevision_=1,recoveryHandled_=0,recoveryWrites_=0;bool recoveryHasDraft_=false,recoveryCleanupPending_=false,recoveredDraft_=false;
     std::future<RecoveryJobResult> recoveryJob_;
     double recoveryCaptureMs_=0,recoveryEncodeMs_=0,recoveryIoMs_=0,recoveryTotalMs_=0;
-    QColor background_=Qt::black;bool toolbarRefreshQueued_=false,backgroundHistorySignal_=false;
+    QColor background_=Qt::black;bool toolbarRefreshQueued_=false,visualHistorySignal_=false;
     QCheckBox *followEditorToggle_=nullptr;
     QWidget *findPanel_=nullptr;QLineEdit *findQuery_=nullptr,*findReplacement_=nullptr;QCheckBox *findCase_=nullptr,*findIgnoreBreaks_=nullptr;QLabel *findResult_=nullptr;QTimer findRefresh_;
     QSplitter *split_=nullptr;QWidget *editorPane_=nullptr,*previewPane_=nullptr;QButtonGroup *viewModes_=nullptr;QDialog *diagnostics_=nullptr;
@@ -2776,6 +2802,34 @@ int Lab::integration(QTextStream &log){
             check(applyOutputGeometry(older)&&applyOutputGeometry(latest)&&waitLayout()&&renderReady(),"rapid geometry revisions complete latest");
             check(snapshot_->input.outputGeometry->json()==latest.json()&&displaySnapshot_->generation==revision_&&snapshot_->margin==230&&snapshot_->marginRight==115,"superseded geometry never replaces latest");
             check(scriptDigest()==digest,"geometry internal stage leaves classic file digest unchanged");
+            // Exercise native history without exposing an unsavable setting to users.
+            editor_->document()->clearUndoRedoStacks();editor_->document()->setModified(false);
+            const auto historyStart=revision_;const auto historySnapshot=snapshot_;
+            const auto historyPosition=playback_.position();
+            const auto textBefore=editor_->toPlainText();const auto geometryBefore=*outputGeometry_;
+            auto paintEdit=geometryBefore;paintEdit.leadColor="#FFAA33CC";paintEdit.leadOpacity=70;
+            check(setOutputGeometry(paintEdit)&&editor_->document()->isUndoAvailable()&&editor_->document()->isModified()&&revision_==historyStart&&snapshot_==historySnapshot,"geometry paint edit records native history without layout");
+            const auto paintSteps=editor_->document()->availableUndoSteps();
+            check(setOutputGeometry(paintEdit)&&editor_->document()->availableUndoSteps()==paintSteps,"identical geometry is history no-op");
+            auto invalid=paintEdit;invalid.marginLeft=4001;
+            check(!setOutputGeometry(invalid)&&editor_->document()->availableUndoSteps()==paintSteps&&outputGeometry_->json()==paintEdit.json(),"invalid geometry cannot enter native history");
+            editor_->undo();
+            check(outputGeometry_->json()==geometryBefore.json()&&revision_==historyStart&&snapshot_==historySnapshot&&playback_.position()==historyPosition&&editor_->document()->isRedoAvailable(),"paint geometry undo restores state without rebuild or seek");
+            editor_->redo();
+            check(outputGeometry_->json()==paintEdit.json()&&revision_==historyStart&&snapshot_==historySnapshot&&playback_.position()==historyPosition,"paint geometry redo restores state without rebuild or seek");
+            auto layoutEdit=paintEdit;layoutEdit.marginLeft=800;layoutEdit.canvasHeight=900;
+            check(setOutputGeometry(layoutEdit)&&revision_==historyStart+1&&waitLayout()&&renderReady()&&snapshot_->input.outputGeometry->json()==layoutEdit.json(),"layout geometry edit publishes one generation");
+            auto beforeUndoLayout=revision_;editor_->undo();
+            check(revision_==beforeUndoLayout+1&&waitLayout()&&renderReady()&&outputGeometry_->json()==paintEdit.json()&&snapshot_->input.outputGeometry->json()==paintEdit.json(),"layout geometry undo publishes exactly one generation");
+            auto beforeRedoLayout=revision_;editor_->redo();
+            check(revision_==beforeRedoLayout+1&&waitLayout()&&renderReady()&&outputGeometry_->json()==layoutEdit.json(),"layout geometry redo publishes exactly one generation");
+            QTextCursor tc(editor_->document());tc.movePosition(QTextCursor::End);tc.insertText(QStringLiteral("history"));
+            check(waitLayout()&&editor_->toPlainText()==textBefore+QStringLiteral("history"),"text edit follows geometry history");
+            editor_->undo();check(waitLayout()&&editor_->toPlainText()==textBefore&&outputGeometry_->json()==layoutEdit.json(),"text undo leaves geometry history intact");
+            editor_->undo();check(waitLayout()&&outputGeometry_->json()==paintEdit.json()&&editor_->toPlainText()==textBefore,"interleaved geometry undo restores earlier geometry");
+            editor_->undo();check(outputGeometry_->json()==geometryBefore.json()&&editor_->document()->isRedoAvailable(),"interleaved paint undo restores original geometry");
+            editor_->document()->clearUndoRedoStacks();editor_->document()->setModified(false);
+            log<<"OUTPUT_GEOMETRY_HISTORY_PASS paint_only=1 native_history=1 storage=classic\n";log.flush();
             check(applyOutputGeometry(std::nullopt)&&waitLayout()&&renderReady()&&!snapshot_->input.outputGeometry&&snapshot_->height==540&&snapshot_->margin==60,"classic layout restored before leaving internal geometry test");
             stopOutput();playback_.pause();
             log<<"OUTPUT_GEOMETRY_SURFACE_PASS actual_windows=2 paint_only=1 storage=classic\n";log.flush();
