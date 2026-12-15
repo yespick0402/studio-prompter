@@ -2,6 +2,7 @@
 2026-12-15 KST
 
 ## Current checkpoint — authoritative
+- Latest update: Windows v0.5.44 CI passed CTest11/11 GUI632/632. Mac cancelled with no steps/log; only Mac job retry requested successfully on run 49532647778, attempt 2. Dual OS acceptance still pending. See final entry below.
 - v0.5.44 PHASE06-04D candidate, runtime source 59bc9f8f259353570c6182324f614494aad7d5ee, [CI run 49532647778](https://github.com/yespick0402/studio-prompter/actions/runs/49532647778); check actual dual-OS logs before acceptance. Previous v0.5.43 accepted CI, user reported fullscreen blur. Other Windows physical checks postponed until immediately before PHASE08 by user. Mac physical PHASE09. Main legacy v1.2.7 unchanged, no release.
 - Next: fix any actual CI failures, then focused fullscreen verification and PHASE07 per user. See latest dated entries and updated plans.
 
@@ -294,3 +295,7 @@ Direct GitHub connector analysis, source changes, tests, docs, version consisten
 
 ## PHASE06-04D CI checkpoint
 - Candidate v0.5.44 source 59bc9f8f259353570c6182324f614494aad7d5ee, [run 49532647778](https://github.com/yespick0402/studio-prompter/actions/runs/49532647778), direct observation in_progress, conclusion pending. Verify actual CTest11/11, new SHARP_VIEWPORT_PASS and OUTPUT_SHARP_PASS, previous GUI627/637 baseline and regression markers, both OS. No acceptance yet. Other Windows physical checks deferred until PHASE08 entry, Mac PHASE09; focused fullscreen visual test pending. Next PHASE07 after correction gate, no main/release changes.
+
+## PHASE06-04D — Windows accepted CI, macOS retry pending (2026-12-15 KST)
+- Runtime v0.5.44 source 59bc9f8f259353570c6182324f614494aad7d5ee, run [49532647778](https://github.com/yespick0402/studio-prompter/actions/runs/49532647778) attempt 1 overall failure: source-notices and legacy-dom-fixtures success, Windows job 152501063623 success, macOS job 152501063618 cancelled, empty steps, log API 404 BlobNotFound. Cause of cancellation not established; no code failure evidence for Mac. Actual Windows logs CTest11/11, SHARP_VIEWPORT_PASS, OUTPUT_SHARP_PASS viewport=1 geometry=1 budget=1 physical_quality=pending, GUI632/632 (627 baseline +5), OUTPUT_ACTIVE_SAFETY_PASS, OUTPUT_POWER_PASS, OUTPUT_FRAME_TIMING_PASS, PACKAGE_INTEGRATION_PASS. Retain these successful results.
+- Re-run only cancelled Mac job via job retry, API success. Latest observed attempt 2, status in_progress, conclusion pending. No executable source change; no unnecessary Windows rerun. Review real Mac logs and retained Windows evidence before PHASE07. Other physical Windows tests deferred until before PHASE08 per user, Mac PHASE09; actual fullscreen appearance and numerical goals unverified. No main/release changes.
