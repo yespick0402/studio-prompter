@@ -294,6 +294,62 @@ static bool writeOperatorKeys(QSettings &settings,const OperatorKeys &ops,const 
     settings.setValue("OperatorKeysV1/table",encodeOperatorKeys(ops,lines));settings.sync();
     return settings.status()==QSettings::NoError;
 }
+enum class EditAction {New,Open,Save,SaveAs,Find,Undo,Redo,Cut,Copy,Paste,SelectAll,Count};
+static constexpr std::array<QKeySequence::StandardKey,11> editStandards{
+    QKeySequence::New,QKeySequence::Open,QKeySequence::Save,QKeySequence::SaveAs,QKeySequence::Find,
+    QKeySequence::Undo,QKeySequence::Redo,QKeySequence::Cut,QKeySequence::Copy,QKeySequence::Paste,QKeySequence::SelectAll};
+struct EditKeys {
+    std::array<QKeySequence,11> keys;
+    EditKeys(){for(size_t i=0;i<keys.size();++i)keys[i]=QKeySequence(editStandards[i]);}
+    bool changed(size_t i)const{return keys[i]!=QKeySequence(editStandards[i]);}
+    QString label(EditAction a)const{return keys[size_t(a)].toString(QKeySequence::NativeText);}
+};
+static QString allKeyError(const OperatorKeys &ops,const LineKeys &lines,const EditKeys &edit){
+    const auto opError=operatorKeyError(ops,lines);if(!opError.isEmpty())return opError;
+    QList<QKeySequence> seen;
+    for(const auto &k:ops.keys)seen.append(normalizedShortcut(k));
+    for(const auto &k:lines.keys)seen.append(normalizedShortcut(k));
+    for(size_t i=0;i<edit.keys.size();++i){
+        const auto &raw=edit.keys[i];
+        if(raw.isEmpty()||raw.count()!=1)return QStringLiteral("파일·편집 키는 한 번에 누르는 키 하나를 지정하세요.");
+        const auto k=normalizedShortcut(raw);const auto code=k[0].key();const auto mods=k[0].keyboardModifiers()&~Qt::KeypadModifier;
+        const bool function=code>=Qt::Key_F1&&code<=Qt::Key_F35;
+        // Never capture ordinary typing, navigation, Enter, IME or focus keys.
+        // Shift alone with a printable key and Ctrl+Alt (AltGr) are unsafe.
+        const bool command=mods.testFlag(Qt::ControlModifier)||mods.testFlag(Qt::MetaModifier);
+        if(code==Qt::Key_unknown||code==0||code==Qt::Key_Escape||code==Qt::Key_Tab||code==Qt::Key_Backtab||
+           code==Qt::Key_Return||code==Qt::Key_Enter||code==Qt::Key_Shift||code==Qt::Key_Control||
+           code==Qt::Key_Meta||code==Qt::Key_Alt||code==Qt::Key_AltGr||
+           (!function&&!command)||(mods.testFlag(Qt::ControlModifier)&&mods.testFlag(Qt::AltModifier)))
+            return QStringLiteral("파일·편집 키는 입력을 보호하는 Ctrl/Cmd 조합 또는 기능키를 사용하세요.");
+        if(seen.contains(k))return QStringLiteral("중복 단축키: %1").arg(k.toString(QKeySequence::NativeText));
+        // Keep platform-native alternate editing bindings reserved even when
+        // remapped. This avoids stealing another action's native aliases.
+        for(size_t j=0;j<editStandards.size();++j)if(j!=i)
+            for(const auto &reserved:QKeySequence::keyBindings(editStandards[j]))
+                if(normalizedShortcut(reserved)==k)return QStringLiteral("다른 표준 편집 키와 충돌: %1").arg(k.toString(QKeySequence::NativeText));
+        seen.append(k);
+    }
+    return {};
+}
+static QStringList encodeEditKeys(const EditKeys &edit){
+    QStringList out;for(const auto &k:edit.keys)out.append(normalizedShortcut(k).toString(QKeySequence::PortableText));return out;
+}
+static bool decodeEditKeys(const QStringList &values,const OperatorKeys &ops,const LineKeys &lines,EditKeys &edit){
+    if(values.size()!=int(editStandards.size()))return false;
+    EditKeys candidate;
+    for(size_t i=0;i<candidate.keys.size();++i){
+        const auto raw=values[int(i)];auto k=normalizedShortcut(QKeySequence::fromString(raw,QKeySequence::PortableText));
+        if(k.isEmpty()||k.count()!=1||k.toString(QKeySequence::PortableText)!=raw)return false;
+        candidate.keys[i]=k;
+    }
+    if(!allKeyError(ops,lines,candidate).isEmpty())return false;
+    edit=candidate;return true;
+}
+static bool writeEditKeys(QSettings &settings,const OperatorKeys &ops,const LineKeys &lines,const EditKeys &edit){
+    if(!allKeyError(ops,lines,edit).isEmpty())return false;
+    settings.setValue("EditKeysV1/table",encodeEditKeys(edit));settings.sync();return settings.status()==QSettings::NoError;
+}
 // Absolute seek on track clicks; keep the native slider handle/drag behavior.
 class TimelineStyle final : public QProxyStyle {
 public:
@@ -504,7 +560,7 @@ class Lab final : public QWidget {
 public:
     explicit Lab(txt::OutputSchema schema=txt::OutputSchema::Geometry):storageSchema_(schema){
         if(schema==txt::OutputSchema::Geometry)outputGeometry_=output::Geometry{};
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.45"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.46"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *header=new QHBoxLayout;header->setSpacing(7);main->addLayout(header);
@@ -633,7 +689,7 @@ public:
         connect(previousKey,&QShortcut::activated,this,[this]{navigateFind(true);});
         connect(replaceOne,&QPushButton::clicked,this,[this]{replaceFind(false);});
         connect(replaceAll,&QPushButton::clicked,this,[this]{replaceFind(true);});
-        auto *findKey=new QShortcut(QKeySequence(QKeySequence::Find),this);connect(findKey,&QShortcut::activated,this,[this]{if(!QApplication::activeModalWidget())openFind();});
+        findKey_=new QShortcut(QKeySequence(QKeySequence::Find),this);connect(findKey_,&QShortcut::activated,this,[this]{if(!QApplication::activeModalWidget()&&!QApplication::activePopupWidget())openFind();});
         editorPane_=editorPane;split_->addWidget(editorPane_);
         previewPane_=new QWidget;previewPane_->setObjectName("previewPane");auto *previewLayout=new QVBoxLayout(previewPane_);
         previewLayout->setContentsMargins(0,0,0,0);previewLayout->setSpacing(4);
@@ -689,7 +745,7 @@ public:
         diagnostics_=new QDialog(this);diagnostics_->setObjectName("diagnosticsDialog");diagnostics_->setWindowTitle(QStringLiteral("성능 진단 · 개발용"));diagnostics_->setModal(false);diagnostics_->resize(800,260);
         auto *diagnosticLayout=new QVBoxLayout(diagnostics_);
         keyHint_=new QLabel;keyHint_->setWordWrap(true);diagnosticLayout->addWidget(keyHint_);
-        loadLineKeys();updateKeyHint();
+        loadLineKeys();loadEditKeys();updateKeyHint();updateEditKeys();
         auto *longText=new QPushButton(QStringLiteral("10만 자 시험 대본"));longText->setObjectName("longText");diagnosticLayout->addWidget(longText);
         connect(diagnosticButton,&QPushButton::clicked,this,[this]{refreshStatus();refreshMetrics();diagnostics_->show();diagnostics_->raise();});
         connect(settingsButton,&QPushButton::clicked,this,[this]{showProductSettings();});
@@ -870,6 +926,7 @@ protected:
             cancelMarkerInput();
         if((event->type()==QEvent::KeyPress||event->type()==QEvent::ShortcutOverride)&&markerKeyEvent(obj,static_cast<QKeyEvent*>(event),outputEvent))
             return true;
+        if((event->type()==QEvent::KeyPress||event->type()==QEvent::ShortcutOverride)&&editKeyEvent(obj,static_cast<QKeyEvent*>(event)))return true;
 #ifdef Q_OS_MACOS
         if(event->type()==QEvent::Close&&outputEvent&&!outputTransition_&&
             (nativeModePending_||nativeFullscreen_||nativeClosePending_)){
@@ -939,6 +996,35 @@ protected:
         return false;
     }
 private:
+    bool editKeyEvent(QObject *obj,QKeyEvent *event){
+        if(!editor_||!editorView_||QApplication::activeModalWidget()||QApplication::activePopupWidget())return false;
+        auto *w=qobject_cast<QWidget*>(obj);
+        // Only the script editor/proxy. Find fields, settings, dialogs and
+        // output have their normal native editing/key behavior.
+        if(!w||!(w==editor_||editor_->isAncestorOf(w)||
+            ((w==editorView_||w==editorView_->viewport())&&editorView_->editingFocus())))return false;
+        const auto key=normalizedShortcut(QKeySequence(event->keyCombination()));
+        for(size_t i=size_t(EditAction::Undo);i<editKeys_.keys.size();++i){
+            if(!editKeys_.changed(i))continue; // native default Qt editing path
+            const bool match=key==normalizedShortcut(editKeys_.keys[i]);
+            bool old=key==normalizedShortcut(QKeySequence(editStandards[i]));
+            for(const auto &k:QKeySequence::keyBindings(editStandards[i]))old|=key==normalizedShortcut(k);
+            if(!match&&!old)continue;
+            event->accept();
+            if(event->type()==QEvent::ShortcutOverride||!match||event->isAutoRepeat())return true;
+            switch(EditAction(i)){
+            case EditAction::Undo:editor_->undo();queueToolbarRefresh();break;
+            case EditAction::Redo:editor_->redo();queueToolbarRefresh();break;
+            case EditAction::Cut:editor_->cut();break;
+            case EditAction::Copy:editor_->copy();break;
+            case EditAction::Paste:editor_->pasteClipboard(false);break;
+            case EditAction::SelectAll:editor_->selectAll();break;
+            default:break;
+            }
+            return true;
+        }
+        return false;
+    }
     bool markerPending()const{return markerOverflow_||!markerInput_.digits().isEmpty();}
     void markerMessage(const QString &message){
         markerNotice_->setToolTip(message);
@@ -1898,8 +1984,9 @@ private:
         connect(showMarkers,&QCheckBox::toggled,&dialog,[this,showMarkers](bool show){
             if(!setMarkerVisibility(show)){QSignalBlocker guard(showMarkers);showMarkers->setChecked(showOutputMarkers_);markerMessage(QStringLiteral("마커 표시 설정 저장 실패"));}
         });
-        auto *keys=page(QStringLiteral("재생·단축키"),QStringLiteral("재생, 속도, 역재생, 줄 이동, 송출 키를 지정합니다. 편집·파일 단축키는 표준 키를 유지하며 후속 단계에서 확장합니다."));
+        auto *keys=page(QStringLiteral("재생·단축키"),QStringLiteral("운영 단축키와 파일·편집 단축키를 지정합니다. 두 설정의 충돌을 함께 검사합니다."));
         auto *line=new QPushButton(QStringLiteral("운영 단축키 설정"));line->setObjectName("lineSettings");keys->insertWidget(1,line);connect(line,&QPushButton::clicked,this,[this]{editLineKeys();});
+        auto *edit=new QPushButton(QStringLiteral("파일·편집 단축키 설정"));edit->setObjectName("editKeySettings");keys->insertWidget(2,edit);connect(edit,&QPushButton::clicked,this,[this]{editFileKeys();});
         page(QStringLiteral("프리셋"),QStringLiteral("사용자 프리셋 관리, 기본 지정 및 TXT 입출력은 PHASE 07에서 구현합니다."));
         page(QStringLiteral("파일·복구"),QStringLiteral("TXT 저장·불러오기와 10초 간격 별도 자동 복구를 지원합니다. 자동 복구는 일반 저장을 대신하지 않습니다."));
         auto *advanced=page(QStringLiteral("고급·진단"),QStringLiteral("현재 엔진의 성능 진단을 확인할 수 있습니다."));
@@ -1920,6 +2007,42 @@ private:
         for(int i=0;i<4;++i)candidate.keys[i]=normalizedShortcut(QKeySequence::fromString(settings.value(QString("key%1").arg(i),candidate.keys[i].toString(QKeySequence::PortableText)).toString(),QKeySequence::PortableText));
         for(int i=0;i<2;++i)candidate.counts[i]=settings.value(QString("count%1").arg(i),candidate.counts[i]).toInt();
         if(operatorKeyError(operatorKeys_,candidate).isEmpty())lineKeys_=candidate;
+    }
+    void loadEditKeys(){
+        if(isolatedRun())return;
+        QSettings settings;
+        if(settings.contains("EditKeysV1/table"))decodeEditKeys(settings.value("EditKeysV1/table").toStringList(),operatorKeys_,lineKeys_,editKeys_);
+    }
+    void updateEditKeys(){
+        const std::array<const char*,4> names{"fileNew","fileOpen","fileSave","fileSaveAs"};
+        for(size_t i=0;i<names.size();++i)if(auto *a=findChild<QAction*>(names[i]))a->setShortcut(editKeys_.keys[i]);
+        if(findKey_)findKey_->setKey(editKeys_.keys[size_t(EditAction::Find)]);
+        if(auto *b=findChild<QPushButton*>("undoEdit"))b->setToolTip(QStringLiteral("실행 취소 · ")+editKeys_.label(EditAction::Undo));
+        if(auto *b=findChild<QPushButton*>("redoEdit"))b->setToolTip(QStringLiteral("다시 실행 · ")+editKeys_.label(EditAction::Redo));
+        if(auto *b=findChild<QPushButton*>("showFind"))b->setToolTip(QStringLiteral("찾기 · ")+editKeys_.label(EditAction::Find));
+    }
+    void editFileKeys(){
+        QDialog dialog(this);dialog.setWindowTitle(QStringLiteral("파일·편집 단축키 설정"));auto *form=new QFormLayout(&dialog);
+        const std::array<QString,11> names{QStringLiteral("새 파일"),QStringLiteral("열기"),QStringLiteral("저장"),QStringLiteral("다른 이름 저장"),
+            QStringLiteral("찾기"),QStringLiteral("실행 취소"),QStringLiteral("다시 실행"),QStringLiteral("잘라내기"),QStringLiteral("복사"),
+            QStringLiteral("일반 붙여넣기"),QStringLiteral("전체 선택")};
+        std::array<QKeySequenceEdit*,11> edits{};
+        for(size_t i=0;i<edits.size();++i){
+            edits[i]=new QKeySequenceEdit(editKeys_.keys[i],&dialog);edits[i]->setMaximumSequenceLength(1);form->addRow(names[i],edits[i]);
+        }
+        auto *notice=new QLabel(QStringLiteral("대본 입력 보호: Ctrl/Cmd 조합 또는 F키만 허용합니다. 표준 키와 운영 키 충돌을 검사합니다. 편집 변경은 대본 편집창에만 적용됩니다."),&dialog);
+        notice->setWordWrap(true);form->addRow(notice);
+        auto *reset=new QPushButton(QStringLiteral("기본값 복원"),&dialog);form->addRow(reset);
+        auto *buttons=new QDialogButtonBox(QDialogButtonBox::Save|QDialogButtonBox::Cancel,&dialog);form->addRow(buttons);
+        connect(reset,&QPushButton::clicked,&dialog,[&]{EditKeys d;for(size_t i=0;i<edits.size();++i)edits[i]->setKeySequence(d.keys[i]);});
+        connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+        connect(buttons,&QDialogButtonBox::accepted,&dialog,[&]{
+            EditKeys candidate;for(size_t i=0;i<edits.size();++i)candidate.keys[i]=normalizedShortcut(edits[i]->keySequence());
+            const auto error=allKeyError(operatorKeys_,lineKeys_,candidate);
+            if(!error.isEmpty()){QMessageBox::warning(&dialog,QStringLiteral("단축키 확인"),error);return;}
+            if(!isolatedRun()){QSettings settings;if(!writeEditKeys(settings,operatorKeys_,lineKeys_,candidate)){QMessageBox::warning(&dialog,QStringLiteral("저장 실패"),QStringLiteral("현재 단축키를 유지합니다."));return;}}
+            editKeys_=candidate;updateEditKeys();dialog.accept();
+        });dialog.exec();setFocus();
     }
     void updateKeyHint(){
         const auto &o=operatorKeys_;
@@ -1956,7 +2079,7 @@ private:
             OperatorKeys o;LineKeys c;
             for(size_t i=0;i<opEdits.size();++i)o.keys[i]=normalizedShortcut(opEdits[i]->keySequence());
             for(int i=0;i<4;++i)c.keys[i]=normalizedShortcut(keys[i]->keySequence());for(int i=0;i<2;++i)c.counts[i]=counts[i]->value();
-            const auto error=operatorKeyError(o,c);
+            const auto error=allKeyError(o,c,editKeys_);
             if(!error.isEmpty()){QMessageBox::warning(&dialog,QStringLiteral("단축키 확인"),error);return;}
             const auto single=[](const QKeySequence &k){return (k[0].keyboardModifiers()&~Qt::KeypadModifier)==Qt::NoModifier;};
             bool risky=single(o.keys[size_t(OperatorAction::Reverse)]);
@@ -2397,6 +2520,7 @@ private:
     bool showOutputMarkers_=false;
     markers::JumpInput markerInput_;markers::Index markerIndex_;quint64 markerInputRevision_=0,markerIndexRevision_=0;
     bool markerOverflow_=false;qint64 markerOverflowUntil_=0;QElapsedTimer markerClock_;QTimer markerTimer_;QLabel *markerNotice_=nullptr;
+    EditKeys editKeys_;QShortcut *findKey_=nullptr;
     OperatorKeys operatorKeys_;LineKeys lineKeys_;QLabel *keyHint_=nullptr;bool syncing_=false;int pendingFollow_=-1;double followElapsed_=0;
     EditorZoomView *editorView_=nullptr;ScriptEdit *editor_=nullptr;Surface *preview_=nullptr,*outSurface_=nullptr;QPushButton *play_=nullptr;QSpinBox *speed_=nullptr;QSlider *timeline_=nullptr;QLabel *status_=nullptr;QPlainTextEdit *metrics_=nullptr;QQuickWindow *previewWindow_=nullptr;
     QPushButton *monitorButton_=nullptr;QHash<QScreen*,quint64> screenTokens_;QSet<QScreen*> removedScreens_;quint64 nextScreenToken_=0;
@@ -4243,6 +4367,61 @@ int Lab::integration(QTextStream &log){
             operatorKeys_=defaults;lineKeys_=defaultLines;updateKeyHint();
             check(encodeOperatorKeys(operatorKeys_,lineKeys_)==encodeOperatorKeys(OperatorKeys{},LineKeys{}),"operator default restoration");
             log<<"OPERATOR_KEYS_PASS dispatch=1 persistence=1 collision=1 emergency=1 physical_os=pending\n";log.flush();
+        }
+        {
+            EditKeys defaults;OperatorKeys ops;LineKeys lines;
+            check(allKeyError(ops,lines,defaults).isEmpty(),"platform file and edit defaults valid");
+            auto custom=defaults;
+            custom.keys[size_t(EditAction::Save)]=QKeySequence(Qt::Key_F2);
+            custom.keys[size_t(EditAction::Find)]=QKeySequence(Qt::Key_F3);
+            custom.keys[size_t(EditAction::Undo)]=QKeySequence(Qt::Key_F6);
+            custom.keys[size_t(EditAction::Redo)]=QKeySequence(Qt::Key_F7);
+            custom.keys[size_t(EditAction::Paste)]=QKeySequence(Qt::Key_F8);
+            check(allKeyError(ops,lines,custom).isEmpty(),"custom file edit table valid");
+            auto bad=custom;bad.keys[0]=QKeySequence(Qt::Key_A);check(!allKeyError(ops,lines,bad).isEmpty(),"plain typing cannot be a file shortcut");
+            bad=custom;bad.keys[0]=QKeySequence(Qt::SHIFT|Qt::Key_A);check(!allKeyError(ops,lines,bad).isEmpty(),"shift printable cannot be a file shortcut");
+            bad=custom;bad.keys[0]=QKeySequence(Qt::Key_F5);check(!allKeyError(ops,lines,bad).isEmpty(),"file operator collision rejected");
+            bad=custom;bad.keys[0]=custom.keys[1];check(!allKeyError(ops,lines,bad).isEmpty(),"file duplicate rejected");
+            bad=custom;bad.keys[0]=QKeySequence(QKeySequence::Copy);check(!allKeyError(ops,lines,bad).isEmpty(),"standard editor alias reserved");
+            auto badOps=ops;badOps.keys[0]=custom.keys[size_t(EditAction::Save)];
+            check(!allKeyError(badOps,lines,custom).isEmpty(),"operator cannot steal custom file key");
+            QTemporaryDir temp;check(temp.isValid(),"isolated edit settings directory");
+            const auto ini=temp.filePath("edit.ini");
+            {QSettings cfg(ini,QSettings::IniFormat);check(writeEditKeys(cfg,ops,lines,custom),"persist file edit table");}
+            EditKeys loaded;
+            {QSettings cfg(ini,QSettings::IniFormat);check(decodeEditKeys(cfg.value("EditKeysV1/table").toStringList(),ops,lines,loaded)&&encodeEditKeys(loaded)==encodeEditKeys(custom),"file edit table roundtrip");}
+            auto malformed=encodeEditKeys(custom);malformed[0]="";
+            check(!decodeEditKeys(malformed,ops,lines,loaded)&&encodeEditKeys(loaded)==encodeEditKeys(custom),"invalid edit table preserves current");
+            editKeys_=custom;updateEditKeys();
+            check(findChild<QAction*>("fileSave")->shortcut()==custom.keys[size_t(EditAction::Save)]&&findKey_->key()==custom.keys[size_t(EditAction::Find)],"actual menu and find shortcut bindings updated");
+            setWorkspaceMode(0);findPanel_->hide();editor_->setPlainText(QStringLiteral("ABC"));
+            editor_->moveCursor(QTextCursor::End);editor_->insertPlainText(QStringLiteral("DEF"));
+            const auto send=[&](QObject *target,const QKeySequence &seq){
+                QKeyEvent e(QEvent::KeyPress,seq[0].key(),seq[0].keyboardModifiers());QCoreApplication::sendEvent(target,&e);
+            };
+            send(editor_,defaults.keys[size_t(EditAction::Undo)]);
+            check(editor_->toPlainText()==QStringLiteral("ABCDEF"),"old native undo key suppressed after remap");
+            send(editor_,custom.keys[size_t(EditAction::Undo)]);
+            check(editor_->toPlainText()==QStringLiteral("ABC"),"custom undo actual editor event");
+            send(editor_,custom.keys[size_t(EditAction::Redo)]);
+            check(editor_->toPlainText()==QStringLiteral("ABCDEF"),"custom redo actual editor event");
+            QApplication::clipboard()->setText(QStringLiteral(" PASTE"));
+            editor_->moveCursor(QTextCursor::End);send(editor_,custom.keys[size_t(EditAction::Paste)]);
+            check(editor_->toPlainText()==QStringLiteral("ABCDEF PASTE"),"custom plain paste uses safe existing path");
+            const auto unchanged=editor_->toPlainText();
+            findQuery_->setText(QStringLiteral("find input"));send(findQuery_,custom.keys[size_t(EditAction::Undo)]);
+            check(editor_->toPlainText()==unchanged,"custom edit key does not modify script from find input");
+            QKeyEvent ordinary(QEvent::KeyPress,Qt::Key_A,Qt::NoModifier,QStringLiteral("a"));
+            QCoreApplication::sendEvent(editor_,&ordinary);
+            check(editor_->toPlainText().endsWith(QStringLiteral("a")),"ordinary character input preserved");
+            editKeys_=defaults;updateEditKeys();
+            check(findChild<QAction*>("fileSave")->shortcut()==defaults.keys[size_t(EditAction::Save)]&&findKey_->key()==defaults.keys[size_t(EditAction::Find)],"file and find defaults restored");
+            editor_->setPlainText(QStringLiteral("default undo baseline"));
+            editor_->moveCursor(QTextCursor::End);editor_->insertPlainText(QStringLiteral(" changed"));
+            send(editor_,defaults.keys[size_t(EditAction::Undo)]);
+            check(editor_->toPlainText()==QStringLiteral("default undo baseline"),"native default editor undo restored");
+            check(waitLayout(),"remapped editing changes publish normally");
+            log<<"FILE_EDIT_KEYS_PASS persistence=1 collision=1 editor_dispatch=1 menu_binding=1 physical_os=pending\n";log.flush();
         }
         // Destructor cancels and joins in-flight worker; CI process exit is the final check.
         editor_->setPlainText(text+" FINAL");startLayout();

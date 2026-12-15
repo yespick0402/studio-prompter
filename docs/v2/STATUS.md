@@ -1,11 +1,11 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-15 KST
-현재 단계: PHASE 07-01A — v0.5.45 운영 단축키 후보 / 자동 검사 대기
+현재 단계: PHASE 07-01B — v0.5.46 파일·편집 단축키 후보 / 자동 검사 대기
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
 정식 2.0 배포: 없음
-신규 C++/Qt: Qt 6.12.1; v0.5.44 양 OS CTest11/11 GUI632/642 통과; v0.5.45 후보.
+신규 C++/Qt: Qt 6.12.1; v0.5.45 양 OS CTest11/11 GUI657/667 통과; v0.5.46 후보.
 
 ## 확정된 사항
 - 기존 기능은 참고하고 UI/내부 엔진은 새로 설계한다. C++ + Qt 6 + CMake 방향, 웹 브라우저 엔진 미사용.
@@ -722,3 +722,8 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 
 ## PHASE07-01A — v0.5.45 CI checkpoint
 - Source 90b053ba8c15e6c951e4561d7c747b628cb4d4fa, [run 49538407514](https://github.com/yespick0402/studio-prompter/actions/runs/49538407514) in progress at first direct observation; jobs legacy-dom-fixtures in_progress/pending; source-notices in_progress/pending. Check actual both OS CTest11, retained 632/642 GUI baseline and OPERATOR_KEYS_PASS, OUTPUT_SHARP_PASS, other prior evidence and packages before advancing. Standard file/edit customization next 07-01B, actual Windows integrated gate before PHASE08, Mac PHASE09. No source change in this checkpoint.
+
+## PHASE07-01A accepted / PHASE07-01B candidate (2026-12-15 KST)
+- v0.5.45 source 90b053ba8c15e6c951e4561d7c747b628cb4d4fa [run 49538407514](https://github.com/yespick0402/studio-prompter/actions/runs/49538407514) success; actual Windows job 152521352408 CTest11/11 GUI657/657, Mac job 152521352376 CTest11/11 GUI667/667. OPERATOR_KEYS_PASS dispatch=1 persistence=1 collision=1 emergency=1 physical_os=pending, OUTPUT_SHARP_PASS, SHARP_VIEWPORT_PASS, OUTPUT_POWER_PASS, OUTPUT_FRAME_TIMING_PASS, PACKAGE_INTEGRATION_PASS both. 25 GUI additions, prior baseline retained. Windows artifact16878158732, Mac16878439163. Physical OS shortcuts and sharpness unverified.
+- PHASE07-01B v0.5.46 candidate: separate file/edit dialog with New/Open/Save/SaveAs/Find/Undo/Redo/Cut/Copy/Paste/SelectAll; platform Qt default keys. Existing file QAction and Find QShortcut bindings updated, original safe file lifecycle handlers unchanged. Only remapped edit operations intercept actual script editor/proxy events; default native behavior and other input widgets remain unchanged; old native aliases of changed editor operations suppressed within script editor. Plain paste through existing safe path. Fixed marker/emergency keys unchanged; combined operator/file/edit collision validation, reserve other actions' standard aliases conservatively, no reallocation of old aliases. File/edit shortcuts restricted to Ctrl/Cmd combinations or function keys (reject ordinary typing, Shift-only printable, Ctrl+Alt/AltGr and reserved focus/Enter/Escape), a safety implementation decision. No global hooks. Native IME and OS conflicts require actual devices. File dialog/guard regressions retained; new tests menu/Find binding, editor dispatch, validation, persistence and reset, not native modal keyboard automation.
+- QSettings EditKeysV1/table separate from existing OperatorKeysV1, strict decoding, invalid/missing use defaults, valid 07-01A/legacy line settings retained, settings dialog save/cancel/default restoration. Operator edits cross-check custom file keys. Existing CTest11 and GUI657/667 retained, CI pending. Next 07-02 presets after accepted CI, 07-03 time, Windows integrated physical before PHASE08, Mac PHASE09. Main/v1.2.7 untouched; public hosted runners; no release.

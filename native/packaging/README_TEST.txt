@@ -1,4 +1,4 @@
-Studio Prompter PRO 2.0 — ENGINE LAB v0.5.45 (PHASE 07-01A)
+Studio Prompter PRO 2.0 — ENGINE LAB v0.5.46 (PHASE 07-01B)
 핵심 엔진 시험 전용. 실제 방송 및 업무 대본 사용 금지. 정식 배포 아님.
 Windows x64: ZIP 전체를 풀고 PrompterEngineLab.exe 실행. DLL과 platforms 폴더를 분리하지 마십시오. Qt/개발 환경 설치 불필요. Microsoft Visual C++ v14 x64 런타임이 없는 PC는 Microsoft 공식 재배포 패키지 설치 필요: https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist
 macOS: Apple Silicon, macOS 14.4 이상. ZIP 전체를 풀고 PrompterEngineLab.app 실행. ad-hoc 서명(Developer ID/공증 없음). Gatekeeper 경고가 발생할 수 있으며 시스템 보안 기능 전체 해제 금지.
@@ -123,3 +123,5 @@ PHASE 06-03A: 대본 마커 인식 및 번호 입력 상태 모델 독립 검증
 PHASE 06-04B: 송출 중 OS 절전 방지 요청, 종료 시 해제, 전원/세션 중단 안전 종료.
 
 PHASE 07-01A: 운영 단축키 설정 — 재생/속도/역재생/처음/송출/전체화면/줄 이동, 중복 및 예약키 확인, 기본 복원. Esc 긴급 종료와 숫자+Enter 마커는 고정. 표준 파일·편집 키 사용자 지정 후속. 실제 OS 키 충돌 및 실장비 검증은 미완료.
+
+PHASE 07-01B: 파일·편집 단축키 설정, 새 파일/열기/저장/다른 이름 저장/찾기/Undo/Redo/잘라내기/복사/일반 붙여넣기/전체 선택. 대본 입력 보호를 위해 Ctrl/Cmd 조합 또는 기능키, 기본값 복원, 운영키 충돌 검사. 실제 OS/IME 검증 별도.
