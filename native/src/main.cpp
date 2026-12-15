@@ -283,10 +283,125 @@ public:
 private:
     std::function<void(Value)> apply_;Value before_,after_;
 };
+// Portable output controls. The owner supplies one atomic, validated commit.
+// No file, screen identity, renderer or history ownership in this widget.
+class GeometryControls final : public QWidget {
+public:
+    using Commit=std::function<bool(const output::Geometry&)>;
+    using MonitorRatio=std::function<std::optional<QSize>()>;
+    GeometryControls(const output::Geometry &initial,Commit commit,MonitorRatio monitor,QWidget *parent=nullptr)
+        : QWidget(parent),current_(initial),commit_(std::move(commit)),monitor_(std::move(monitor)){
+        auto *root=new QVBoxLayout(this);
+        auto *forms=new QHBoxLayout;root->addLayout(forms);
+        auto *left=new QFormLayout;auto *right=new QFormLayout;
+        forms->addLayout(left,1);forms->addLayout(right,1);
+        ratio_=new QComboBox;ratio_->setObjectName("geometryRatio");
+        const std::array<std::pair<const char *,int>,6> presets{{{"16:9",540},{"16:10",600},{"4:3",720},{"5:4",768},{"21:9",411},{"9:16",1707}}};
+        for(const auto &p:presets)ratio_->addItem(QString::fromLatin1(p.first),p.second);
+        ratio_->addItem(QStringLiteral("사용자 지정"),0);
+        int index=ratio_->findData(initial.canvasHeight);
+        ratio_->setCurrentIndex(index>=0?index:ratio_->count()-1);
+        left->addRow(QStringLiteral("화면 비율"),ratio_);
+        ratioW_=integer("geometryRatioWidth",1,8192,960);
+        ratioH_=integer("geometryRatioHeight",1,8192,initial.canvasHeight);
+        auto *pair=new QWidget;auto *pairLayout=new QHBoxLayout(pair);pairLayout->setContentsMargins(0,0,0,0);
+        pairLayout->addWidget(ratioW_);pairLayout->addWidget(new QLabel(":"));pairLayout->addWidget(ratioH_);
+        left->addRow(QStringLiteral("사용자 비율"),pair);
+        auto *monitorButton=new QPushButton(QStringLiteral("선택한 모니터 비율 사용"));monitorButton->setObjectName("geometryMonitorRatio");
+        left->addRow(monitorButton);
+        effective_=new QLabel;effective_->setObjectName("geometryEffective");left->addRow(QStringLiteral("기준 해상도"),effective_);
+        ml_=percent("geometryMarginLeft",4000,initial.marginLeft);mr_=percent("geometryMarginRight",4000,initial.marginRight);
+        mt_=percent("geometryMarginTop",4000,initial.marginTop);mb_=percent("geometryMarginBottom",4000,initial.marginBottom);
+        left->addRow(QStringLiteral("왼쪽 여백"),ml_);left->addRow(QStringLiteral("오른쪽 여백"),mr_);
+        left->addRow(QStringLiteral("위 여백"),mt_);left->addRow(QStringLiteral("아래 여백"),mb_);
+        visible_=new QCheckBox(QStringLiteral("리딩라인 표시"));visible_->setObjectName("geometryLeadVisible");visible_->setChecked(initial.leadVisible);
+        right->addRow(visible_);
+        pos_=percent("geometryLeadPosition",10000,initial.leadPosition);right->addRow(QStringLiteral("리딩라인 위치"),pos_);
+        color_=new QLineEdit(initial.leadColor);color_->setObjectName("geometryLeadColor");color_->setMaxLength(9);
+        auto *pick=new QPushButton(QStringLiteral("색상 선택"));pick->setObjectName("geometryPickColor");
+        auto *colorRow=new QWidget;auto *colorLayout=new QHBoxLayout(colorRow);colorLayout->setContentsMargins(0,0,0,0);colorLayout->addWidget(color_);colorLayout->addWidget(pick);
+        right->addRow(QStringLiteral("리딩라인 색상"),colorRow);
+        opacity_=integer("geometryLeadOpacity",0,100,initial.leadOpacity);opacity_->setSuffix("%");
+        right->addRow(QStringLiteral("불투명도"),opacity_);
+        thickness_=new QDoubleSpinBox;thickness_->setObjectName("geometryLeadThickness");thickness_->setDecimals(1);thickness_->setRange(.5,25);thickness_->setSingleStep(.5);thickness_->setValue(initial.leadThicknessHalfPx/2.0);thickness_->setSuffix(" px");
+        right->addRow(QStringLiteral("리딩라인 두께"),thickness_);
+        start_=new QComboBox;start_->setObjectName("geometryStartMode");start_->addItem(QStringLiteral("리딩라인 따라가기"),"lead");start_->addItem(QStringLiteral("사용자 지정"),"custom");start_->setCurrentIndex(start_->findData(initial.startMode));
+        startPos_=percent("geometryStartPosition",12000,initial.startPosition);
+        right->addRow(QStringLiteral("재생 시작"),start_);right->addRow(QStringLiteral("시작 위치"),startPos_);
+        end_=new QComboBox;end_->setObjectName("geometryEndMode");end_->addItem(QStringLiteral("마지막 줄이 리딩라인 통과"),"lead");end_->addItem(QStringLiteral("마지막 줄이 위 여백 통과"),"top");end_->setCurrentIndex(end_->findData(initial.endMode));
+        right->addRow(QStringLiteral("재생 종료"),end_);
+        status_=new QLabel;status_->setObjectName("geometryValidation");status_->setWordWrap(true);root->addWidget(status_);
+        auto *hint=new QLabel(QStringLiteral("유효한 설정만 즉시 반영됩니다. 위·아래 여백은 고정 텍스트 영역이며 리딩라인은 화면 전체를 기준으로 합니다."));
+        hint->setWordWrap(true);root->addWidget(hint);root->addStretch();
+        for(auto *s:{ml_,mr_,mt_,mb_,pos_,startPos_,thickness_})
+            connect(s,qOverload<double>(&QDoubleSpinBox::valueChanged),this,[this](double){commitControls();});
+        connect(opacity_,qOverload<int>(&QSpinBox::valueChanged),this,[this](int){commitControls();});
+        connect(visible_,&QCheckBox::toggled,this,[this](bool){commitControls();});
+        connect(color_,&QLineEdit::editingFinished,this,[this]{commitControls();});
+        connect(ratio_,qOverload<int>(&QComboBox::currentIndexChanged),this,[this](int){
+            if(ratio_->currentData().toInt()==0){
+                const QSignalBlocker a(ratioW_),b(ratioH_);ratioW_->setValue(960);ratioH_->setValue(current_.canvasHeight);
+            }
+            updateEnabled();commitControls();
+        });
+        for(auto *s:{ratioW_,ratioH_})connect(s,&QSpinBox::editingFinished,this,[this]{commitControls();});
+        connect(start_,qOverload<int>(&QComboBox::currentIndexChanged),this,[this](int){updateEnabled();commitControls();});
+        connect(end_,qOverload<int>(&QComboBox::currentIndexChanged),this,[this](int){commitControls();});
+        connect(pick,&QPushButton::clicked,this,[this]{
+            auto color=QColorDialog::getColor(QColor(current_.leadColor),this,QStringLiteral("리딩라인 색상"));
+            if(color.isValid()){color.setAlpha(255);color_->setText(color.name(QColor::HexArgb).toUpper());commitControls();}
+        });
+        connect(monitorButton,&QPushButton::clicked,this,[this]{
+            const auto size=monitor_?monitor_():std::nullopt;
+            if(!size||!output::Geometry::heightForRatio(size->width(),size->height())){error(QStringLiteral("선택한 모니터의 비율을 사용할 수 없습니다."));return;}
+            const QSignalBlocker a(ratio_),b(ratioW_),c(ratioH_);
+            ratio_->setCurrentIndex(ratio_->count()-1);ratioW_->setValue(size->width());ratioH_->setValue(size->height());
+            updateEnabled();commitControls();
+        });
+        updateEnabled();showCurrent();
+    }
+private:
+    static QSpinBox *integer(const char *name,int lo,int hi,int value){
+        auto *s=new QSpinBox;s->setObjectName(QString::fromLatin1(name));s->setRange(lo,hi);s->setValue(value);return s;
+    }
+    static QDoubleSpinBox *percent(const char *name,int maximum,int value){
+        auto *s=new QDoubleSpinBox;s->setObjectName(QString::fromLatin1(name));s->setDecimals(2);s->setRange(0,maximum/100.0);s->setSingleStep(.01);s->setValue(value/100.0);s->setSuffix("%");return s;
+    }
+    static int bp(QDoubleSpinBox *s){return int(std::lround(s->value()*100));}
+    void updateEnabled(){
+        const bool custom=ratio_->currentData().toInt()==0;ratioW_->setEnabled(custom);ratioH_->setEnabled(custom);
+        startPos_->setEnabled(start_->currentData().toString()=="custom");
+    }
+    void error(const QString &message){status_->setText(message);status_->setStyleSheet("color:#f1a18b");}
+    void showCurrent(){
+        effective_->setText(QStringLiteral("960 × %1").arg(current_.canvasHeight));
+        status_->setStyleSheet("");status_->setText(QStringLiteral("반영된 설정"));
+    }
+    void commitControls(){
+        output::Geometry g=current_;const int preset=ratio_->currentData().toInt();
+        const auto height=preset?std::optional<int>(preset):output::Geometry::heightForRatio(ratioW_->value(),ratioH_->value());
+        if(!height){error(QStringLiteral("지원 가능한 화면 비율 범위를 벗어났습니다."));return;}
+        g.canvasHeight=*height;g.marginLeft=bp(ml_);g.marginRight=bp(mr_);g.marginTop=bp(mt_);g.marginBottom=bp(mb_);
+        g.leadVisible=visible_->isChecked();g.leadPosition=bp(pos_);g.leadColor=color_->text();
+        if(g.leadColor.size()==7&&g.leadColor.startsWith('#'))g.leadColor="#FF"+g.leadColor.mid(1);
+        g.leadOpacity=opacity_->value();g.leadThicknessHalfPx=int(std::lround(thickness_->value()*2));
+        // Reject manually entered quarter-pixel values rather than rounding them.
+        if(std::abs(thickness_->value()*2-g.leadThicknessHalfPx)>1e-7){error(QStringLiteral("두께는 0.5 px 단위로 입력하세요."));return;}
+        g.startMode=start_->currentData().toString();g.startPosition=bp(startPos_);g.endMode=end_->currentData().toString();
+        if(!g.valid()){error(QStringLiteral("잘못된 송출 설정입니다. 색상과 입력값을 확인하세요."));return;}
+        if(g.json()!=current_.json()&&(!commit_||!commit_(g))){error(QStringLiteral("설정을 반영하지 못했습니다."));return;}
+        current_=g;showCurrent();
+    }
+    output::Geometry current_;Commit commit_;MonitorRatio monitor_;
+    QComboBox *ratio_=nullptr,*start_=nullptr,*end_=nullptr;
+    QSpinBox *ratioW_=nullptr,*ratioH_=nullptr,*opacity_=nullptr;
+    QDoubleSpinBox *ml_=nullptr,*mr_=nullptr,*mt_=nullptr,*mb_=nullptr,*pos_=nullptr,*startPos_=nullptr,*thickness_=nullptr;
+    QCheckBox *visible_=nullptr;QLineEdit *color_=nullptr;QLabel *effective_=nullptr,*status_=nullptr;
+};
 class Lab final : public QWidget {
 public:
     Lab(){
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.27"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.28"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *header=new QHBoxLayout;header->setSpacing(7);main->addLayout(header);
@@ -2830,6 +2945,50 @@ int Lab::integration(QTextStream &log){
             editor_->undo();check(outputGeometry_->json()==geometryBefore.json()&&editor_->document()->isRedoAvailable(),"interleaved paint undo restores original geometry");
             editor_->document()->clearUndoRedoStacks();editor_->document()->setModified(false);
             log<<"OUTPUT_GEOMETRY_HISTORY_PASS paint_only=1 native_history=1 storage=classic\n";log.flush();
+            // Real controls feed the same validated native history path.
+            {
+                int commits=0;std::optional<QSize> monitorSize=QSize(2560,1080);
+                GeometryControls controls(*outputGeometry_,[&](const output::Geometry &v){++commits;return setOutputGeometry(v);},[&]{return monitorSize;});
+                auto ratio=controls.findChild<QComboBox*>("geometryRatio");
+                auto rw=controls.findChild<QSpinBox*>("geometryRatioWidth"),rh=controls.findChild<QSpinBox*>("geometryRatioHeight");
+                auto margin=controls.findChild<QDoubleSpinBox*>("geometryMarginLeft");
+                auto start=controls.findChild<QComboBox*>("geometryStartMode");
+                auto startPos=controls.findChild<QDoubleSpinBox*>("geometryStartPosition");
+                auto leadColor=controls.findChild<QLineEdit*>("geometryLeadColor");
+                auto thickness=controls.findChild<QDoubleSpinBox*>("geometryLeadThickness");
+                auto status=controls.findChild<QLabel*>("geometryValidation");
+                auto effective=controls.findChild<QLabel*>("geometryEffective");
+                auto monitorButton=controls.findChild<QPushButton*>("geometryMonitorRatio");
+                check(ratio&&rw&&rh&&margin&&start&&startPos&&leadColor&&thickness&&status&&effective&&monitorButton&&commits==0,"geometry controls initialize without changing document");
+                ratio->setCurrentIndex(ratio->findData(1707));
+                check(commits==1&&outputGeometry_->canvasHeight==1707&&waitLayout()&&effective->text().contains("1707")&&!rw->isEnabled(),"portrait preset commits real geometry once");
+                margin->setValue(12.34);
+                check(commits==2&&outputGeometry_->marginLeft==1234&&waitLayout(),"percentage widget exact basis points");
+                start->setCurrentIndex(start->findData("lead"));
+                check(!startPos->isEnabled()&&outputGeometry_->startMode=="lead"&&waitLayout(),"linked start disables custom field");
+                start->setCurrentIndex(start->findData("custom"));startPos->setValue(111.11);
+                check(startPos->isEnabled()&&outputGeometry_->startMode=="custom"&&outputGeometry_->startPosition==11111&&waitLayout(),"custom start supports below canvas");
+                auto oldColor=outputGeometry_->leadColor;auto beforeInvalid=commits;
+                leadColor->setText("invalid");QMetaObject::invokeMethod(leadColor,"editingFinished",Qt::DirectConnection);
+                check(commits==beforeInvalid&&outputGeometry_->leadColor==oldColor&&!status->text().isEmpty(),"invalid color leaves live geometry untouched");
+                auto beforePaint=revision_;leadColor->setText("#123456");QMetaObject::invokeMethod(leadColor,"editingFinished",Qt::DirectConnection);
+                check(commits==beforeInvalid+1&&outputGeometry_->leadColor=="#FF123456"&&revision_==beforePaint,"valid color is paint-only native edit");
+                beforeInvalid=commits;auto oldThickness=outputGeometry_->leadThicknessHalfPx;thickness->setValue(1.2);
+                check(commits==beforeInvalid&&outputGeometry_->leadThicknessHalfPx==oldThickness,"non-half-pixel thickness rejected");
+                thickness->setValue(2.5);
+                check(outputGeometry_->leadThicknessHalfPx==5&&revision_==beforePaint,"half-pixel thickness accepted without layout");
+                monitorButton->click();
+                check(outputGeometry_->canvasHeight==405&&rw->isEnabled()&&rw->value()==2560&&rh->value()==1080&&waitLayout(),"explicit monitor ratio uses supplied dimensions");
+                beforeInvalid=commits;monitorSize.reset();monitorButton->click();
+                check(commits==beforeInvalid&&outputGeometry_->canvasHeight==405,"missing monitor ratio does not change document");
+                rw->setValue(1);rh->setValue(8192);QMetaObject::invokeMethod(rh,"editingFinished",Qt::DirectConnection);
+                check(commits==beforeInvalid&&outputGeometry_->canvasHeight==405,"unrepresentable custom ratio rejected");
+                rw->setValue(4);rh->setValue(3);QMetaObject::invokeMethod(rh,"editingFinished",Qt::DirectConnection);
+                check(outputGeometry_->canvasHeight==720&&waitLayout()&&effective->text().contains("720"),"valid custom ratio recovers after invalid input");
+                editor_->undo();check(waitLayout()&&outputGeometry_->canvasHeight==405,"UI edit uses native undo history");
+            }
+            editor_->document()->clearUndoRedoStacks();editor_->document()->setModified(false);
+            log<<"OUTPUT_GEOMETRY_CONTROLS_PASS validated_live=1 activation=gated\n";log.flush();
             check(applyOutputGeometry(std::nullopt)&&waitLayout()&&renderReady()&&!snapshot_->input.outputGeometry&&snapshot_->height==540&&snapshot_->margin==60,"classic layout restored before leaving internal geometry test");
             stopOutput();playback_.pause();
             log<<"OUTPUT_GEOMETRY_SURFACE_PASS actual_windows=2 paint_only=1 storage=classic\n";log.flush();
