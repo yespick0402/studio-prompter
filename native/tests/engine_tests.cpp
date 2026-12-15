@@ -2,6 +2,7 @@
 #include "layout.hpp"
 #include "playback.hpp"
 #include "tick_timing.hpp"
+#include "frame_meter.hpp"
 #include "async_layout.hpp"
 #include <QThread>
 #include <QElapsedTimer>
@@ -21,6 +22,43 @@ static QTextCharFormat charAt(QTextDocument &d,int i){return select(d,i,i+1).cha
 int main(int argc,char **argv){
     QGuiApplication app(argc,argv);
     try{
+        {
+            using namespace std::chrono;
+            const auto t=FrameMeter::Time{}+seconds(10);
+            FrameMeter p,o;p.setContext(true,true,60);o.setContext(true,true,120);
+            p.arm(10,4,t);o.arm(10,4,t);
+            p.mark(t+milliseconds(1));p.scene(9,t+milliseconds(2));p.mark(t+milliseconds(3));
+            check(p.timing(10).scene<0&&p.timing(10).callback<0,"frame timing rejects stale scene and callback without matching scene");
+            p.scene(10,t+milliseconds(5));o.scene(10,t+milliseconds(6));
+            check(p.timing(10).scene==9&&p.timing(10).callback<0,"scene completion distinct from frame callback");
+            p.mark(t+milliseconds(8));o.mark(t+milliseconds(12));
+            check(p.timing(10).callback==12&&o.timing(10).scene==10&&o.timing(10).callback==16,"independent window timestamps");
+            p.scene(10,t+milliseconds(15));p.mark(t+milliseconds(20));p.reset();
+            check(p.timing(10).scene==9&&p.timing(10).callback==12,"first timing stable and independent cadence reset");
+            p.arm(11,7,t+milliseconds(21));p.scene(10,t+milliseconds(22));p.mark(t+milliseconds(23));
+            check(p.timing(10).callback<0&&p.timing(11).callback<0,"superseding revision cannot receive older callback");
+            p.setContext(false,false,0);p.scene(11,t+milliseconds(24));p.mark(t+milliseconds(25));p.setContext(true,true,60);
+            check(p.timing(11).scene<0&&p.timing(11).callback<0,"hide and reopen never backfill pending timing");
+            p.arm(12,2,t+milliseconds(26));p.scene(12,t+milliseconds(27));p.invalidateScene();p.mark(t+milliseconds(28));
+            check(p.timing(12).callback<0,"invalidated scene cannot certify presentation");
+            p.reset();o.reset();p.mark(t+milliseconds(30));p.mark(t+milliseconds(46));
+            o.mark(t+milliseconds(30));o.mark(t+milliseconds(46));
+            check(p.read(t+milliseconds(46)).late==0&&o.read(t+milliseconds(46)).late==1,"16ms interval classified against actual 60 and 120Hz");
+            p.setContext(true,true,0);
+            check(p.read(t+milliseconds(46)).samples==0,"refresh change clears previous interval population");
+            p.mark(t+milliseconds(50));p.mark(t+milliseconds(70));
+            check(!p.read(t+milliseconds(70)).refreshKnown&&p.read(t+milliseconds(70)).samples==1,"unknown refresh still measures cadence without invented late threshold");
+            p.setContext(true,true,60);p.mark(t+milliseconds(80));p.mark(t+milliseconds(90));
+            check(p.read(t+milliseconds(1200)).samples==0,"no recent callback does not report stale FPS");
+            p.mark(t+milliseconds(1300));
+            check(p.read(t+milliseconds(1300)).max==1210&&p.read(t+milliseconds(1300)).late==1,"continuous callback gap over one second retained");
+            p.setContext(true,false,60);p.mark(t+milliseconds(2500));
+            check(p.read(t+milliseconds(2500)).samples==0,"idle callback gap resets cadence");
+            p.setContext(true,true,60);
+            for(int i=0;i<260;++i)p.mark(t+milliseconds(3000+i*10));
+            check(p.read(t+milliseconds(5590)).samples==240&&p.read(t+milliseconds(5590)).fps==100,"rolling cadence bounded to 240 intervals");
+            std::cout<<"FRAME_METER_PASS\n";
+        }
         check(chooseRasterPolicy(4305,0).lanes==1&&chooseRasterPolicy(4305,1).lanes==1&&chooseRasterPolicy(4305,2).lanes==1,"unknown and low-core CPU policy reserves GUI capacity");
         check(chooseRasterPolicy(4305,3).lanes==2&&chooseRasterPolicy(4305,4).lanes==3&&chooseRasterPolicy(4305,5).lanes==3&&chooseRasterPolicy(4305,6).lanes==4&&chooseRasterPolicy(4305,8).lanes==4&&chooseRasterPolicy(4305,128).lanes==4,"adaptive CPU lane ceiling with low-core GUI reservation");
         check(chooseRasterPolicy(4305,3).batchBlocks==32&&chooseRasterPolicy(4305,4).batchBlocks==21&&chooseRasterPolicy(4305,6).batchBlocks==16,"maximize bounded wave without exceeding 64 paragraphs");

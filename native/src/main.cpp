@@ -440,7 +440,7 @@ class Lab final : public QWidget {
 public:
     explicit Lab(txt::OutputSchema schema=txt::OutputSchema::Geometry):storageSchema_(schema){
         if(schema==txt::OutputSchema::Geometry)outputGeometry_=output::Geometry{};
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.42"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.43"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *header=new QHBoxLayout;header->setSpacing(7);main->addLayout(header);
@@ -577,7 +577,7 @@ public:
         auto *previewTitle=new QLabel(QStringLiteral("운영 프리뷰"));previewTitle->setObjectName("paneTitle");previewHeader->addWidget(previewTitle);previewHeader->addStretch();
         previewLayout->addLayout(previewHeader);
         auto *view=new QQuickWindow;view->setColor(QColor("#343a44"));previewWindow_=view;preview_=makeSurface(view);
-        preview_->setNavigation([this](double delta){previewNavigate(delta);},[this]{return playback_.mode()==Playback::Mode::Paused;});attachMeter(view,previewMeter_);
+        preview_->setNavigation([this](double delta){previewNavigate(delta);},[this]{return playback_.mode()==Playback::Mode::Paused;});attachMeter(view,preview_,previewMeter_);
         auto *container=QWidget::createWindowContainer(view);container->setMinimumWidth(180);container->setMinimumHeight(100);previewLayout->addWidget(container,1);
         split_->addWidget(previewPane_);split_->setStretchFactor(0,1);split_->setStretchFactor(1,1);split_->setSizes({600,600});
         timeline_=new QSlider(Qt::Horizontal);timeline_->setObjectName("timeline");timeline_->setRange(0,10000);
@@ -797,6 +797,10 @@ protected:
     bool eventFilter(QObject *obj,QEvent *event) override{
         // New output controls are scoped to the operator/preview/output
         // windows, not arbitrary application dialogs or text inputs.
+        if(event->type()==QEvent::Expose){
+            if(obj==previewWindow_)updateMeterContext(previewWindow_,previewMeter_);
+            else if(output_&&obj==output_.get())updateMeterContext(output_.get(),outputMeter_);
+        }
         const bool outputEvent=output_&&obj==output_.get()&&output_->isVisible();
         if(markerPending()&&(event->type()==QEvent::MouseButtonPress||event->type()==QEvent::InputMethod||event->type()==QEvent::ApplicationDeactivate))
             cancelMarkerInput();
@@ -1363,6 +1367,7 @@ private:
         if(mode<0||mode>2)return;
         if(workspaceMode_==0&&mode!=0)splitSizes_=split_->sizes();
         workspaceMode_=mode;
+        if(mode==1)previewMeter_->setContext(false,false,0);
         editorPane_->setVisible(mode!=2);previewPane_->setVisible(mode!=1);
         if(mode==0&&splitSizes_.size()==2)split_->setSizes(splitSizes_);
         if(auto *b=viewModes_->button(mode))b->setChecked(true);
@@ -1502,7 +1507,7 @@ private:
             // setScreen alone does not reposition a window on a shared desktop.
             output_->setScreen(screen);normalOutputBounds_=normalOutputRect(screen);
             output_->setGeometry(normalOutputBounds_);
-            outSurface_=makeSurface(output_.get());outSurface_->setHideMarkers(!showOutputMarkers_);attachMeter(output_.get(),outputMeter_);
+            outSurface_=makeSurface(output_.get());outSurface_->setHideMarkers(!showOutputMarkers_);attachMeter(output_.get(),outSurface_,outputMeter_);
             if(displaySnapshot_)outSurface_->setSnapshot(displaySnapshot_);
             options();outSurface_->setPosition(displayPosition_);
             connect(output_.get(),&QWindow::screenChanged,this,[this](QScreen *){validateOutputTarget();});
@@ -2037,12 +2042,25 @@ private:
             if(button->isEnabled()==nativeClosePending_)button->setEnabled(!nativeClosePending_);
         }
     }
-    static void attachMeter(QQuickWindow *w,const std::shared_ptr<FrameMeter> &meter){
+    bool meterExposed(QQuickWindow *w)const{
+        return w&&w->isVisible()&&w->isExposed()&&(w!=previewWindow_||previewPane_->isVisible());
+    }
+    static double meterHz(QQuickWindow *w){
+        const double hz=w&&w->screen()?w->screen()->refreshRate():0;
+        return std::isfinite(hz)&&hz>0?hz:0;
+    }
+    void updateMeterContext(QQuickWindow *w,const std::shared_ptr<FrameMeter> &meter){
+        meter->setContext(meterExposed(w),playback_.mode()!=Playback::Mode::Paused,meterHz(w));
+    }
+    static void attachMeter(QQuickWindow *w,Surface *surface,const std::shared_ptr<FrameMeter> &meter){
+        surface->setFrameMeter(meter);
         QObject::connect(w,&QQuickWindow::frameSwapped,w,[meter]{meter->mark();},Qt::DirectConnection);
+        QObject::connect(w,&QQuickWindow::sceneGraphInvalidated,w,[meter]{meter->invalidateScene();},Qt::DirectConnection);
+        QObject::connect(w,&QWindow::visibleChanged,w,[meter](bool visible){if(!visible)meter->setContext(false,false,0);});
     }
     void invalidateLayout(){
         finishViewportHold();
-        ++revision_;layoutDirty_=true;changeClock_.restart();worker_.cancel();priorityView_.reset();firstViewportMs_=0;firstSceneMs_=0;viewportHoldMs_=0;viewportHolds_=0;
+        ++revision_;layoutDirty_=true;changeClock_.restart();worker_.cancel();priorityView_.reset();firstViewportMs_=-1;previewMeter_->cancelTiming();outputMeter_->cancelTiming();viewportHoldMs_=0;viewportHolds_=0;
         if(!syncing_&&editorView_->editingFocus()&&playback_.mode()==Playback::Mode::Paused)pendingFollow_=editor_->textCursor().position();
     }
     void startLayout(){
@@ -2084,6 +2102,14 @@ private:
     }
     void setDisplay(SnapshotPtr next,double pos){
         if(!next||!next->viewportReady(pos))return;
+        if(next->generation==revision_&&firstViewportMs_<0){
+            firstViewportMs_=changeClock_.nsecsElapsed()/1e6;
+            updateMeterContext(previewWindow_,previewMeter_);
+            updateMeterContext(output_.get(),outputMeter_);
+            const auto now=FrameMeter::Clock::now();
+            previewMeter_->arm(revision_,firstViewportMs_,now);
+            outputMeter_->arm(revision_,firstViewportMs_,now);
+        }
         if(displaySnapshot_!=next){
             displaySnapshot_=std::move(next);preview_->setSnapshot(displaySnapshot_);if(outSurface_)outSurface_->setSnapshot(displaySnapshot_);
         }
@@ -2096,7 +2122,6 @@ private:
             if(priorityView_->viewportReady(pos)){
                 if(snapshot_!=priorityView_)adoptGeometry(priorityView_,pos);
                 setDisplay(snapshot_,playback_.position());
-                if(firstViewportMs_==0)firstViewportMs_=changeClock_.nsecsElapsed()/1e6;
                 finishViewportHold();return;
             }
         }
@@ -2132,12 +2157,19 @@ private:
         if(auto view=worker_.takeViewport();view&&view->generation==revision_)priorityView_=std::move(view);
         publishLayout(worker_.poll());startLayout();
     }
-    static QString meterText(QQuickWindow *window,const std::shared_ptr<FrameMeter> &meter){
-        if(!window||!window->isVisible())return QStringLiteral("미표시");
-        const double hz=window->screen()?window->screen()->refreshRate():60;
-        auto s=meter->read(hz);
-        if(!s.samples)return QStringLiteral("측정 대기");
-        return QStringLiteral("%1 FPS · p95 %2 ms · 최대 %3 ms · 지연 %4/%5 (주사율 %6 Hz)").arg(s.fps,0,'f',1).arg(s.p95,0,'f',1).arg(s.max,0,'f',1).arg(s.late).arg(s.samples).arg(hz,0,'f',0);
+    QString meterText(QQuickWindow *window,const std::shared_ptr<FrameMeter> &meter)const{
+        if(!meterExposed(window))return QStringLiteral("미노출");
+        const auto s=meter->read();
+        if(!s.samples)return QStringLiteral("최근 프레임 콜백 측정 없음");
+        const auto late=s.refreshKnown?QStringLiteral("%1/%2").arg(s.late).arg(s.samples):QStringLiteral("미측정");
+        const auto rate=s.refreshKnown?QString::number(s.refreshHz,'f',1)+QStringLiteral(" Hz"):QStringLiteral("미확인");
+        return QStringLiteral("%1 FPS (콜백) · p95 %2 ms · 최대 %3 ms · 지연 %4 (주사율 %5)").arg(s.fps,0,'f',1).arg(s.p95,0,'f',1).arg(s.max,0,'f',1).arg(late,rate);
+    }
+    static QString timingValue(double value){return value>=0?QString::number(value,'f',1)+QStringLiteral(" ms"):QStringLiteral("미측정");}
+    QString sceneText(QQuickWindow *window,const std::shared_ptr<FrameMeter> &meter)const{
+        if(!meterExposed(window))return QStringLiteral("미노출");
+        const auto t=meter->timing(revision_);
+        return QStringLiteral("장면 %1 / 프레임 콜백 %2").arg(timingValue(t.scene),timingValue(t.callback));
     }
     void refreshStatus(){
         const auto label=!layoutError_.isEmpty()
@@ -2159,8 +2191,10 @@ private:
             .arg(stageText(timing_.maxStage)).arg(timing_.maxToolbar,0,'f',1).arg(timing_.maxCapture,0,'f',1);
         if(timing_.lastLongGap>0)message+=QStringLiteral("\n마지막 긴 간격: %1 ms (%2) · 직전 tick: %3")
             .arg(timing_.lastLongGap,0,'f',1).arg(timing_.lastLongPlaying?QStringLiteral("재생"):QStringLiteral("정지"),stageText(timing_.lastLongPrevious));
-        message+=QStringLiteral("\n우선 화면 요청 %1 ms · 두 화면 장면 반영 %2 ms · 영역 대기 %3회 / 최대 %4 ms")
-            .arg(firstViewportMs_,0,'f',1).arg(firstSceneMs_,0,'f',1).arg(viewportHolds_).arg(viewportHoldMs_,0,'f',1);
+        message+=QStringLiteral("\n현재 변경 #%1 · 최초 화면 요청 %2 · 영역 대기 %3회 / 최대 %4 ms")
+            .arg(revision_).arg(timingValue(firstViewportMs_)).arg(viewportHolds_).arg(viewportHoldMs_,0,'f',1);
+        message+=QStringLiteral("\n변경→프리뷰 %1 | 변경→송출 %2 (패널 표시 시점 아님)")
+            .arg(sceneText(previewWindow_,previewMeter_),sceneText(output_.get(),outputMeter_));
         message+=QStringLiteral("\n공유 디코딩 캐시 %1 MiB · 준비 %2 ms · 준비 이미지 업로드 프리뷰/송출 %3/%4 · 직접 해제 %5/%6")
             .arg(displaySnapshot_?double(displaySnapshot_->preparedBytes)/1048576:0,0,'f',2).arg(displaySnapshot_?displaySnapshot_->preparationMs:0,0,'f',2)
             .arg(preview_->preparedUploads()).arg(outSurface_?outSurface_->preparedUploads():0).arg(preview_->fallbackUploads()).arg(outSurface_?outSurface_->fallbackUploads():0);
@@ -2186,15 +2220,13 @@ private:
             if(screenAuditElapsed_>=1.0){screenAuditElapsed_=0;refreshScreenInventory();}
         }else screenAuditElapsed_=0;
         playback_.advance(dt);measure(0);
+        updateMeterContext(previewWindow_,previewMeter_);updateMeterContext(output_.get(),outputMeter_);
         pollLayout();finishRecovery(false);measure(1);
         if(followEditorToggle_->isChecked()&&(wasPlaying||playback_.mode()!=Playback::Mode::Paused)){
             followElapsed_+=dt;if(followElapsed_>=.032){followElapsed_=0;syncEditorFromPreview(false);}
         }else followElapsed_=0;
         measure(2);
         refreshDisplay();
-        if(firstViewportMs_>0&&firstSceneMs_==0&&displaySnapshot_&&displaySnapshot_->generation==revision_&&
-           preview_->renderedGeneration()==revision_&&(!output_||!output_->isVisible()||(outSurface_&&outSurface_->renderedGeneration()==revision_)))
-            firstSceneMs_=changeClock_.nsecsElapsed()/1e6;
         measure(3);
         refreshControls();{QSignalBlocker b(timeline_);if(!timeline_->isSliderDown()){
             const int value=playback_.end()>0?int(10000*playback_.position()/playback_.end()):0;
@@ -2239,7 +2271,7 @@ private:
     txt::OutputSchema storageSchema_=txt::OutputSchema::Geometry;
     bool geometrySettingsOpen_=false;
     std::optional<output::Geometry> outputGeometry_;
-    SnapshotPtr displaySnapshot_,priorityView_;double displayPosition_=0,firstViewportMs_=0,firstSceneMs_=0,viewportHoldMs_=0;
+    SnapshotPtr displaySnapshot_,priorityView_;double displayPosition_=0,firstViewportMs_=-1,viewportHoldMs_=0;
     int viewportHolds_=0;bool holdingViewport_=false;QElapsedTimer holdClock_;
     AsyncLayout worker_;QVector<TextEdit> edits_;QElapsedTimer changeClock_;quint64 revision_=1;bool layoutDirty_=true,lead_=true,enter_=false,mirror_=false,mirrorY_=false;QString layoutError_;double captureMs_=0,layoutMs_=0,changeMs_=0;
     std::shared_ptr<FrameMeter> previewMeter_=std::make_shared<FrameMeter>(),outputMeter_=std::make_shared<FrameMeter>();
@@ -2704,7 +2736,7 @@ int Lab::integration(QTextStream &log){
         check(until([&]{return snapshot_&&snapshot_->generation==latestRevision&&displaySnapshot_&&displaySnapshot_->generation==latestRevision&&earlyPixels();},15000),"rapid whole changes publish latest coherent pixels");
         check(waitLayout()&&renderReady()&&snapshot_->generation==latestRevision&&fmtAt(0).fontLetterSpacing()==7&&fmtAt(editor_->document()->characterCount()-4).fontLetterSpacing()==7&&fmtAt(0).foreground().color()==QColor("#F1C249")&&fmtAt(editor_->document()->characterCount()-4).foreground().color()==QColor("#F1C249"),"rapid staged changes complete with latest color and spacing");
         playback_.reset();playback_.setSpeed(10);refreshDisplay();
-        log<<"METRIC staged_latest_revision="<<latestRevision<<" first_request_ms="<<firstViewportMs_<<" first_scene_ms="<<firstSceneMs_<<" full_ms="<<changeMs_<<" holds="<<viewportHolds_<<" max_hold_ms="<<viewportHoldMs_<<"\n";log.flush();
+        log<<"METRIC staged_latest_revision="<<latestRevision<<" first_request_ms="<<firstViewportMs_<<" preview_scene_ms="<<previewMeter_->timing(revision_).scene<<" output_scene_ms="<<outputMeter_->timing(revision_).scene<<" preview_callback_ms="<<previewMeter_->timing(revision_).callback<<" output_callback_ms="<<outputMeter_->timing(revision_).callback<<" full_ms="<<changeMs_<<" holds="<<viewportHolds_<<" max_hold_ms="<<viewportHoldMs_<<"\n";log.flush();
         editor_->setPlainText(QStringLiteral("색상 렌더링 검사 RED ONLY\n빨간색 글자만 표시\n세 번째 줄\n네 번째 줄"));
         QTextCharFormat onlyRed;onlyRed.setForeground(QColor(Qt::red));applyCharacter(*editor_->document(),QTextCursor(editor_->document()),onlyRed);
         playback_.reset();
@@ -3958,6 +3990,43 @@ int Lab::integration(QTextStream &log){
             check(until([&]{return !output_->isVisible();})&&!powerLease_.active()&&outputFaultCount_==faults+1,"renderer error releases native power request");
             check(scriptDigest()==digest&&revision_==rev,"power lifecycle preserves document");
             log<<"OUTPUT_POWER_PASS native_request=1 native_watch=1 release=1 simulated_events=1 physical_sleep_lock=pending\n";log.flush();
+        }
+
+        // 06-04C: no screenshot forces a render during callback measurement.
+        {
+            setWorkspaceMode(0);playback_.pause();
+            check(startOutput()&&until([&]{return meterExposed(previewWindow_)&&meterExposed(output_.get());}),"timing fixture both windows exposed");
+            editor_->setPlainText(QStringLiteral("프레임 진단 timing fixture\nsecond line\nthird line"));
+            const auto measured=revision_;
+            check(waitLayout()&&until([&]{
+                return previewMeter_->timing(measured).callback>=0&&outputMeter_->timing(measured).callback>=0;
+            }),"both actual callbacks observed for current layout revision");
+            const auto p=previewMeter_->timing(measured),o=outputMeter_->timing(measured);
+            check(firstViewportMs_>=0&&p.request==firstViewportMs_&&o.request==firstViewportMs_&&
+                  p.scene>=p.request&&p.callback>=p.scene&&o.scene>=o.request&&o.callback>=o.scene,
+                  "separate scene and callback times ordered after common request");
+            log<<"OUTPUT_FRAME_TIMING preview_request_ms="<<p.request<<" preview_scene_ms="<<p.scene<<" preview_callback_ms="<<p.callback
+               <<" output_request_ms="<<o.request<<" output_scene_ms="<<o.scene<<" output_callback_ms="<<o.callback<<" full_ms="<<changeMs_<<"\n";
+            editor_->setPlainText(QStringLiteral("superseded frame timing"));
+            editor_->setPlainText(QStringLiteral("latest frame timing\nsecond line"));
+            const auto latest=revision_;
+            check(latest>measured&&waitLayout()&&until([&]{return previewMeter_->timing(latest).callback>=0&&outputMeter_->timing(latest).callback>=0;}),
+                  "rapid edit latest revision receives both callbacks");
+            check(previewMeter_->timing(measured).callback<0&&outputMeter_->timing(measured).callback<0,"superseded revision timing unavailable");
+            stopOutput();
+            check(until([&]{return !output_->isVisible();}),"timing fixture output closed");
+            check(startOutput()&&until([&]{return meterExposed(output_.get());})&&renderReady(),"timing fixture reopened output rendered");
+            check(outputMeter_->timing(latest).callback<0,"reopened output cannot complete previous revision timing");
+            setWorkspaceMode(1);
+            check(until([&]{return !meterExposed(previewWindow_);}),"timing fixture preview not exposed");
+            editor_->setPlainText(QStringLiteral("hidden preview timing\nsecond line"));
+            const auto hidden=revision_;
+            check(waitLayout()&&until([&]{return outputMeter_->timing(hidden).callback>=0;})&&previewMeter_->timing(hidden).callback<0,
+                  "hidden preview does not block or contaminate output timing");
+            setWorkspaceMode(0);
+            check(until([&]{return meterExposed(previewWindow_);})&&previewMeter_->timing(hidden).callback<0,"later preview exposure does not backfill timing");
+            stopOutput();check(until([&]{return !output_->isVisible();}),"timing fixture stopped cleanly");
+            log<<"OUTPUT_FRAME_TIMING_PASS scene=1 callback=1 session=1 hidden=1 physical_scanout=pending\n";log.flush();
         }
 
         // Destructor cancels and joins in-flight worker; CI process exit is the final check.

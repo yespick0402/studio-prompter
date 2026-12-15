@@ -1,6 +1,6 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-15 KST
-현재 단계: PHASE 06-04B v0.5.42 자동 검사 통과 / 다음 PHASE 06-04C
+현재 단계: PHASE 06-04C — v0.5.43 후보 / 양 OS CI 검증 대기
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
@@ -682,4 +682,10 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 ## PHASE06-04B accepted (automatic gate) — v0.5.42, 2026-12-15 KST
 - Source 172e7a8a4722c8586859e8519e2d79d08909dd30; [run 49516247835 attempt 2](https://github.com/yespick0402/studio-prompter/actions/runs/49516247835/attempts/2) completed success. Downloaded Windows job 152444032182 (latest job 152459158222 returned same log) CTest11/11, GUI615/615; macOS ARM64 job 152459156014 CTest11/11, GUI625/625. Both OUTPUT_POWER_PASS native_request=1 native_watch=1 release=1 simulated_events=1 physical_sleep_lock=pending and PACKAGE_INTEGRATION_PASS. Source notices and legacy DOM fixtures success. Attempt 1 Mac cancelled while queued (prior log 404 BlobNotFound), no code failure identified; retry completed without source change. No new Windows rerun requested.
 - Independent Mac screen lock, real system/display idle inhibition, power/sleep/resume, physical hotplug, multi-display, long-run GPU and numeric performance remain unverified. Hosted Mac geometry recovery callback samples ~32–34 FPS, not panel cadence; no target waiver. Main/v1.2.7 unchanged; public hosted runners unchanged; no release.
-- Next PHASE06-04C: audit existing scene/callback measurement, independent per-window revision/session/exposure timing and refresh-aware cadence, keep existing regression and physical performance gates. 
+- Next PHASE06-04C: audit existing scene/callback measurement, independent per-window revision/session/exposure timing and refresh-aware cadence, keep existing regression and physical performance gates.
+
+## PHASE06-04C candidate — v0.5.43 (2026-12-15 KST)
+- Audit: prior firstSceneMs_ used GUI tick observing renderedGeneration, conflated scene and callback, required hidden preview and firstViewportMs_ only priority path. Common setDisplay now records first request once per current revision before Surface updates (including final-only path). Independently arm exposed preview and active output at submission; record first matching scene-node completion inside updatePaintNode and subsequent matching frameSwapped callback, relative to change onset. Hidden at submission or subsequently hidden/invalidated, unobserved stages or newly reopened output unavailable rather than retroactively timed. Rapid supersession cancels prior measurement. Scene completion not GPU completion, callback not physical panel scanout. Full layout publication separate.
+- Callback cadence rolling 240 intervals per window; late >1.5 actual refresh periods, unknown late unavailable, exposure/refresh changes reset cadence, start of continuous playback resets idle history. Idle >1s resets; >1s during continuous observed playback remains in rolling sample when callback resumes; no recent callback shown explicitly. GUI >250ms and viewport hold diagnostics unchanged. No playback/geometry/raster policy change.
+- Added deterministic meter checks to engine_tests; real GUI checks on both exposed windows, scene/callback order, supersession, output reopen, hidden preview, no backfill. All previous tests retained; CTest11 and 615/625 GUI baseline. CI pending. Actual Windows consolidated physical test per roadmap, Mac PHASE09. Numeric performance targets remain, main untouched, no release.
+- Changed native/src/frame_meter.hpp, surface.hpp/cpp, main.cpp, native/tests/engine_tests.cpp, CMake version, package version/manifest and v2-native workflow artifact name. Prior verified source 172e7a8; prior docs-only checkpoint 67ad308. Next verify actual dual OS logs and update all documents with current source commit/run.

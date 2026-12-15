@@ -1,5 +1,6 @@
 #pragma once
 #include "layout.hpp"
+#include "frame_meter.hpp"
 #include <QQuickItem>
 #include <functional>
 #include <QMouseEvent>
@@ -10,6 +11,7 @@ class Surface final : public QQuickItem {
 public:
     explicit Surface(QQuickItem *parent=nullptr);
     void setSnapshot(SnapshotPtr value);
+    void setFrameMeter(std::shared_ptr<FrameMeter> meter){frameMeter_=std::move(meter);}
     void setPosition(double value);
     void setHideMarkers(bool hide){if(hideMarkers_!=hide){hideMarkers_=hide;update();}}
     void setOptions(bool enter,bool lead,bool flipX=false,bool flipY=false);
@@ -38,6 +40,7 @@ private:
     std::atomic<int> renderedRows_{0},renderedMarks_{0},reusedTextures_{0};
     std::function<void(double)> navigate_;std::function<bool()> allowed_;bool dragging_=false;double lastY_=0;
     SnapshotPtr snapshot_;
+    std::shared_ptr<FrameMeter> frameMeter_;
     double position_=0;
     bool enter_=false,lead_=true,flipX_=false,flipY_=false,hideMarkers_=false;
     QColor background_=Qt::black;
