@@ -84,12 +84,26 @@ int main(int argc,char **argv){
         config.insert("canvasWidth",0);config.insert("leadEnabled","false");config.insert("leadColor","url(file:///x)");config.insert("startOffsetPct",121);config.insert("endMode","invalid");
         l=legacy(legacyFile(config));lg=Geometry::fromJson(outputOf(l));
         check(l.ok()&&lg&&lg->canvasHeight==540&&lg->marginLeft==625&&lg->leadVisible&&lg->leadColor==defaults.leadColor&&lg->startMode=="lead"&&lg->endMode=="lead"&&l.diagnostic.contains("canvasWidth")&&l.diagnostic.contains("leadColor")&&l.diagnostic.contains("startOffsetPct")&&l.diagnostic.contains("endMode"),"legacy invalid fields warned and safe defaults");
+        // Regression: the HTML candidate must validate in the caller's
+        // schema, rather than rejecting valid v2 globals with the v1 writer.
+        const auto styled=QStringLiteral("가😀나");
+        const auto rich=styled.toUtf8()+QStringLiteral("\n\n--- [프롬프터 설정값] ---\n").toUtf8()+
+            QJsonDocument(QJsonObject{{"c",QJsonObject{{"leadPos",35}}},{"h",QStringLiteral("가<span style=\"color:#ff0000\">😀</span>나")},{"p",styled}}).toJson(QJsonDocument::Compact);
+        const auto oldRich=importLegacy(rich),newRich=legacy(rich);
+        check(oldRich.ok()&&newRich.ok()&&newRich.script.text==styled&&newRich.script.characterRuns.size()==1&&oldRich.script.characterRuns.size()==1,"v2 legacy rich candidate accepted with correct schema");
+        check(newRich.script.characterRuns[0].start==1&&newRich.script.characterRuns[0].length==2&&newRich.script.characterRuns[0].style==oldRich.script.characterRuns[0].style&&outputOf(newRich).value("leadPosition")==3500,"v2 legacy rich Unicode ranges and geometry preserved together");
+        check(encode(newRich.script,true,G).ok()&&!newRich.diagnostic.contains("HTML unsupported, unsafe or text mismatch"),"valid rich candidate not discarded");
+        const auto unsafe=styled.toUtf8()+QStringLiteral("\n\n--- [프롬프터 설정값] ---\n").toUtf8()+
+            QJsonDocument(QJsonObject{{"c",QJsonObject{{"leadPos",35}}},{"h",QStringLiteral("<script>bad</script>")},{"p",styled}}).toJson(QJsonDocument::Compact);
+        const auto rejected=legacy(unsafe);
+        check(rejected.ok()&&rejected.script.text==styled&&rejected.script.characterRuns.isEmpty()&&rejected.script.paragraphs.isEmpty()&&rejected.diagnostic.contains("unsafe")&&outputOf(rejected).value("leadPosition")==3500,"v2 unsafe HTML remains atomic fallback with valid geometry");
         check(argc==2,"real DOM fixtures path");
         QFile f(app.arguments().at(1));check(f.open(QIODevice::ReadOnly),"real DOM fixtures accessible");
         auto fixtures=QJsonDocument::fromJson(f.readAll());check(fixtures.isArray()&&fixtures.array().size()==5,"five actual browser writer fixtures");
         for(const auto &v:fixtures.array()){
             const auto bytes=v.toObject().value("txt").toString().toUtf8();
             const auto classic=importLegacy(bytes),modern=legacy(bytes);
+            std::cout<<"DOM_FIXTURE "<<v.toObject().value("name").toString().toStdString()<<" classic_runs="<<classic.script.characterRuns.size()<<" geometry_runs="<<modern.script.characterRuns.size()<<" classic_paragraphs="<<classic.script.paragraphs.size()<<" geometry_paragraphs="<<modern.script.paragraphs.size()<<"\n";
             check(classic.ok()&&modern.ok()&&modern.script.text==classic.script.text&&modern.script.characterRuns.size()==classic.script.characterRuns.size()&&modern.script.paragraphs.size()==classic.script.paragraphs.size(),"real writer geometry import retains body and style count");
             auto global=*modern.script.settings;global.remove("output");
             bool exact=global==*classic.script.settings;

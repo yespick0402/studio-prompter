@@ -614,7 +614,7 @@ public:
     LegacyHtml(const QString &h,const QString &b,double sc,const QJsonObject &s):html(h),body(b),scale(sc),settings(s){
         LegacyFrame root;root.row=s.value("rowFactor").toDouble();root.align=s.value("alignment").toString();stack.append(root);
     }
-    bool run(Script &out,QStringList &warnings){
+    bool run(Script &out,QStringList &warnings,OutputSchema schema){
         if(html.size()>16ll*1024*1024||!validUnicode(html))return false;
         rebuilt.reserve(body.size());
         while(pos<html.size()){
@@ -627,7 +627,7 @@ public:
         if(stack.size()!=1||rebuilt!=body)return false;
         finishPara(stack.back());
         Script candidate=out;candidate.characterRuns=std::move(runs);candidate.paragraphs=std::move(paras);
-        if(!rangesValid(candidate,int(body.size()),true)||!encode(candidate,true).ok())return false;
+        if(!rangesValid(candidate,int(body.size()),true)||!encode(candidate,true,schema).ok())return false;
         out=std::move(candidate);warnings.append(notices);return true;
     }
 };
@@ -698,7 +698,7 @@ DecodeResult importLegacy(const QByteArray &bytes,TextEncoding encoding,OutputSc
             if(legacyScalar(config.toObject().value("canvasWidth"),raw)&&raw>=1&&raw<=16384)width=raw;
             const auto html=meta.value("h").toString();
             LegacyHtml reader(html,body,960.0/width,settings);
-            if(!reader.run(d.script,warnings))warnings.append(QStringLiteral("legacy HTML unsupported, unsafe or text mismatch; positional styles not imported"));
+            if(!reader.run(d.script,warnings,schema))warnings.append(QStringLiteral("legacy HTML unsupported, unsafe or text mismatch; positional styles not imported"));
         }
     }
     d.diagnostic=warnings.join(QStringLiteral("; "));
