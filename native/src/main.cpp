@@ -563,7 +563,7 @@ class Lab final : public QWidget {
 public:
     explicit Lab(txt::OutputSchema schema=txt::OutputSchema::Geometry):storageSchema_(schema){
         if(schema==txt::OutputSchema::Geometry)outputGeometry_=output::Geometry{};
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.64"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.65"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *headerBar=new QWidget(this);headerBar->setObjectName("productHeader");
@@ -645,7 +645,8 @@ public:
         main->addWidget(mixed);
         auto *editorPane=new QWidget;editorPane->setObjectName("editorPane");
         auto *editorLayout=new QVBoxLayout(editorPane);editorLayout->setContentsMargins(0,0,0,0);editorLayout->setSpacing(4);
-        auto *editorOptions=new QHBoxLayout;editorOptions->setContentsMargins(8,3,8,3);
+        auto *editorHeader=new QWidget;editorHeader->setObjectName("editorPaneHeader");
+        auto *editorOptions=new QHBoxLayout(editorHeader);editorOptions->setContentsMargins(8,3,8,3);editorOptions->setSpacing(5);
         auto *editorTitle=new QLabel(QStringLiteral("대본 편집"));editorTitle->setObjectName("paneTitle");editorOptions->addWidget(editorTitle);editorOptions->addStretch();
         auto *findButton=new QPushButton(QStringLiteral("찾기 / 바꾸기"));findButton->setObjectName("showFind");editorOptions->addWidget(findButton);
         followEditorToggle_=new QCheckBox(QStringLiteral("재생 중 편집창 따라가기"));
@@ -654,7 +655,7 @@ public:
         editorOptions->addWidget(followEditorToggle_);
         auto *zoom=new QComboBox;zoom->setObjectName("editorZoom");zoom->setAccessibleName(QStringLiteral("편집창 확대"));zoom->setToolTip(QStringLiteral("편집창 표시 배율만 변경합니다. 송출 글자 크기와 대본 서식은 변경하지 않습니다."));
         for(int percent:{50,75,100,125,150,175,200})zoom->addItem(QString::number(percent)+"%",percent);
-        zoom->setCurrentIndex(2);editorOptions->addWidget(zoom);editorLayout->addLayout(editorOptions);
+        zoom->setCurrentIndex(2);editorOptions->addWidget(zoom);editorLayout->addWidget(editorHeader);
         split_=new QSplitter;split_->setObjectName("workspaceSplit");split_->setChildrenCollapsible(false);split_->setHandleWidth(7);main->addWidget(split_,1);
         editor_=new ScriptEdit;editor_->setAcceptRichText(false);
         QFont start=QApplication::font();start.setPixelSize(45);editor_->document()->setDefaultFont(start);
@@ -714,20 +715,31 @@ public:
         editorPane_=editorPane;split_->addWidget(editorPane_);
         previewPane_=new QWidget;previewPane_->setObjectName("previewPane");auto *previewLayout=new QVBoxLayout(previewPane_);
         previewLayout->setContentsMargins(0,0,0,0);previewLayout->setSpacing(4);
-        auto *previewHeader=new QHBoxLayout;previewHeader->setContentsMargins(8,3,8,3);previewHeader->setSpacing(5);
+        auto *previewHeaderBar=new QWidget;previewHeaderBar->setObjectName("previewPaneHeader");
+        auto *previewHeader=new QHBoxLayout(previewHeaderBar);previewHeader->setContentsMargins(8,3,8,3);previewHeader->setSpacing(5);
         auto *previewTitle=new QLabel(QStringLiteral("운영 프리뷰"));previewTitle->setObjectName("paneTitle");previewHeader->addWidget(previewTitle);previewHeader->addStretch();
-        previewLayout->addLayout(previewHeader);
+        previewLayout->addWidget(previewHeaderBar);
         auto *view=new QQuickWindow;view->setColor(QColor("#343a44"));previewWindow_=view;preview_=makeSurface(view);
         preview_->setNavigation([this](double delta){previewNavigate(delta);},[this]{return playback_.mode()==Playback::Mode::Paused;});attachMeter(view,preview_,previewMeter_);
         auto *container=QWidget::createWindowContainer(view);container->setMinimumWidth(180);container->setMinimumHeight(100);previewLayout->addWidget(container,1);
         split_->addWidget(previewPane_);split_->setStretchFactor(0,1);split_->setStretchFactor(1,1);split_->setSizes({600,600});
         timeline_=new QSlider(Qt::Horizontal);timeline_->setObjectName("timeline");timeline_->setRange(0,10000);
-        auto *timelineStyle=new TimelineStyle;timelineStyle->setParent(timeline_);timeline_->setStyle(timelineStyle);main->addWidget(timeline_);
-        auto *controls=new QHBoxLayout;controls->setSpacing(7);main->addLayout(controls);
-        play_=new QPushButton(QStringLiteral("재생"));play_->setProperty("primary",true);play_->setMinimumWidth(84);controls->addWidget(play_);
-        auto *zero=new QPushButton(QStringLiteral("처음"));controls->addWidget(zero);
-        speed_=new QSpinBox;speed_->setRange(0,100);speed_->setObjectName("speed");speed_->setValue(10);controls->addWidget(new QLabel(QStringLiteral("속도")));controls->addWidget(speed_);
-        auto *minus=new QPushButton("−");auto *plus=new QPushButton("+");controls->addWidget(minus);controls->addWidget(plus);
+        auto *timelineStyle=new TimelineStyle;timelineStyle->setParent(timeline_);timeline_->setStyle(timelineStyle);
+        auto *seekBar=new QWidget;seekBar->setObjectName("seekBar");
+        auto *seekRow=new QHBoxLayout(seekBar);seekRow->setContentsMargins(8,2,8,2);seekRow->setSpacing(8);
+        auto *seekTitle=new QLabel(QStringLiteral("진행 위치"));seekTitle->setObjectName("seekTitle");seekRow->addWidget(seekTitle);
+        timeline_->setAccessibleName(QStringLiteral("재생 위치"));seekRow->addWidget(timeline_,1);
+        progressLabel_=new QLabel(QStringLiteral("0%"));progressLabel_->setObjectName("progressPercent");progressLabel_->setAlignment(Qt::AlignRight|Qt::AlignVCenter);
+        progressLabel_->setFixedWidth(progressLabel_->fontMetrics().horizontalAdvance(QStringLiteral("100%"))+12);
+        seekRow->addWidget(progressLabel_);main->addWidget(seekBar);
+        auto *transport=new QWidget;transport->setObjectName("transportBar");
+        auto *controls=new QHBoxLayout(transport);controls->setContentsMargins(8,4,8,4);controls->setSpacing(6);main->addWidget(transport);
+        auto *zero=new QPushButton(QStringLiteral("처음"));zero->setObjectName("transportHome");zero->setAccessibleName(QStringLiteral("처음으로 이동"));controls->addWidget(zero);
+        play_=new QPushButton(QStringLiteral("재생"));play_->setObjectName("transportPlay");play_->setProperty("primary",true);play_->setFixedWidth(std::max(84,play_->fontMetrics().horizontalAdvance(QStringLiteral("재생"))+24));controls->addWidget(play_);
+        speed_=new QSpinBox;speed_->setRange(0,100);speed_->setObjectName("speed");speed_->setAccessibleName(QStringLiteral("재생 속도"));speed_->setValue(10);controls->addWidget(new QLabel(QStringLiteral("속도")));
+        auto *minus=new QPushButton("−");minus->setObjectName("transportSlower");minus->setAccessibleName(QStringLiteral("감속"));minus->setToolTip(QStringLiteral("감속"));
+        auto *plus=new QPushButton("+");plus->setObjectName("transportFaster");plus->setAccessibleName(QStringLiteral("가속"));plus->setToolTip(QStringLiteral("가속"));
+        controls->addWidget(minus);controls->addWidget(speed_);controls->addWidget(plus);
         auto *lead=new QCheckBox(QStringLiteral("리드선"));lead->setObjectName("lead");lead->setChecked(true);previewHeader->addWidget(lead);
         auto *enter=new QCheckBox(QStringLiteral("↵ Enter"));enter->setObjectName("enter");previewHeader->addWidget(enter);
         auto *mirror=new QCheckBox(QStringLiteral("좌우반전"));mirror->setObjectName("mirror");previewHeader->addWidget(mirror);
@@ -743,14 +755,33 @@ public:
         for(int i=0;i<3;++i){auto *b=new QPushButton(viewNames[i]);b->setObjectName(QString("viewMode%1").arg(i));b->setCheckable(true);viewModes_->addButton(b,i);controls->addWidget(b);}
         viewModes_->button(0)->setChecked(true);
         connect(viewModes_,&QButtonGroup::idClicked,this,[this](int mode){setWorkspaceMode(mode);});
-        readingTimes_=new QLabel;readingTimes_->setObjectName("readingTimes");readingTimes_->setTextFormat(Qt::PlainText);
-        // Changing timer text must never resize the embedded native preview.
-        // Reserve two lines at construction; do not let label size hints
-        // participate in horizontal or vertical window geometry.
-        readingTimes_->setWordWrap(false);
-        readingTimes_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
-        readingTimes_->setFixedHeight(2*readingTimes_->fontMetrics().lineSpacing()+6);
-        readingTimes_->setAlignment(Qt::AlignLeft|Qt::AlignVCenter);
+        readingTimes_=new QWidget;readingTimes_->setObjectName("readingTimes");
+        auto *readingLayout=new QVBoxLayout(readingTimes_);readingLayout->setContentsMargins(8,4,8,4);readingLayout->setSpacing(2);
+        auto *timeRow=new QHBoxLayout;timeRow->setSpacing(8);readingLayout->addLayout(timeRow);
+        const std::array<QString,4> names{QStringLiteral("전체 예상"),QStringLiteral("남은 예상"),QStringLiteral("실제 재생"),QStringLiteral("전체 경과")};
+        const std::array<QString,4> colors{"#95b5ed","#95b5ed","#72e5b2","#ffce81"};
+        // Reserve the maximum supported five-digit hour field, not just HH:MM:SS.
+        for(size_t i=0;i<names.size();++i){
+            auto *cell=new QWidget;cell->setObjectName("readingCell");
+            auto *column=new QVBoxLayout(cell);column->setContentsMargins(4,0,4,0);column->setSpacing(1);
+            readingTitles_[i]=new QLabel(names[i]);readingTitles_[i]->setObjectName(QStringLiteral("readingTitle%1").arg(int(i)));
+            readingTitles_[i]->setProperty("readingCaption",true);readingTitles_[i]->setAlignment(Qt::AlignCenter);
+            readingValues_[i]=new QLabel(QStringLiteral("00:00:00"));auto *value=readingValues_[i];
+            value->setObjectName(QStringLiteral("readingValue%1").arg(int(i)));value->setTextFormat(Qt::PlainText);
+            QFont numberFont=value->font();numberFont.setPixelSize(i<2?17:20);numberFont.setBold(true);numberFont.setStyleHint(QFont::Monospace);value->setFont(numberFont);
+            const auto fm=value->fontMetrics();int digitWidth=0;
+            for(int d=0;d<10;++d)digitWidth=std::max(digitWidth,fm.horizontalAdvance(QString::number(d)));
+            value->setFixedWidth(9*digitWidth+2*fm.horizontalAdvance(QStringLiteral(":"))+12);
+            value->setAlignment(Qt::AlignCenter);value->setStyleSheet(QStringLiteral("color:%1;").arg(colors[i]));
+            value->setAccessibleName(names[i]);column->addWidget(readingTitles_[i]);column->addWidget(value,0,Qt::AlignHCenter);
+            timeRow->addWidget(cell,1);
+        }
+        readingState_=new QLabel;readingState_->setObjectName("readingState");readingState_->setTextFormat(Qt::PlainText);
+        readingState_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
+        readingState_->setFixedHeight(readingState_->fontMetrics().lineSpacing()+4);
+        readingLayout->addWidget(readingState_);
+        readingTimes_->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);
+        readingTimes_->setFixedHeight(readingLayout->sizeHint().height()+2);
         readingTimes_->setToolTip(QStringLiteral("예상 시간: 현재 속도로 일정하게 이동한다고 가정한 값입니다. 0은 계산하지 않고 역방향은 처음까지 남은 시간을 표시합니다. 실제 재생은 정·역방향 재생 시간이며 정지·드래그·긴 멈춤은 제외합니다. 전체 경과에는 정지가 포함됩니다. 음성 측정이 아닙니다. 처음에서 시작해 수동 이동·대본 변경 없이 끝에 도달한 회차만 완주입니다."));
         main->addWidget(readingTimes_);
         auto *statusRow=new QHBoxLayout;main->addLayout(statusRow);
@@ -2869,10 +2900,14 @@ private:
         if(session.manual)state+=QStringLiteral(" · 수동 이동");
         if(session.changed)state+=QStringLiteral(" · 대본 변경");
         if(!ready)state+=QStringLiteral(" · 레이아웃 준비");
-        const auto line=QStringLiteral("전체 예상 %1   |   %2 %3   |   실제 재생 %4   |   전체 경과 %5\n%6")
-            .arg(readingDuration(estimates.total,true),estimates.reverse?QStringLiteral("처음까지"):QStringLiteral("남은 예상"),
-                 readingDuration(estimates.remaining,true),readingDuration(session.movingSeconds),readingDuration(session.elapsedSeconds),state);
-        if(readingTimes_->text()!=line)readingTimes_->setText(line);
+        const auto remainingTitle=estimates.reverse?QStringLiteral("처음까지"):QStringLiteral("남은 예상");
+        if(readingTitles_[1]->text()!=remainingTitle){readingTitles_[1]->setText(remainingTitle);readingValues_[1]->setAccessibleName(remainingTitle);}
+        const std::array<QString,4> values{readingDuration(estimates.total,true),readingDuration(estimates.remaining,true),
+            readingDuration(session.movingSeconds),readingDuration(session.elapsedSeconds)};
+        for(size_t i=0;i<values.size();++i)if(readingValues_[i]->text()!=values[i])readingValues_[i]->setText(values[i]);
+        if(readingState_->text()!=state){readingState_->setText(state);readingState_->setToolTip(state);}
+        const auto percent=QString::number(timeline_->value()/100)+QStringLiteral("%");
+        if(progressLabel_->text()!=percent)progressLabel_->setText(percent);
     }
     void refreshStatus(){
         refreshReadingTimes();
@@ -2949,7 +2984,9 @@ private:
         measure(4);timing_.observeStages(stages);
     }
     TickTiming timing_;double statusElapsed_=.10,metricsElapsed_=.25;
-    QLabel *readingTimes_=nullptr,*fileStatus_=nullptr,*recoveryStatus_=nullptr;std::optional<txt::FileStamp> activeFile_;QByteArray cleanDigest_;bool sourceProtected_=false;
+    QWidget *readingTimes_=nullptr;QLabel *readingState_=nullptr,*progressLabel_=nullptr;
+    std::array<QLabel*,4> readingTitles_{},readingValues_{};
+    QLabel *fileStatus_=nullptr,*recoveryStatus_=nullptr;std::optional<txt::FileStamp> activeFile_;QByteArray cleanDigest_;bool sourceProtected_=false;
     std::unique_ptr<txt::RecoveryStore> recovery_;QTimer recoveryTimer_;QString recoveryRoot_,recoveredHint_;
     quint64 recoveryRevision_=1,recoveryHandled_=0,recoveryWrites_=0;bool recoveryHasDraft_=false,recoveryCleanupPending_=false,recoveredDraft_=false;
     std::future<RecoveryJobResult> recoveryJob_;
@@ -3080,6 +3117,7 @@ int Lab::integration(QTextStream &log){
         auto *headerChrome=findChild<QWidget*>("productHeader");
         auto *formatChrome=findChild<QWidget*>("formatToolbar");
         auto *colorChrome=findChild<QWidget*>("colorActionToolbar");
+        check(findChild<QWidget*>("editorPaneHeader")->isVisible()&&findChild<QWidget*>("previewPaneHeader")->isVisible()&&findChild<QWidget*>("transportBar")->isAncestorOf(play_)&&findChild<QWidget*>("seekBar")->isAncestorOf(timeline_),"A-R3 native workspace and transport grouping");
         check(headerChrome&&formatChrome&&colorChrome&&headerChrome->isVisible()&&formatChrome->isVisible()&&colorChrome->isVisible(),"A-R3 named native toolbar chrome");
         check(headerChrome->isAncestorOf(button("output"))&&headerChrome->isAncestorOf(button("productSettings"))&&formatChrome->isAncestorOf(findChild<QCheckBox*>("bold"))&&formatChrome->isAncestorOf(findChild<QCheckBox*>("italic"))&&formatChrome->isAncestorOf(button("alignCenter")),"A-R3 actual file output and typography groups");
         check(colorChrome->isAncestorOf(button("color"))&&colorChrome->isAncestorOf(button("shade"))&&colorChrome->isAncestorOf(button("clearShade"))&&colorChrome->isAncestorOf(button("background"))&&colorChrome->isAncestorOf(button("insertMarker")),"A-R3 color group retains all original functional controls");
@@ -5314,23 +5352,34 @@ int Lab::integration(QTextStream &log){
                 readingTimes_->minimumHeight()==readingTimes_->maximumHeight();}),"reading time row reserves fixed height");
             const auto timeWindowSize=size();const auto timePreviewSize=previewWindow_->size();
             const auto timeLabelSize=readingTimes_->size();
-            check(readingTimes_&&readingTimes_->text().contains(QStringLiteral("전체 예상"))&&
-                readingTimes_->text().contains(QStringLiteral("측정 대기"))&&!readingTimes_->text().contains("--:--:--"),"reading time label current geometry estimate");
+            check(readingTimes_&&readingTitles_[0]->text()==QStringLiteral("전체 예상")&&
+                readingState_->text().contains(QStringLiteral("측정 대기"))&&readingValues_[0]->text()!="--:--:--"&&readingValues_[1]->text()!="--:--:--","reading time label current geometry estimate");
+            const std::array<QString,4> expectedColors{"#95b5ed","#95b5ed","#72e5b2","#ffce81"};
+            std::array<QSize,4> timeValueSizes;
+            for(size_t i=0;i<4;++i){
+                auto *v=readingValues_[i];timeValueSizes[i]=v->size();
+                check(v->isVisible()&&v->minimumWidth()==v->maximumWidth()&&v->styleSheet()==QStringLiteral("color:%1;").arg(expectedColors[i])&&v->accessibleName()==readingTitles_[i]->text(),"reading clock fixed width color and accessible label");
+                const auto prior=v->text();v->setText(readingDuration(359999999.0));QCoreApplication::processEvents(QEventLoop::AllEvents,10);
+                check(v->size()==timeValueSizes[i]&&v->fontMetrics().horizontalAdvance(v->text())<=v->contentsRect().width(),"maximum supported duration fits clock without resizing");
+                v->setText(prior);
+            }
+            check(readingValues_[2]->font().pixelSize()>readingValues_[0]->font().pixelSize()&&readingValues_[3]->font().pixelSize()>readingValues_[1]->font().pixelSize(),"actual and elapsed clocks emphasized");
             play_->click();playback_.advance(.1);play_->click();playback_.advance(.1);
             refreshReadingTimes();
             check(playback_.reading().started&&playback_.reading().fromStart&&playback_.reading().movingSeconds>=.09&&
-                playback_.reading().elapsedSeconds>playback_.reading().movingSeconds&&readingTimes_->text().contains(QStringLiteral("일시정지")),"actual play/pause controls and elapsed label");
+                playback_.reading().elapsedSeconds>playback_.reading().movingSeconds&&readingState_->text().contains(QStringLiteral("일시정지")),"actual play/pause controls and elapsed label");
             speed_->setValue(0);refreshReadingTimes();
-            check(readingTimes_->text().contains(QStringLiteral("속도 0"))&&readingTimes_->text().contains("--:--:--"),"zero speed label unavailable");
+            check(readingState_->text().contains(QStringLiteral("속도 0"))&&readingValues_[0]->text()=="--:--:--"&&readingValues_[1]->text()=="--:--:--","zero speed label unavailable");
             timeline_->setValue(5000);refreshReadingTimes();
-            check(playback_.reading().manual&&readingTimes_->text().contains(QStringLiteral("수동 이동")),"actual timeline movement marks partial session");
+            check(playback_.reading().manual&&readingState_->text().contains(QStringLiteral("수동 이동")),"actual timeline movement marks partial session");
             playback_.protectedDecrease(2);refreshReadingTimes();
-            check(readingTimes_->text().contains(QStringLiteral("처음까지"))&&readingTimes_->text().contains(QStringLiteral("역재생")),"reverse estimate label");
+            check(readingTitles_[1]->text()==QStringLiteral("처음까지")&&readingState_->text().contains(QStringLiteral("역재생")),"reverse estimate label");
             QCoreApplication::processEvents(QEventLoop::AllEvents,50);
             check(size()==timeWindowSize&&previewWindow_->size()==timePreviewSize&&readingTimes_->size()==timeLabelSize,
                 "reading status changes cannot resize native preview or main window");
-            goStart();check(!playback_.reading().started&&readingTimes_->text().contains(QStringLiteral("측정 대기")),"start control resets reading record");
-            log<<"READING_TIME_UI_PASS estimate=1 play_pause=1 zero=1 manual=1 reverse=1 reset=1\n";log.flush();
+            goStart();check(!playback_.reading().started&&readingState_->text().contains(QStringLiteral("측정 대기")),"start control resets reading record");
+            for(size_t i=0;i<4;++i)check(readingValues_[i]->size()==timeValueSizes[i],"reading clock geometry stable over all state changes");
+            log<<"READING_TIME_UI_PASS estimate=1 play_pause=1 zero=1 manual=1 reverse=1 reset=1\n";log<<"UI_TRANSPORT_PASS clocks=4 colors=1 fixed_geometry=1 emphasis=1\n";log.flush();
         }
         // Destructor cancels and joins in-flight worker; CI process exit is the final check.
         editor_->setPlainText(text+" FINAL");startLayout();
@@ -5365,6 +5414,9 @@ QLabel#productBrand { color:#edf0f5; font-weight:700; }
 QLabel#fileStatus,QLabel#testNotice { color:#c4aa80; }
 QLabel#paneTitle { color:#e8e9ec; font-weight:600; }
 QWidget#editorPane,QWidget#previewPane { background:#202329; }
+QWidget#editorPaneHeader,QWidget#previewPaneHeader,QWidget#seekBar,QWidget#transportBar,QWidget#readingTimes { background:#1b1e24; border:1px solid #343943; border-radius:5px; }
+QLabel[readingCaption="true"],QLabel#seekTitle,QLabel#progressPercent,QLabel#readingState { color:#bac7d8; }
+QWidget#readingCell { background:#22252c; border-radius:4px; }
 QTextEdit#scriptEditor { background:#202329; border:1px solid #363a42; selection-background-color:#397abd; }
 QSplitter::handle { background:#30343c; }
 QSplitter::handle:hover { background:#5b9de1; }
