@@ -47,4 +47,8 @@ DecodeResult decode(const QByteArray &bytes,bool forcePlain=false,TextEncoding e
 // Explicit legacy conversion, separate from native routing. Does not mutate files.
 DecodeResult importLegacy(const QByteArray &bytes,TextEncoding encoding=TextEncoding::Unicode,OutputSchema schema=OutputSchema::Classic);
 EncodeResult encode(const Script &script,bool includeSettings,OutputSchema schema=OutputSchema::Classic);
+// External human-editable v3 codec. Explicit opt-in until live file integration.
+EncodeResult encodeEditable(const Script &script);
+DecodeResult decodeEditable(const QByteArray &bytes);
+
 }

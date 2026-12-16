@@ -102,6 +102,46 @@ int main(int argc,char **argv){
         auto kl=importLegacy(legacy,TextEncoding::EUCKR);
         check(kl.kind==Kind::LegacyConverted&&kl.script.text==QStringLiteral("한글")&&encode(kl.script,true).ok(),"EUC-KR legacy envelope converted");
 
+
+        // Editable external format is isolated from canonical recovery bytes.
+        auto es=s;es.settings->insert("output",defaultSettings(OutputSchema::Geometry).value("output"));
+        auto g=es.settings->value("output").toObject();g.insert("marginLeft",1234);g.insert("leadThicknessHalfPx",3);g.insert("startMode","custom");g.insert("startPosition",11789);es.settings->insert("output",g);
+        auto df=es.settings->value("defaultStyle").toObject();df.insert("fontFamilies",QJsonArray{QStringLiteral("맑은 고딕")});es.settings->insert("defaultStyle",df);
+        const auto canonical=encode(es,true,OutputSchema::Geometry);
+        auto editable=encodeEditable(es);check(editable.ok(),"editable encode");
+        check(editable.bytes.contains(QStringLiteral("글꼴 = 맑은 고딕").toUtf8())&&editable.bytes.contains(QStringLiteral("왼쪽 여백 (%) = 12.34").toUtf8()),"editable Korean labels and exact percentage units");
+        auto ed=decodeEditable(editable.bytes);
+        check(ed.kind==Kind::Native&&encode(ed.script,true,OutputSchema::Geometry).bytes==canonical.bytes,"editable lossless all settings and ranges");
+        check(encodeEditable(ed.script).bytes==editable.bytes,"editable deterministic re-encode");
+        auto changed=mutate(editable.bytes,QStringLiteral("글자 크기 = 45").toUtf8(),QStringLiteral("글자 크기 = 55").toUtf8());
+        changed=mutate(changed,QStringLiteral("왼쪽 여백 (%) = 12.34").toUtf8(),QStringLiteral("왼쪽 여백 (%) = 20").toUtf8());
+        auto ec=decodeEditable(changed);
+        check(ec.kind==Kind::Native&&ec.script.settings->value("defaultStyle").toObject().value("fontSize").toInt()==55&&ec.script.settings->value("output").toObject().value("marginLeft").toInt()==2000&&ec.script.characterRuns.size()==2,"manual global setting edits preserve positional styles");
+        auto bodyEdited=decodeEditable(QByteArray("changed\n")+editable.bytes);
+        check(bodyEdited.kind==Kind::EditedBody&&bodyEdited.script.characterRuns.isEmpty()&&bodyEdited.script.paragraphs.isEmpty()&&bodyEdited.script.settings==es.settings,"editable body edit discards stale ranges");
+        auto editableCrlf=editable.bytes;editableCrlf.replace("\n","\r\n");
+        check(decodeEditable(QByteArray::fromHex("efbbbf")+editableCrlf).kind==Kind::Native,"editable BOM CRLF");
+        for(const auto &pair:QVector<QPair<QString,QString>>{
+            {QStringLiteral("형식 버전 = 3"),QStringLiteral("형식 버전 = 4")},
+            {QStringLiteral("글자 크기 = 45"),QStringLiteral("글자 크기 = 999")},
+            {QStringLiteral("글자 크기 = 45"),QStringLiteral("글자 크기 = 45\n글자 크기 = 45")},
+            {QStringLiteral("글자 크기 = 45"),QStringLiteral("알 수 없는 키 = 45")},
+            {QStringLiteral("왼쪽 여백 (%) = 12.34"),QStringLiteral("왼쪽 여백 (%) = 12.345")},
+            {QStringLiteral("리드선 두께 (px) = 1.5"),QStringLiteral("리드선 두께 (px) = 1.3")},
+            {QStringLiteral("[부분 서식 2]"),QStringLiteral("[부분 서식 1]")},
+            {QStringLiteral("글꼴 = 맑은 고딕"),QStringLiteral("글꼴 = [1]")},
+            {QStringLiteral("기울임 = 사용 안 함"),QStringLiteral("기울임 = 실행")}}){
+            check(!decodeEditable(mutate(editable.bytes,pair.first.toUtf8(),pair.second.toUtf8())).ok(),"editable rejects invalid or duplicate field/section");
+        }
+        check(!decodeEditable(editable.bytes+"extra").ok()&&!decodeEditable(editable.bytes.left(editable.bytes.size()-10)).ok(),"editable rejects extra suffix and truncated footer");
+        auto edge=es;auto edgeStyle=df;edgeStyle.insert("fontFamilies",QJsonArray{QStringLiteral(" [이름] "),QStringLiteral("a\"b\\c")});edge.settings->insert("defaultStyle",edgeStyle);
+        auto edgeBytes=encodeEditable(edge);auto edgeResult=decodeEditable(edgeBytes.bytes);
+        check(edgeBytes.ok()&&edgeResult.kind==Kind::Native&&edgeResult.script.settings==edge.settings,"editable escaped and fallback font names");
+        Script big;big.text=QString(100000,u'가');big.settings=defaultSettings(OutputSchema::Geometry);
+        auto bigBytes=encodeEditable(big);check(bigBytes.ok()&&decodeEditable(bigBytes.bytes).script.text==big.text,"editable 100k exact body");
+        check(encode(es,true,OutputSchema::Geometry).bytes==canonical.bytes&&decode(canonical.bytes,false,TextEncoding::Unicode,OutputSchema::Geometry).kind==Kind::Native,"canonical codec unchanged");
+        std::cout<<"EDITABLE_TXT_CORE_PASS roundtrip=1 manual=1 body_guard=1 strict=1 canonical=1 live=pending\n";
+
         std::cout<<"TXT_CODEC_TESTS_PASS checks="<<checks<<"\n";return 0;
     }catch(const std::exception &e){std::cerr<<"TXT_CODEC_FAIL "<<e.what()<<"\n";return 1;}
 }

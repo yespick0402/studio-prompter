@@ -736,4 +736,202 @@ EncodeResult encode(const Script &s,bool includeSettings,OutputSchema schema){
     if(out.size()>MaxFileBytes)return {{},QStringLiteral("encoded file exceeds limit")};
     return {std::move(out),{}};
 }
+
+namespace {
+const QString EditableMarker=QStringLiteral("\n\n--- [STUDIO_PROMPTER_EDITABLE_V3] ---\n");
+const QString EditableEnd=QStringLiteral("\n--- [STUDIO_PROMPTER_EDITABLE_END] ---");
+struct Field { const char *key; const char *label; char type; };
+using Fields=QVector<Field>;
+const Fields &styleFields(){
+    static const Fields f{{"fontFamilies","글꼴",'f'},{"fontSize","글자 크기",'n'},{"sizeUnit","글자 크기 단위",'s'},
+        {"weight","글자 굵기 (100~900)",'n'},{"spacing","자간",'n'},{"spacingType","자간 방식",'t'},
+        {"italic","기울임",'b'},{"underline","밑줄",'b'},{"strike","취소선",'b'},
+        {"foreground","글자 색상",'c'},{"highlight","글자 음영",'c'}};
+    return f;
+}
+const Fields &infoFields(){static const Fields f{{"version","형식 버전",'n'},{"textUtf16Length","본문 길이 (UTF-16)",'n'},{"textSha256","본문 확인값 (자동)",'s'}};return f;}
+const Fields &globalFields(){static const Fields f{{"rowFactor","행간 (배)",'n'},{"blankFactor","빈 줄 간격 (배)",'n'},{"alignment","정렬",'a'},{"background","배경 색상",'c'}};return f;}
+const Fields &geometryFields(){static const Fields f{
+    {"canvasHeight","기준 화면 높이 (너비 960)",'n'},
+    {"marginLeft","왼쪽 여백 (%)",'p'},{"marginRight","오른쪽 여백 (%)",'p'},
+    {"marginTop","위쪽 여백 (%)",'p'},{"marginBottom","아래쪽 여백 (%)",'p'},
+    {"leadPosition","리드선 위치 (%)",'p'},{"leadVisible","리드선 표시",'b'},{"leadColor","리드선 색상",'c'},
+    {"leadOpacity","리드선 불투명도 (%)",'n'},{"leadThicknessHalfPx","리드선 두께 (px)",'h'},
+    {"startMode","시작 방식",'m'},{"startPosition","시작 위치 (%)",'p'},{"endMode","종료 방식",'m'}};return f;}
+const Fields &runFields(){static const Fields f=[](){Fields x{{"start","시작 위치 (UTF-16, 0부터)",'n'},{"length","길이 (UTF-16)",'n'}};x+=styleFields();return x;}();return f;}
+const Fields &paraFields(){static const Fields f{{"index","문단 번호 (0부터)",'n'},{"rowFactor","행간 (배)",'n'},{"alignment","정렬",'a'}};return f;}
+QString scalarJson(const QJsonValue &v){
+    auto b=QJsonDocument(QJsonArray{v}).toJson(QJsonDocument::Compact);
+    return QString::fromUtf8(b.mid(1,b.size()-2));
+}
+QString fieldText(const QJsonValue &v,char type){
+    if(type=='n')return scalarJson(v);
+    if(type=='p')return QString::number(v.toInt()/100.0,'f',2);
+    if(type=='h')return QString::number(v.toInt()/2.0,'f',1);
+    if(type=='b')return v.toBool()?QStringLiteral("사용"):QStringLiteral("사용 안 함");
+    if(type=='c'&&v.isNull())return QStringLiteral("없음");
+    if(type=='a')return v=="left"?QStringLiteral("왼쪽"):v=="center"?QStringLiteral("가운데"):QStringLiteral("오른쪽");
+    if(type=='t')return v=="absolute"?QStringLiteral("고정"):QStringLiteral("비율");
+    if(type=='m')return v=="lead"?QStringLiteral("리드선"):v=="custom"?QStringLiteral("직접 지정"):QStringLiteral("화면 위쪽");
+    if(type=='f'){
+        const auto a=v.toArray();
+        if(a.size()==1){
+            const auto name=a.at(0).toString();
+            bool safe=name==name.trimmed()&&!name.startsWith(u'[');
+            for(auto ch:name)if(ch.unicode()<32||ch.unicode()==0x7f||ch.unicode()==0x2028||ch.unicode()==0x2029)safe=false;
+            if(safe)return name;
+        }
+        return QString::fromUtf8(QJsonDocument(a).toJson(QJsonDocument::Compact));
+    }
+    return v.toString();
+}
+bool fieldValue(const QString &s,char type,QJsonValue &v){
+    if(s.isEmpty())return false;
+    if(type=='n'){
+        QJsonParseError e;const auto d=QJsonDocument::fromJson((QStringLiteral("[")+s+QStringLiteral("]")).toUtf8(),&e);
+        if(e.error!=QJsonParseError::NoError||!d.isArray()||d.array().size()!=1||!d.array().at(0).isDouble())return false;
+        v=d.array().at(0);return true;
+    }
+    if(type=='p'||type=='h'){
+        // Parse decimal fractions exactly; no rounding or silent clamping.
+        static const QRegularExpression re(QStringLiteral(R"(^([0-9]{1,5})(?:\.([0-9]{1,2}))?$)"));
+        const auto m=re.match(s);if(!m.hasMatch())return false;
+        const int fraction=m.captured(2).leftJustified(2,u'0').toInt();
+        const int hundred=m.captured(1).toInt()*100+fraction;
+        if(type=='h'&&hundred%50!=0)return false;
+        v=type=='p'?hundred:hundred/50;return true;
+    }
+    if(type=='b'){
+        if(s==QStringLiteral("사용"))v=true;else if(s==QStringLiteral("사용 안 함"))v=false;else return false;return true;
+    }
+    if(type=='c'){
+        if(s==QStringLiteral("없음"))v=QJsonValue(QJsonValue::Null);
+        else if(s.size()==7&&s.startsWith(u'#'))v=QStringLiteral("#FF")+s.mid(1);
+        else v=s;
+        return true;
+    }
+    if(type=='a'){
+        if(s==QStringLiteral("왼쪽"))v=QStringLiteral("left");else if(s==QStringLiteral("가운데"))v=QStringLiteral("center");else if(s==QStringLiteral("오른쪽"))v=QStringLiteral("right");else return false;return true;
+    }
+    if(type=='t'){
+        if(s==QStringLiteral("고정"))v=QStringLiteral("absolute");else if(s==QStringLiteral("비율"))v=QStringLiteral("percentage");else return false;return true;
+    }
+    if(type=='m'){
+        if(s==QStringLiteral("리드선"))v=QStringLiteral("lead");else if(s==QStringLiteral("직접 지정"))v=QStringLiteral("custom");else if(s==QStringLiteral("화면 위쪽"))v=QStringLiteral("top");else return false;return true;
+    }
+    if(type=='f'){
+        if(!s.startsWith(u'[')){v=QJsonArray{s};return true;}
+        QJsonObject o;QString why;
+        if(!readStrictJsonObject((QStringLiteral("{\"fonts\":")+s+QStringLiteral("}")).toUtf8(),o,why)||!o.value("fonts").isArray()||o.size()!=1)return false;
+        v=o.value("fonts");return true;
+    }
+    v=s;return true;
+}
+QString sectionName(const char *label,int index=0){
+    return QStringLiteral("[")+QString::fromUtf8(label)+(index?QStringLiteral(" ")+QString::number(index):QString())+QStringLiteral("]");
+}
+void writeSection(QString &out,const QString &name,const QJsonObject &obj,const Fields &fields){
+    out+=name+u'\n';
+    for(const auto &f:fields)if(obj.contains(QLatin1String(f.key)))
+        out+=QString::fromUtf8(f.label)+QStringLiteral(" = ")+fieldText(obj.value(QLatin1String(f.key)),f.type)+u'\n';
+}
+class EditableReader {
+    const QString &s; qsizetype p=0;
+public:
+    explicit EditableReader(const QString &text):s(text){}
+    bool done()const{return p==s.size();}
+    QString peek()const{
+        if(done())return {};
+        auto end=s.indexOf(u'\n',p);if(end<0)end=s.size();
+        if(end-p>32768)return {};
+        return s.mid(p,end-p).trimmed();
+    }
+    void advance(){auto end=s.indexOf(u'\n',p);p=end<0?s.size():end+1;}
+    bool section(const QString &name,const Fields &fields,QJsonObject &out){
+        if(peek()!=name)return false;
+        advance();out={};
+        while(!done()){
+            const auto line=peek();if(line.isEmpty())return false;
+            if(line.startsWith(u'['))break;
+            const auto equal=line.indexOf(u'=');if(equal<=0)return false;
+            const auto key=line.left(equal).trimmed(),val=line.mid(equal+1).trimmed();
+            const Field *field=nullptr;
+            for(const auto &f:fields)if(key==QString::fromUtf8(f.label)){field=&f;break;}
+            if(!field||out.contains(QLatin1String(field->key)))return false;
+            QJsonValue value;if(!fieldValue(val,field->type,value))return false;
+            out.insert(QLatin1String(field->key),value);advance();
+        }
+        return true;
+    }
+};
+}
+EncodeResult encodeEditable(const Script &s){
+    // Use the same complete portable schema and range validation as the
+    // canonical internal encoder. Recovery, preset and dirty-state bytes do not change.
+    if(!bodyValid(s.text)||!s.settings||!settingsValidV2(*s.settings)||!rangesValid(s,int(s.text.size()),true))
+        return {{},QStringLiteral("invalid editable settings or style ranges")};
+    QString meta;
+    writeSection(meta,sectionName("문서 정보"),QJsonObject{{"version",3},{"textUtf16Length",int(s.text.size())},{"textSha256",hash(s.text)}},infoFields());
+    writeSection(meta,sectionName("기본 서식"),s.settings->value("defaultStyle").toObject(),styleFields());
+    writeSection(meta,sectionName("문단 기본값"),*s.settings,globalFields());
+    writeSection(meta,sectionName("송출 설정"),s.settings->value("output").toObject(),geometryFields());
+    int index=0;
+    for(const auto &r:s.characterRuns){
+        auto o=r.style;o.insert("start",r.start);o.insert("length",r.length);
+        writeSection(meta,sectionName("부분 서식",++index),o,runFields());
+        if(meta.size()>MaxFileBytes)return {{},QStringLiteral("editable file exceeds limit")};
+    }
+    index=0;
+    for(const auto &p:s.paragraphs){
+        auto o=p.style;o.insert("index",p.index);++index;
+        writeSection(meta,sectionName("문단 서식",index),o,paraFields());
+        if(o.contains("initialStyle"))writeSection(meta,sectionName("문단 시작 서식",index),o.value("initialStyle").toObject(),styleFields());
+        if(meta.size()>MaxFileBytes)return {{},QStringLiteral("editable file exceeds limit")};
+    }
+    meta.chop(1);
+    auto bytes=s.text.toUtf8()+EditableMarker.toUtf8()+meta.toUtf8()+EditableEnd.toUtf8()+"\n";
+    if(bytes.size()>MaxFileBytes)return {{},QStringLiteral("editable file exceeds limit")};
+    return {std::move(bytes),{}};
+}
+DecodeResult decodeEditable(const QByteArray &bytes){
+    QString s;if(!readUnicode(bytes,s,TextEncoding::Unicode))return failure(QStringLiteral("invalid editable Unicode or file size"));
+    const auto pos=s.lastIndexOf(EditableMarker);
+    auto end=s.size();if(s.endsWith(u'\n'))--end;
+    if(pos<0||end<EditableEnd.size()||s.mid(end-EditableEnd.size(),EditableEnd.size())!=EditableEnd)
+        return failure(QStringLiteral("missing editable metadata boundary"));
+    const auto start=pos+EditableMarker.size();end-=EditableEnd.size();
+    if(end<start||!bodyValid(s.left(pos)))return failure(QStringLiteral("invalid editable body or boundary"));
+    const auto meta=s.mid(start,end-start);
+    EditableReader reader(meta);QJsonObject info,style,global,geometry;
+    if(!reader.section(sectionName("문서 정보"),infoFields(),info)||
+       !reader.section(sectionName("기본 서식"),styleFields(),style)||
+       !reader.section(sectionName("문단 기본값"),globalFields(),global)||
+       !reader.section(sectionName("송출 설정"),geometryFields(),geometry)||
+       info.size()!=3||!number(info.value("version"),3,3,true)||!number(info.value("textUtf16Length"),0,MaxTextUnits,true))
+        return failure(QStringLiteral("invalid editable sections or version"));
+    const int n=info.value("textUtf16Length").toInt();
+    global.insert("defaultStyle",style);global.insert("output",geometry);
+    QJsonArray runs,paras;
+    for(int i=1;!reader.done()&&reader.peek()==sectionName("부분 서식",i);++i){
+        QJsonObject o;if(i>n||!reader.section(sectionName("부분 서식",i),runFields(),o))return failure(QStringLiteral("invalid editable run"));
+        const auto startValue=o.take("start"),length=o.take("length");
+        runs.append(QJsonObject{{"start",startValue},{"length",length},{"style",o}});
+    }
+    for(int i=1;!reader.done()&&reader.peek()==sectionName("문단 서식",i);++i){
+        QJsonObject o;if(i>n+1||!reader.section(sectionName("문단 서식",i),paraFields(),o))return failure(QStringLiteral("invalid editable paragraph"));
+        const auto index=o.take("index");
+        if(!reader.done()&&reader.peek()==sectionName("문단 시작 서식",i)){
+            QJsonObject initial;if(!reader.section(sectionName("문단 시작 서식",i),styleFields(),initial))return failure(QStringLiteral("invalid editable initial style"));
+            o.insert("initialStyle",initial);
+        }
+        paras.append(QJsonObject{{"index",index},{"style",o}});
+    }
+    if(!reader.done())return failure(QStringLiteral("unexpected or duplicate editable section"));
+    const QJsonObject root{{"format","studio-prompter-script"},{"version",2},{"textUtf16Length",info.value("textUtf16Length")},
+        {"textSha256",info.value("textSha256")},{"settings",global},{"characterRuns",runs},{"paragraphs",paras}};
+    // Reuse the exact legacy native validator, including stored body digest,
+    // Unicode boundaries and the EditedBody review path. No executable interpretation.
+    return native(s.left(pos),QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact)),OutputSchema::Geometry);
+}
+
 }

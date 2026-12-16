@@ -1,4 +1,4 @@
-Studio Prompter PRO 2.0 — ENGINE LAB v0.5.60 (PHASE 07-02C1)
+Studio Prompter PRO 2.0 — ENGINE LAB v0.5.61 (PHASE 07-02C1)
 핵심 엔진 시험 전용. 실제 방송 및 업무 대본 사용 금지. 정식 배포 아님.
 Windows x64: ZIP 전체를 풀고 PrompterEngineLab.exe 실행. DLL과 platforms 폴더를 분리하지 마십시오. Qt/개발 환경 설치 불필요. Microsoft Visual C++ v14 x64 런타임이 없는 PC는 Microsoft 공식 재배포 패키지 설치 필요: https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist
 macOS: Apple Silicon, macOS 14.4 이상. ZIP 전체를 풀고 PrompterEngineLab.app 실행. ad-hoc 서명(Developer ID/공증 없음). Gatekeeper 경고가 발생할 수 있으며 시스템 보안 기능 전체 해제 금지.
@@ -148,8 +148,8 @@ PHASE 07-03-R3: roll back R2 text/marker layering and base crop-origin reuse cha
 
 PHASE 07-03-R4: paint-only device-aligned lead rectangle in item coordinates, whole physical pixels within canvas, one-pixel minimum for a visible clipped subpixel line. Stored half-pixel thickness, logical lead/start/end, opacity, mirroring and text pipeline unchanged. Test Mac 592x298 fractional preview, standard output, Retina, custom mirror, edge and invalid geometry; exact two-position and return-to-start captures. Both OS CI pending.
 
-PRE-PHASE08-F1 v0.5.60: new/save-as/plain export suggests local yyyyMMdd_HHmmss_first line.txt, safe basename, editable dialog, ordinary Save retains bound path. Zero-width marker projection core only (live renderer unchanged until next gate). Human-readable TXT metadata pending. See docs/v2/PRE_PHASE08_FEEDBACK_PLAN.md.
+PRE-PHASE08-F1 v0.5.61: new/save-as/plain export suggests local yyyyMMdd_HHmmss_first line.txt, safe basename, editable dialog, ordinary Save retains bound path. Zero-width marker projection core only (live renderer unchanged until next gate). Human-readable TXT metadata pending. See docs/v2/PRE_PHASE08_FEEDBACK_PLAN.md.
 
-PRE-PHASE08-F2A v0.5.60: opt-in zero-width reading geometry in shared layout, staged raster, source row intervals, jumpable marker-only row, bounded annotation label metadata, native 2x glyph reconstruction and reuse tests. Live activation/annotation renderer/insertion policy deferred F2B after CI; existing live marker behavior unchanged.
+PRE-PHASE08-F2A v0.5.61: opt-in zero-width reading geometry in shared layout, staged raster, source row intervals, jumpable marker-only row, bounded annotation label metadata, native 2x glyph reconstruction and reuse tests. Live activation/annotation renderer/insertion policy deferred F2B after CI; existing live marker behavior unchanged.
 
-PRE-PHASE08-F2B v0.5.60: live zero-width body layout, marker annotations in existing gutter (elided/omitted if insufficient), body-safe insertion, exact actual native pixel comparison left/center/right and number jump/undo/visibility. Source TXT unchanged. Physical retest pending.
+PRE-PHASE08-F2B v0.5.61: live zero-width body layout, marker annotations in existing gutter (elided/omitted if insufficient), body-safe insertion, exact actual native pixel comparison left/center/right and number jump/undo/visibility. Source TXT unchanged. Physical retest pending.
