@@ -2,9 +2,9 @@
 2026-12-16 KST
 
 ## Current checkpoint — authoritative
-- Latest update: PHASE08-02A v0.5.67 accepted both OS; 08-02B v0.5.68 candidate CI pending.
-- Last accepted executable v0.5.67 source 9ba3a8dc54d741a7eab40d47863e39c3db4df832 run 49918714293 success; CTest12/12 both, GUI800/810.
-- Current task: validate 08-02B v0.5.68 dual OS, then 08-03A. A-R3 approved; main unchanged.
+- Latest update: PHASE08-02B v0.5.68 accepted both OS; next PHASE08-03A history storage engine.
+- Last accepted executable v0.5.68 source 26ea5c39fa4907083412e4abc2763411787d511b run 49921357673 success; CTest12/12 both, GUI812/822.
+- Current task: implement PHASE08-03A history value/store, then dual OS CI. A-R3 approved; main unchanged.
 
 ## Previous checkpoint — historical; see latest 06-04D entry
 - v2-development only; main legacy v1.2.7 untouched. C++/Qt 6.12.1/CMake; Public and GitHub-hosted runners unchanged; no release.
@@ -536,3 +536,8 @@ Direct GitHub connector analysis, source changes, tests, docs, version consisten
 - Add real button/selection regression for whole, partial, empty, boundary, reverse, mixed and active state, undo/redo and full selection; extend existing exact render/TXT roundtrip fixture with actual toolbar alignment, verify snapshot and restored paragraphs. Existing tests retained. Candidate v0.5.68 pending both hosted OS CI; next 08-03A history store only after dual pass. No main/release changes.
 
 - Candidate source `26ea5c39fa4907083412e4abc2763411787d511b`, [CI run 49921357673](https://github.com/yespick0402/studio-prompter/actions/runs/49921357673) observed in progress. Verify both OS, UI_ALIGNMENT_PASS, TXT/renderer roundtrip and package before 08-03A. No user installation required at this point.
+
+
+## PHASE08-02B accepted / next PHASE08-03A (2026-12-17 KST)
+- User reports Success and requests new-chat handoff. Independently verified [run 49921357673](https://github.com/yespick0402/studio-prompter/actions/runs/49921357673), pinned source 26ea5c39fa4907083412e4abc2763411787d511b, all four jobs completed success. Windows153861095777 CTest12/12 GUI812, Mac153861095761 CTest12/12 GUI822; both UI_COLOR_PICKER_PASS, UI_ALIGNMENT_PASS whole/partial/empty/boundary/reverse/mixed/undo_redo, actual selected alignment published to both surfaces, native TXT reopen alignment pass, PACKAGE_INTEGRATION_PASS. Source and legacy fixtures passed. Last accepted executable v0.5.68. PHASE08 four of eight substeps accepted. No further executable source change in this handoff.
+- Next 08-03A: implement local playback history value/store engine, bounded last 500 records, no script body or full file path, filename/title, start datetime, initial estimate (nullable), actual moving and total elapsed, status completed/partial/abandoned. Preserve existing Playback::ReadingSession and measurement rules, no duplicate session record, no record for pause alone. Plan lifecycle finalization on completion/reset/confirmed replacement/normal quit; if lifecycle wiring is split into 08-03B, document exact gate and do not claim live history until connected. 08-03B actual history UI/filter/delete (single/multiple/all confirmation) and remaining lifecycle integration, independent of TXT and presets. Use atomic local storage and isolated tests, fail safely without affecting playback or existing files. Keep A-R3 and all approved features, physical Windows fullscreen/multi-monitor, macOS physical and long-run gates pending. Main/release unchanged; keep public repo and dual hosted CI.

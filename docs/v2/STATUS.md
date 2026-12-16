@@ -1,11 +1,11 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-16 KST
-현재 단계: PHASE08-02B — v0.5.68 선택 문단 정렬 UI 후보 CI 대기
+현재 단계: PHASE08-02B 완료 — 다음 PHASE08-03A 재생 기록 저장 엔진
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
 정식 2.0 배포: 없음
-신규 C++/Qt: v0.5.67 양 OS CI 통과; v0.5.68 후보.
+신규 C++/Qt: v0.5.68 양 OS CI 통과.
 
 ## 확정된 사항
 - 기존 기능은 참고하고 UI/내부 엔진은 새로 설계한다. C++ + Qt 6 + CMake 방향, 웹 브라우저 엔진 미사용.
@@ -951,3 +951,8 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 - Add real button/selection regression for whole, partial, empty, boundary, reverse, mixed and active state, undo/redo and full selection; extend existing exact render/TXT roundtrip fixture with actual toolbar alignment, verify snapshot and restored paragraphs. Existing tests retained. Candidate v0.5.68 pending both hosted OS CI; next 08-03A history store only after dual pass. No main/release changes.
 
 - Candidate source `26ea5c39fa4907083412e4abc2763411787d511b`, [CI run 49921357673](https://github.com/yespick0402/studio-prompter/actions/runs/49921357673) observed in progress. Verify both OS, UI_ALIGNMENT_PASS, TXT/renderer roundtrip and package before 08-03A. No user installation required at this point.
+
+
+## PHASE08-02B accepted / next PHASE08-03A (2026-12-17 KST)
+- User reports Success and requests new-chat handoff. Independently verified [run 49921357673](https://github.com/yespick0402/studio-prompter/actions/runs/49921357673), pinned source 26ea5c39fa4907083412e4abc2763411787d511b, all four jobs completed success. Windows153861095777 CTest12/12 GUI812, Mac153861095761 CTest12/12 GUI822; both UI_COLOR_PICKER_PASS, UI_ALIGNMENT_PASS whole/partial/empty/boundary/reverse/mixed/undo_redo, actual selected alignment published to both surfaces, native TXT reopen alignment pass, PACKAGE_INTEGRATION_PASS. Source and legacy fixtures passed. Last accepted executable v0.5.68. PHASE08 four of eight substeps accepted. No further executable source change in this handoff.
+- Next 08-03A: implement local playback history value/store engine, bounded last 500 records, no script body or full file path, filename/title, start datetime, initial estimate (nullable), actual moving and total elapsed, status completed/partial/abandoned. Preserve existing Playback::ReadingSession and measurement rules, no duplicate session record, no record for pause alone. Plan lifecycle finalization on completion/reset/confirmed replacement/normal quit; if lifecycle wiring is split into 08-03B, document exact gate and do not claim live history until connected. 08-03B actual history UI/filter/delete (single/multiple/all confirmation) and remaining lifecycle integration, independent of TXT and presets. Use atomic local storage and isolated tests, fail safely without affecting playback or existing files. Keep A-R3 and all approved features, physical Windows fullscreen/multi-monitor, macOS physical and long-run gates pending. Main/release unchanged; keep public repo and dual hosted CI.
