@@ -563,7 +563,7 @@ class Lab final : public QWidget {
 public:
     explicit Lab(txt::OutputSchema schema=txt::OutputSchema::Geometry):storageSchema_(schema){
         if(schema==txt::OutputSchema::Geometry)outputGeometry_=output::Geometry{};
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.62"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.63"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *header=new QHBoxLayout;header->setSpacing(7);main->addLayout(header);
@@ -1400,7 +1400,20 @@ private:
             const QString detail=decoded.kind==txt::Kind::EditedBody?
                 QStringLiteral("본문이 변경되었습니다. 기존 위치 기반 부분 서식과 문단 서식은 제외하고 기본 서식 및 송출 설정만 적용합니다."):decoded.diagnostic;
             const QString msg=QStringLiteral("원본을 보호하기 위해 다른 이름으로 저장합니다.\n")+detail;
-            if(QMessageBox::question(this,QStringLiteral("TXT 가져오기"),msg,QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return false;
+            // Use a consistent, accessible Qt widget on both platforms:
+            // macOS native alerts do not reliably expose the window title.
+            // Require an explicit affirmative button; close/escape is No.
+            QMessageBox review(this);
+            review.setOption(QMessageBox::Option::DontUseNativeDialog,true);
+            review.setObjectName("txtImportReview");
+            review.setWindowTitle(QStringLiteral("TXT 가져오기"));
+            review.setIcon(QMessageBox::Question);
+            review.setTextFormat(Qt::PlainText);
+            review.setText(msg);
+            review.setStandardButtons(QMessageBox::Yes|QMessageBox::No);
+            review.setDefaultButton(QMessageBox::No);
+            review.setEscapeButton(QMessageBox::No);
+            if(review.exec()!=QMessageBox::Yes||review.clickedButton()!=review.button(QMessageBox::Yes))return false;
         }
         QString why;
         const bool loaded=loadObserved(observed,decoded,protect,[this]{return confirmLeave();},why);
@@ -4376,13 +4389,35 @@ int Lab::integration(QTextStream &log){
             const auto beforeBody=scriptDigest();const auto beforeBodyPath=activeFile_->path;
             const auto bodyPath=box.filePath("body-edited.txt");const auto bodyBytes=QByteArray("changed\n")+saved.bytes;
             check(txt::writeFileAtomic(txt::readFile(bodyPath).stamp,bodyBytes).ok(),"manual body edit fixture");
-            bool reviewSeen=false;
+            const auto beforeBodyStamp=*activeFile_;
+            const auto beforeManualDisk=txt::readFile(manualPath).bytes;
+            const auto *beforeBodyDoc=editor_->document();
+            const auto beforeBodyUndo=editor_->document()->availableUndoSteps();
+            const auto beforeBodyRedo=editor_->document()->availableRedoSteps();
+            const auto beforeBodyClean=cleanDigest_;
+            const auto beforeBodyRevision=revision_;
+            bool reviewSeen=false,reviewText=false,reviewSafe=false,noClicked=false,yesSeen=false,yesClicked=false;
             QTimer::singleShot(0,this,[&]{if(auto *review=qobject_cast<QMessageBox*>(QApplication::activeModalWidget())){
-                reviewSeen=review->windowTitle()==QStringLiteral("TXT 가져오기")&&review->text().contains(QStringLiteral("부분 서식"));
-                review->button(QMessageBox::No)->click();}});
-            check(!openFilePath(bodyPath)&&reviewSeen&&scriptDigest()==beforeBody&&activeFile_->path==beforeBodyPath&&txt::readFile(bodyPath).bytes==bodyBytes,"body edit review cancel preserves live document and source");
-            QTimer::singleShot(0,this,[]{if(auto *review=qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))review->button(QMessageBox::Yes)->click();});
-            check(openFilePath(bodyPath)&&waitLayout()&&sourceProtected_&&editor_->toPlainText()==QStringLiteral("changed\n")+fixture.text&&outputGeometry_->json()==g.json(),"body edit review confirms protected global-only import");
+                reviewSeen=review->objectName()=="txtImportReview";
+                reviewText=review->text().contains(QStringLiteral("부분 서식"))&&review->text().contains(QStringLiteral("문단 서식"))&&review->text().contains(QStringLiteral("다른 이름으로 저장"));
+                reviewSafe=review->defaultButton()==review->button(QMessageBox::No)&&review->escapeButton()==review->button(QMessageBox::No);
+                if(auto *no=review->button(QMessageBox::No)){noClicked=true;no->click();}else review->reject();
+            }});
+            const bool cancelReturned=!openFilePath(bodyPath);
+            const bool digestKept=scriptDigest()==beforeBody&&cleanDigest_==beforeBodyClean&&!dirtyCurrent();
+            const bool pathKept=activeFile_&&activeFile_->path==beforeBodyPath&&txt::sameStamp(beforeBodyStamp,*activeFile_);
+            const bool sourceKept=txt::readFile(bodyPath).bytes==bodyBytes&&txt::readFile(manualPath).bytes==beforeManualDisk;
+            const bool historyKept=editor_->document()==beforeBodyDoc&&editor_->document()->availableUndoSteps()==beforeBodyUndo&&editor_->document()->availableRedoSteps()==beforeBodyRedo&&revision_==beforeBodyRevision;
+            log<<"TXT_IMPORT_CANCEL_DIAGNOSTICS seen="<<reviewSeen<<" text="<<reviewText<<" safe="<<reviewSafe<<" clicked="<<noClicked<<" returned="<<cancelReturned<<" digest="<<digestKept<<" path="<<pathKept<<" source="<<sourceKept<<" history="<<historyKept<<"\n";log.flush();
+            check(reviewSeen&&reviewText&&reviewSafe&&noClicked,"actual body edit review presents warning and safe default");
+            check(cancelReturned&&digestKept&&pathKept&&sourceKept&&historyKept,"body edit review cancel preserves live document and source");
+            QTimer::singleShot(0,this,[&]{if(auto *review=qobject_cast<QMessageBox*>(QApplication::activeModalWidget())){
+                yesSeen=review->objectName()=="txtImportReview"&&review->text().contains(QStringLiteral("부분 서식"));
+                if(yesSeen){if(auto *yes=review->button(QMessageBox::Yes)){yesClicked=true;yes->click();}else review->reject();}else review->reject();
+            }});
+            const bool bodyLoaded=openFilePath(bodyPath);
+            log<<"TXT_IMPORT_CONFIRM_DIAGNOSTICS seen="<<yesSeen<<" clicked="<<yesClicked<<" loaded="<<bodyLoaded<<"\n";log.flush();
+            check(yesSeen&&yesClicked&&bodyLoaded&&waitLayout()&&sourceProtected_&&editor_->toPlainText()==QStringLiteral("changed\n")+fixture.text&&outputGeometry_->json()==g.json(),"body edit review confirms protected global-only import");
             const auto bodyCapture=captureCurrentScript();
             check(bodyCapture.ok()&&bodyCapture.script.characterRuns.isEmpty()&&!persistObserved(*activeFile_,false,why)&&txt::readFile(bodyPath).bytes==bodyBytes,"stale partial style discarded and edited source protected");
             check(openFilePath(path)&&waitLayout()&&!dirtyCurrent()&&scriptDigest()==savedDigest&&outputGeometry_->json()==g.json(),"actual v3 reopen restores canonical clean state");
