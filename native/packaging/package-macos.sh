@@ -27,7 +27,7 @@ cp native/packaging/{README_TEST.txt,THIRD_PARTY_NOTICES.txt} "$STAGE/"
 ditto qt-notices "$STAGE/QT_NOTICES"
 python3 native/packaging/package_checks.py manifest "$STAGE" mac-arm64 "$GITHUB_SHA"
 python3 native/packaging/package_checks.py verify "$STAGE"
-ZIP="$OUT/StudioPrompter-EngineLab-0.5.72-mac-arm64.zip"
+ZIP="$OUT/StudioPrompter-EngineLab-0.5.73-mac-arm64.zip"
 ditto -c -k "$STAGE" "$ZIP"
 ditto -x -k "$ZIP" "$VERIFY"
 python3 native/packaging/package_checks.py verify "$VERIFY"
@@ -61,7 +61,8 @@ for scale in 1.25 1.5; do
   kill "$watchdog" 2>/dev/null
   wait "$watchdog" 2>/dev/null
   set -e
-  cat "$OUT/dpi-$scale.txt"
+  echo "UI_DPI_PROCESS scale=$scale exit=$rc"
+  if [[ -f "$OUT/dpi-$scale.txt" ]]; then cat "$OUT/dpi-$scale.txt"; fi
   test "$rc" = 0
   grep -q '^UI_DPI_PASS$' "$OUT/dpi-$scale.txt"
 done

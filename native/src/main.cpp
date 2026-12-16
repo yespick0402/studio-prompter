@@ -690,7 +690,7 @@ class Lab final : public QWidget {
 public:
     explicit Lab(txt::OutputSchema schema=txt::OutputSchema::Geometry):storageSchema_(schema){
         if(schema==txt::OutputSchema::Geometry)outputGeometry_=output::Geometry{};
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.72"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.73"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *headerBar=new QWidget(this);headerBar->setObjectName("productHeader");
@@ -1023,12 +1023,14 @@ public:
         // Explicit names for fields whose visible labels are not native buddies.
         const std::pair<const char*,const char*> accessibleControls[]={
             {"font","글꼴"},{"size","글자 크기"},{"spacing","자간"},{"row","행간"},{"blank","전체 빈 줄 간격"},
-            {"scriptEditor","대본 편집"},{"editorZoomView","대본 편집 확대 영역"},
+            {"editorZoomView","대본 편집 확대 영역"},
             {"findQuery","찾을 내용"},{"findReplacement","바꿀 내용"},{"followEditor","재생 중 편집창 따라가기"},
             {"lead","리딩라인 표시"},{"enter","줄바꿈 표시"},{"mirror","좌우 반전"},{"mirrorY","상하 반전"},
             {"productSettings","환경설정"},{"readingHistory","재생 기록"},{"diagnosticMetrics","성능 진단 정보"}
         };
         for(const auto &entry:accessibleControls)if(auto *w=findChild<QWidget*>(QString::fromLatin1(entry.first)))w->setAccessibleName(QString::fromUtf8(entry.second));
+        // The editor is owned by the graphics proxy, not the Lab QObject tree.
+        editor_->setAccessibleName(QStringLiteral("대본 편집"));
         container->setAccessibleName(QStringLiteral("운영 프리뷰"));
         initializeScreenInventory();
         refreshToolbar();applyPromptBackground(Qt::black);markFileClean();
@@ -1046,7 +1048,8 @@ public:
         // Packaged process uses explicit QT_SCALE_FACTOR. Never touches
         // normal preferences, recovery, presets or reading history.
         bool ok=true;
-        auto verify=[&](bool condition,const char *name){log<<(condition?"PASS ":"FAIL ")<<name<<"\n";ok=ok&&condition;};
+        auto verify=[&](bool condition,const char *name){log<<(condition?"PASS ":"FAIL ")<<name<<"\n";log.flush();ok=ok&&condition;};
+        log<<"UI_DPI_PROBE_BEGIN\n";log.flush();
         const auto before=editor_->toPlainText();const auto original=outputGeometry_;const auto speed=playback_.speed();
         const double requested=qEnvironmentVariable("QT_SCALE_FACTOR").toDouble();
         const double dpr=windowHandle()?windowHandle()->devicePixelRatio():0;
@@ -1057,11 +1060,14 @@ public:
             bool visible=true;
             for(const auto *name:{"productSettings","output","color","shade","clearShade","background","transportPlay","readingHistory","timeline"}){
                 auto *w=findChild<QWidget*>(QString::fromLatin1(name));
-                visible=visible&&w&&w->isVisible()&&rect().contains(QRect(w->mapTo(this,QPoint()),w->size()));
+                const bool inside=w&&w->isVisible()&&rect().contains(QRect(w->mapTo(this,QPoint()),w->size()));
+                if(!inside){log<<"UI_DPI_CONTROL_OUTSIDE "<<name<<"\n";log.flush();}
+                visible=visible&&inside;
             }
             log<<"UI_LOGICAL requested="<<target.width()<<"x"<<target.height()<<" actual="<<width()<<"x"<<height()<<"\n";
             verify(visible,"essential chrome within actual logical window");
         }
+        log<<"UI_DPI_SETTINGS_BEGIN\n";log.flush();
         bool seen=false,allPages=false,names=false,marker=false;
         QTimer::singleShot(0,this,[&]{
             auto *d=qobject_cast<QDialog*>(QApplication::activeModalWidget());
@@ -1070,6 +1076,7 @@ public:
             seen=nav&&pages&&nav->count()==5&&pages->count()==5&&d->findChild<QLabel*>("settingsDpiInfo");
             if(seen){
                 d->resize(600,420);allPages=true;
+                log<<"UI_DPI_SETTINGS actual="<<d->width()<<"x"<<d->height()<<"\n";log.flush();
                 for(int i=0;i<5;++i){nav->setCurrentRow(i);QCoreApplication::processEvents(QEventLoop::AllEvents,20);
                     auto *scroll=qobject_cast<QScrollArea*>(pages->currentWidget());
                     allPages=allPages&&pages->currentIndex()==i&&scroll&&scroll->isVisible()&&scroll->widgetResizable();
@@ -1086,7 +1093,8 @@ public:
         showProductSettings();
         verify(seen&&allPages&&names&&marker,"five settings categories scroll and accessible controls");
         verify(editor_->toPlainText()==before&&playback_.speed()==speed&&outputGeometry_&&original&&outputGeometry_->json()==original->json(),"UI navigation preserves document geometry and speed");
-        verify(!findChild<QWidget*>("font")->accessibleName().isEmpty()&&!findChild<QWidget*>("scriptEditor")->accessibleName().isEmpty(),"main input accessible names");
+        const auto *fontField=findChild<QWidget*>("font");
+        verify(fontField&&!fontField->accessibleName().isEmpty()&&editor_&&editor_->accessibleName()==QStringLiteral("대본 편집")&&editorView_->proxy()->widget()==editor_,"main input accessible names including actual embedded editor");
         log<<(ok?"UI_DPI_PASS":"UI_DPI_FAIL")<<"\n";log.flush();return ok?0:1;
     }
     // Normal launches only. CI and smoke never open the user's recovery directory.
