@@ -2,9 +2,9 @@
 2026-12-16 KST
 
 ## Current checkpoint — authoritative
-- Latest update: PHASE08-01B v0.5.65 accepted both OS; 08-02A v0.5.66 candidate CI pending.
+- Latest update: PHASE08-02A v0.5.66 failed compile both OS; Qt slots macro collision corrected in v0.5.67 candidate.
 - Last accepted executable v0.5.65 source 66ffb0b893f9ab2b77cd2d4e7e1c78f07eeab14f run 49908144297 success; CTest12/12 both, GUI787/797.
-- Current task: validate 08-02A v0.5.66 dual OS, then 08-02B. A-R3 approved; main unchanged.
+- Current task: validate v0.5.67 dual OS and actual UI_COLOR_PICKER_PASS before 08-02B. A-R3 approved; main unchanged.
 
 ## Previous checkpoint — historical; see latest 06-04D entry
 - v2-development only; main legacy v1.2.7 untouched. C++/Qt 6.12.1/CMake; Public and GitHub-hosted runners unchanged; no release.
@@ -521,3 +521,8 @@ Direct GitHub connector analysis, source changes, tests, docs, version consisten
 - Add real modal GUI regression for drag, invalid HEX, Cancel, staged favorites, apply/selection, favorite click, independent no-shade/background, undo and settings roundtrip/corrupt fallback. Existing regression retained; version v0.5.66 candidate pending dual-OS CI, then 08-02B. No main/release or runner changes.
 
 - Candidate source `d835e1cf1e90f6d2bb7c9853c4fcdc90d91e30ed`, [CI run 49910391578](https://github.com/yespick0402/studio-prompter/actions/runs/49910391578) observed in progress. No build/test pass claimed for v0.5.66; verify both OS and actual UI_COLOR_PICKER_PASS before 08-02B. No user installation required at this point.
+
+
+## PHASE08-02A v0.5.67 — Qt keyword collision correction (2026-12-17 KST)
+- User reports Failure; independently verified [run 49910391578](https://github.com/yespick0402/studio-prompter/actions/runs/49910391578), source d835e1cf1e90f6d2bb7c9853c4fcdc90d91e30ed, completed failure. Windows job153822037504 and Mac job153822037594 both acquired runners, failed at compile; Windows C2059/C2660 and Clang expected unqualified-id/expected expression/too few arguments at main.cpp634–637. Source-notices and legacy-dom-fixtures passed. No v0.5.66 core/GUI/package pass established.
+- Root cause: newly introduced local variable `slots` in ProductColorDialog is expanded by Qt's slots macro. Rename declaration and all three references to `favoriteRow`; no change to palette, HSV, settings, layout, runtime semantics or regression assertions. Scan for remaining equivalent keyword misuse. Bump synchronized candidate package/application version to v0.5.67. Both hosted OS builds and all tests remain required. No main/release changes. Last accepted v0.5.65, both OS run49908144297. PHASE08-02B blocked until actual 08-02A dual-OS success.

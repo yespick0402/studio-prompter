@@ -1,11 +1,11 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-16 KST
-현재 단계: PHASE08-02A — v0.5.66 색상 선택 및 즐겨찾기 후보 CI 대기
+현재 단계: PHASE08-02A — v0.5.67 Qt 변수명 충돌 수정 / CI 대기
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
 정식 2.0 배포: 없음
-신규 C++/Qt: v0.5.65 양 OS CI 통과; v0.5.66 후보.
+신규 C++/Qt: v0.5.65 양 OS CI 통과; v0.5.66 컴파일 실패; v0.5.67 후보.
 
 ## 확정된 사항
 - 기존 기능은 참고하고 UI/내부 엔진은 새로 설계한다. C++ + Qt 6 + CMake 방향, 웹 브라우저 엔진 미사용.
@@ -936,3 +936,8 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 - Add real modal GUI regression for drag, invalid HEX, Cancel, staged favorites, apply/selection, favorite click, independent no-shade/background, undo and settings roundtrip/corrupt fallback. Existing regression retained; version v0.5.66 candidate pending dual-OS CI, then 08-02B. No main/release or runner changes.
 
 - Candidate source `d835e1cf1e90f6d2bb7c9853c4fcdc90d91e30ed`, [CI run 49910391578](https://github.com/yespick0402/studio-prompter/actions/runs/49910391578) observed in progress. No build/test pass claimed for v0.5.66; verify both OS and actual UI_COLOR_PICKER_PASS before 08-02B. No user installation required at this point.
+
+
+## PHASE08-02A v0.5.67 — Qt keyword collision correction (2026-12-17 KST)
+- User reports Failure; independently verified [run 49910391578](https://github.com/yespick0402/studio-prompter/actions/runs/49910391578), source d835e1cf1e90f6d2bb7c9853c4fcdc90d91e30ed, completed failure. Windows job153822037504 and Mac job153822037594 both acquired runners, failed at compile; Windows C2059/C2660 and Clang expected unqualified-id/expected expression/too few arguments at main.cpp634–637. Source-notices and legacy-dom-fixtures passed. No v0.5.66 core/GUI/package pass established.
+- Root cause: newly introduced local variable `slots` in ProductColorDialog is expanded by Qt's slots macro. Rename declaration and all three references to `favoriteRow`; no change to palette, HSV, settings, layout, runtime semantics or regression assertions. Scan for remaining equivalent keyword misuse. Bump synchronized candidate package/application version to v0.5.67. Both hosted OS builds and all tests remain required. No main/release changes. Last accepted v0.5.65, both OS run49908144297. PHASE08-02B blocked until actual 08-02A dual-OS success.

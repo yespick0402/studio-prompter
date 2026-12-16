@@ -631,10 +631,10 @@ public:
         auto *hexRow=new QHBoxLayout;hexRow->addWidget(new QLabel("HEX"));hex_=new QLineEdit;hex_->setObjectName("colorHex");hex_->setAccessibleName(QStringLiteral("HEX 색상 코드"));hex_->setMaxLength(7);hexRow->addWidget(hex_,1);
         sample_=new QLabel;sample_->setFixedSize(52,28);sample_->setAccessibleName(QStringLiteral("선택 색상 미리보기"));hexRow->addWidget(sample_);root->addLayout(hexRow);
         if(count_){
-            auto *slots=new QHBoxLayout;root->addWidget(new QLabel(QStringLiteral("즐겨찾기 · 클릭하여 색상 선택")));
-            for(int i=0;i<count_;++i){auto *b=new QPushButton;b->setObjectName(QString("pickerFavorite%1").arg(i));slotButtons_.push_back(b);slots->addWidget(b);
+            auto *favoriteRow=new QHBoxLayout;root->addWidget(new QLabel(QStringLiteral("즐겨찾기 · 클릭하여 색상 선택")));
+            for(int i=0;i<count_;++i){auto *b=new QPushButton;b->setObjectName(QString("pickerFavorite%1").arg(i));slotButtons_.push_back(b);favoriteRow->addWidget(b);
                 connect(b,&QPushButton::clicked,this,[this,i]{setColor(colors_[size_t(first_+i)]);});}
-            slots->addStretch();root->addLayout(slots);
+            favoriteRow->addStretch();root->addLayout(favoriteRow);
             auto *assignRow=new QHBoxLayout;auto *slot=new QComboBox;slot->setObjectName("favoriteSlot");slot->setAccessibleName(QStringLiteral("즐겨찾기 지정 위치"));
             for(int i=0;i<count_;++i)slot->addItem(QStringLiteral("즐겨찾기 %1").arg(i+1));assignRow->addWidget(slot,1);
             assign_=new QPushButton(QStringLiteral("현재 색상 지정"));assign_->setObjectName("assignFavorite");assignRow->addWidget(assign_);root->addLayout(assignRow);
@@ -668,7 +668,7 @@ class Lab final : public QWidget {
 public:
     explicit Lab(txt::OutputSchema schema=txt::OutputSchema::Geometry):storageSchema_(schema){
         if(schema==txt::OutputSchema::Geometry)outputGeometry_=output::Geometry{};
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.66"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.67"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *headerBar=new QWidget(this);headerBar->setObjectName("productHeader");
