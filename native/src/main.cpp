@@ -563,7 +563,7 @@ class Lab final : public QWidget {
 public:
     explicit Lab(txt::OutputSchema schema=txt::OutputSchema::Geometry):storageSchema_(schema){
         if(schema==txt::OutputSchema::Geometry)outputGeometry_=output::Geometry{};
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.61"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.62"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *header=new QHBoxLayout;header->setSpacing(7);main->addLayout(header);
@@ -1237,7 +1237,7 @@ private:
         return txt::captureDocument(*editor_->document(),currentBaseline(),background_,storageSchema_);
     }
     txt::DecodeResult decodeCurrentFile(const QByteArray &bytes,bool forcePlain=false,txt::TextEncoding encoding=txt::TextEncoding::Unicode)const{
-        auto decoded=txt::decode(bytes,forcePlain,encoding,storageSchema_);
+        auto decoded=txt::decodeExternal(bytes,forcePlain,encoding,storageSchema_);
         if(decoded.kind==txt::Kind::LegacyNeedsConversion)decoded=txt::importLegacy(bytes,encoding,storageSchema_);
         return decoded;
     }
@@ -1316,18 +1316,22 @@ private:
             expected=*activeFile_;
         }
         txt::EncodeResult encoded;
+        QByteArray canonicalDigest;
         if(plain)encoded=txt::exportPlainDocument(*editor_->document());
         else {
             auto cap=captureCurrentScript();
             if(!cap.ok()){why=cap.diagnostic;return false;}
-            encoded=txt::encode(cap.script,true,storageSchema_);
+            const auto canonical=txt::encode(cap.script,true,storageSchema_);
+            if(!canonical.ok()){why=canonical.diagnostic;return false;}
+            canonicalDigest=QCryptographicHash::hash(canonical.bytes,QCryptographicHash::Sha256);
+            encoded=storageSchema_==txt::OutputSchema::Geometry?txt::encodeEditable(cap.script):canonical;
         }
         if(!encoded.ok()){why=encoded.diagnostic;return false;}
         const auto written=txt::writeFileAtomic(expected,encoded.bytes);
         if(!written.ok()){
             why=(written.status==txt::WriteStatus::Conflict?QStringLiteral("파일이 외부에서 변경 또는 삭제되었습니다. 다른 이름으로 저장하세요.\n"):QString())+written.diagnostic;return false;
         }
-        if(!plain){activeFile_=written.stamp;sourceProtected_=false;recoveredDraft_=false;recoveredHint_.clear();cleanDigest_=QCryptographicHash::hash(encoded.bytes,QCryptographicHash::Sha256);editor_->document()->setModified(false);refreshFileStatus();clearRecovery();}
+        if(!plain){activeFile_=written.stamp;sourceProtected_=false;recoveredDraft_=false;recoveredHint_.clear();cleanDigest_=canonicalDigest;editor_->document()->setModified(false);refreshFileStatus();clearRecovery();}
         why.clear();return true;
     }
     bool saveFileAs(bool plain){
@@ -1382,17 +1386,26 @@ private:
     }
     void openFile(txt::TextEncoding encoding=txt::TextEncoding::Unicode,bool forcePlain=false){
         const auto path=QFileDialog::getOpenFileName(this,QStringLiteral("TXT 파일 열기"),activeFile_?activeFile_->path:QString(),QStringLiteral("텍스트 파일 (*.txt);;모든 파일 (*)"));
-        if(path.isEmpty())return;
+        if(!path.isEmpty())openFilePath(path,encoding,forcePlain);
+    }
+    // Native picker and the shared live controller are separate so integration
+    // can use private paths without bypassing review, validation or dirty guards.
+    bool openFilePath(const QString &path,txt::TextEncoding encoding=txt::TextEncoding::Unicode,bool forcePlain=false){
         const auto observed=txt::readFile(path);
-        if(!observed.ok()){fileError(observed.diagnostic.isEmpty()?QStringLiteral("파일을 읽을 수 없습니다."):observed.diagnostic);return;}
+        if(!observed.ok()){fileError(observed.diagnostic.isEmpty()?QStringLiteral("파일을 읽을 수 없습니다."):observed.diagnostic);return false;}
         auto decoded=decodeCurrentFile(observed.bytes,forcePlain,encoding);
-        if(!decoded.ok()){fileError(decoded.diagnostic+QStringLiteral("\n파일 메뉴에서 인코딩 또는 순수 텍스트 열기를 명시적으로 선택할 수 있습니다."));return;}
+        if(!decoded.ok()){fileError(decoded.diagnostic+QStringLiteral("\n파일 메뉴에서 인코딩 또는 순수 텍스트 열기를 명시적으로 선택할 수 있습니다."));return false;}
         const bool protect=forcePlain||encoding!=txt::TextEncoding::Unicode||decoded.kind!=txt::Kind::Native;
         if(protect||!decoded.diagnostic.isEmpty()){
-            const QString msg=QStringLiteral("원본을 보호하기 위해 다른 이름으로 저장합니다.\n")+decoded.diagnostic;
-            if(QMessageBox::question(this,QStringLiteral("TXT 가져오기"),msg)!=QMessageBox::Yes)return;
+            const QString detail=decoded.kind==txt::Kind::EditedBody?
+                QStringLiteral("본문이 변경되었습니다. 기존 위치 기반 부분 서식과 문단 서식은 제외하고 기본 서식 및 송출 설정만 적용합니다."):decoded.diagnostic;
+            const QString msg=QStringLiteral("원본을 보호하기 위해 다른 이름으로 저장합니다.\n")+detail;
+            if(QMessageBox::question(this,QStringLiteral("TXT 가져오기"),msg,QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return false;
         }
-        QString why;if(!loadObserved(observed,decoded,protect,[this]{return confirmLeave();},why)&&!why.isEmpty())fileError(why);
+        QString why;
+        const bool loaded=loadObserved(observed,decoded,protect,[this]{return confirmLeave();},why);
+        if(!loaded&&!why.isEmpty())fileError(why);
+        return loaded;
     }
     enum class RecoveryChoice { Restore,Discard,Cancel };
     bool recoveryDestination(const QString &path)const{
@@ -4324,11 +4337,11 @@ int Lab::integration(QTextStream &log){
             g.leadColor="#FF123456";g.leadOpacity=80;g.leadThicknessHalfPx=7;g.startMode="custom";g.startPosition=8000;g.endMode="top";
             fixture.settings->insert("output",g.json());
             check(replaceDraft(fixture,true,allow,why)&&waitLayout()&&outputGeometry_&&outputGeometry_->json()==g.json()&&!toggle("lead")->isChecked(),"v2 draft installs geometry and quick visibility");
-            const auto path=box.filePath("native-v2.txt"),exportPath=box.filePath("plain.txt");
-            check(persistObserved(txt::readFile(path).stamp,false,why)&&!dirtyCurrent(),"actual Save As persists v2 and clean state");
+            const auto path=box.filePath("native-v3.txt"),exportPath=box.filePath("plain.txt");
+            check(persistObserved(txt::readFile(path).stamp,false,why)&&!dirtyCurrent(),"actual Save As persists editable v3 and clean state");
             const auto saved=txt::readFile(path);const auto savedDigest=scriptDigest();
             const auto decoded=decodeCurrentFile(saved.bytes);
-            check(decoded.kind==txt::Kind::Native&&decoded.script.text==fixture.text&&decoded.script.settings->value("output").toObject()==g.json()&&decoded.script.characterRuns.size()==1&&txt::decode(saved.bytes).kind==txt::Kind::Error,"v2 on-disk text style and geometry strict roundtrip");
+            check(decoded.kind==txt::Kind::Native&&decoded.script.text==fixture.text&&decoded.script.settings->value("output").toObject()==g.json()&&decoded.script.characterRuns.size()==1&&txt::decodeEditable(saved.bytes).kind==txt::Kind::Native&&txt::decodeExternal(saved.bytes).kind==txt::Kind::Error,"v3 on-disk text style and geometry strict roundtrip");
             toggle("lead")->setChecked(true);
             check(dirtyCurrent()&&outputGeometry_->leadVisible&&scriptDigest()!=savedDigest,"visibility-only change participates in dirty digest");
             editor_->undo();
@@ -4342,6 +4355,39 @@ int Lab::integration(QTextStream &log){
             auto bad=decoded;auto badG=g;badG.canvasHeight=1;bad.script.settings->insert("output",badG.json());
             const auto *oldDoc=editor_->document();int prompts=0;
             check(!loadObserved(saved,bad,false,[&]{++prompts;return true;},why)&&prompts==0&&editor_->document()==oldDoc&&scriptDigest()==savedDigest,"invalid geometry preflight before confirmation and mutation");
+
+            // Native files are written as editable V3 while the clean digest and
+            // recovery continue using canonical V2. Exercise the real open/save
+            // controller with private paths, bypassing only the platform picker.
+            const auto canonicalBefore=txt::encode(captureCurrentScript().script,true,schema);
+            check(canonicalBefore.ok()&&QCryptographicHash::hash(canonicalBefore.bytes,QCryptographicHash::Sha256)==savedDigest&&saved.bytes!=canonicalBefore.bytes,"external v3 bytes separated from canonical clean digest");
+            const auto v2Path=box.filePath("old-native-v2.txt");
+            check(txt::writeFileAtomic(txt::readFile(v2Path).stamp,canonicalBefore.bytes).ok()&&openFilePath(v2Path)&&waitLayout()&&!dirtyCurrent()&&scriptDigest()==savedDigest&&txt::readFile(v2Path).bytes==canonicalBefore.bytes,"actual open reads existing v2 without rewriting original");
+            auto manualBytes=saved.bytes;
+            const auto oldMargin=QStringLiteral("왼쪽 여백 (%) = 12.00").toUtf8();
+            const auto newMargin=QStringLiteral("왼쪽 여백 (%) = 15.25").toUtf8();
+            check(manualBytes.count(oldMargin)==1,"editable manual margin fixture");
+            manualBytes.replace(oldMargin,newMargin);
+            const auto manualPath=box.filePath("notepad-edited.txt");
+            check(txt::writeFileAtomic(txt::readFile(manualPath).stamp,manualBytes).ok()&&openFilePath(manualPath)&&waitLayout()&&!dirtyCurrent()&&outputGeometry_->marginLeft==1525&&editor_->toPlainText()==fixture.text,"actual open applies Notepad settings");
+            const auto editedCapture=captureCurrentScript();
+            check(editedCapture.ok()&&editedCapture.script.characterRuns.size()==1&&editedCapture.script.characterRuns.front().style.value("foreground")=="#FFFF3333","manual settings edit retains partial formatting");
+            check(txt::readFile(manualPath).bytes==manualBytes&&saveFile()&&!dirtyCurrent()&&txt::decodeEditable(txt::readFile(manualPath).bytes).script.settings->value("output").toObject().value("marginLeft").toInt()==1525,"actual Save writes editable file and remains clean");
+            const auto beforeBody=scriptDigest();const auto beforeBodyPath=activeFile_->path;
+            const auto bodyPath=box.filePath("body-edited.txt");const auto bodyBytes=QByteArray("changed\n")+saved.bytes;
+            check(txt::writeFileAtomic(txt::readFile(bodyPath).stamp,bodyBytes).ok(),"manual body edit fixture");
+            bool reviewSeen=false;
+            QTimer::singleShot(0,this,[&]{if(auto *review=qobject_cast<QMessageBox*>(QApplication::activeModalWidget())){
+                reviewSeen=review->windowTitle()==QStringLiteral("TXT 가져오기")&&review->text().contains(QStringLiteral("부분 서식"));
+                review->button(QMessageBox::No)->click();}});
+            check(!openFilePath(bodyPath)&&reviewSeen&&scriptDigest()==beforeBody&&activeFile_->path==beforeBodyPath&&txt::readFile(bodyPath).bytes==bodyBytes,"body edit review cancel preserves live document and source");
+            QTimer::singleShot(0,this,[]{if(auto *review=qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))review->button(QMessageBox::Yes)->click();});
+            check(openFilePath(bodyPath)&&waitLayout()&&sourceProtected_&&editor_->toPlainText()==QStringLiteral("changed\n")+fixture.text&&outputGeometry_->json()==g.json(),"body edit review confirms protected global-only import");
+            const auto bodyCapture=captureCurrentScript();
+            check(bodyCapture.ok()&&bodyCapture.script.characterRuns.isEmpty()&&!persistObserved(*activeFile_,false,why)&&txt::readFile(bodyPath).bytes==bodyBytes,"stale partial style discarded and edited source protected");
+            check(openFilePath(path)&&waitLayout()&&!dirtyCurrent()&&scriptDigest()==savedDigest&&outputGeometry_->json()==g.json(),"actual v3 reopen restores canonical clean state");
+            log<<"EDITABLE_TXT_LIVE_PASS save=1 open=1 manual=1 old_v2=1 body_review=1 canonical=1\n";log.flush();
+
             const auto plainRead=txt::readFile(exportPath);
             check(loadObserved(plainRead,decodeCurrentFile(plainRead.bytes),true,allow,why)&&waitLayout()&&outputGeometry_->json()==g.json()&&sourceProtected_,"plain import retains current geometry with original protection");
             check(!persistObserved(plainRead.stamp,false,why)&&txt::readFile(exportPath).bytes==fixture.text.toUtf8(),"plain original remains protected in geometry mode");
@@ -4383,7 +4429,7 @@ int Lab::integration(QTextStream &log){
             check(setOutputGeometry(changed)&&dirtyCurrent()&&recoveryRevision_>previousRevision&&checkpointRecovery(),"geometry-only edit launches real async checkpoint");
             finishRecovery(true);
             const auto rr=recovery_->read();const auto rd=txt::decode(rr.draft.nativeBytes,false,txt::TextEncoding::Unicode,schema);
-            check(rr.state==txt::RecoveryState::Ready&&rd.kind==txt::Kind::Native&&rd.script.settings->value("output").toObject()==changed.json()&&rr.draft.sourceHint==saved.stamp.path&&txt::readFile(path).bytes==saved.bytes,"geometry-only checkpoint persists exact settings separately from original");
+            check(rr.state==txt::RecoveryState::Ready&&rd.kind==txt::Kind::Native&&txt::decodeEditable(rr.draft.nativeBytes).kind==txt::Kind::Error&&rd.script.settings->value("output").toObject()==changed.json()&&rr.draft.sourceHint==saved.stamp.path&&txt::readFile(path).bytes==saved.bytes,"geometry-only checkpoint persists exact settings separately from original");
             recovery_.reset();recoveryRoot_.clear();
             check(attachRecovery(recoveryDir,[](const txt::RecoveryRead &){return RecoveryChoice::Restore;},why,10000)&&waitLayout()&&outputGeometry_->json()==changed.json()&&dirtyCurrent()&&sourceProtected_&&!activeFile_&&playback_.mode()==Playback::Mode::Paused&&!output_->isVisible(),"restore geometry as protected paused draft without output start");
             recoveryTimer_.stop();
@@ -4461,11 +4507,11 @@ int Lab::integration(QTextStream &log){
             check(editPixels&&waitLayout()&&renderReady()&&snapshot_->reusedBlocks>=snapshot_->input.blocks.size()-2&&editor_->toPlainText()=="X"+fixture.text,"100k configured single-character edit preserves incremental reuse");
             log<<"GEOMETRY_PERF operation=single_char foreground_ms="<<editForeground<<" capture_ms="<<captureMs_<<" observed_pixels_ms="<<editPixelsMs<<" worker_ms="<<layoutMs_<<" publish_ms="<<changeMs_<<" reused="<<snapshot_->reusedBlocks<<"\n";log.flush();
             const auto file=perf.filePath("geometry-large.txt");
-            check(persistObserved(txt::readFile(file).stamp,false,why)&&!dirtyCurrent(),"100k configured native v2 save");
+            check(persistObserved(txt::readFile(file).stamp,false,why)&&!dirtyCurrent(),"100k configured editable v3 save");
             const auto saved=txt::readFile(file);const auto decoded=decodeCurrentFile(saved.bytes);
             check(decoded.kind==txt::Kind::Native&&decoded.script.settings->value("output").toObject()==painted.json()&&decoded.script.text==editor_->toPlainText(),"100k saved portable geometry and exact text");
             const auto savedDigest=scriptDigest();
-            check(loadObserved(saved,decoded,false,allow,why)&&waitLayout()&&renderReady()&&scriptDigest()==savedDigest&&outputGeometry_->json()==painted.json(),"100k canonical file roundtrip both native windows");
+            check(loadObserved(saved,decoded,false,allow,why)&&waitLayout()&&renderReady()&&scriptDigest()==savedDigest&&outputGeometry_->json()==painted.json(),"100k editable file canonical digest roundtrip both native windows");
             playback_.seek(snapshot_->positionFor(snapshot_->input.blocks[100].offset));refreshDisplay();
             check(until(bothPixels),"100k restored actual glyph pixels both surfaces");
             check(attachRecovery(perf.filePath("recovery"),[](const txt::RecoveryRead &){return RecoveryChoice::Cancel;},why,10000),"100k v2 recovery store attached");

@@ -934,4 +934,22 @@ DecodeResult decodeEditable(const QByteArray &bytes){
     return native(s.left(pos),QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact)),OutputSchema::Geometry);
 }
 
+
+DecodeResult decodeExternal(const QByteArray &bytes,bool forcePlain,TextEncoding encoding,OutputSchema schema){
+    if(forcePlain)return decode(bytes,true,encoding,schema);
+    QString s;
+    if(!readUnicode(bytes,s,encoding))return failure(QStringLiteral("invalid or unsupported encoding / file size"));
+    const auto newestOld=std::max({s.lastIndexOf(Marker),s.lastIndexOf(Compact),s.lastIndexOf(Old)});
+    const auto editable=s.lastIndexOf(EditableMarker);
+    const auto editableEnd=s.lastIndexOf(EditableEnd);
+    // Only the last actual envelope can be metadata. Old complete native
+    // files may contain editable delimiters in their script body, and vice versa.
+    // A malformed newest editable suffix must fail closed, not become plain text.
+    if((editable>=0&&editable>newestOld)||(editableEnd>=0&&editableEnd>newestOld&&editable<0)){
+        if(schema!=OutputSchema::Geometry)return failure(QStringLiteral("editable TXT requires geometry schema"));
+        return decodeEditable(encoding==TextEncoding::Unicode?bytes:s.toUtf8());
+    }
+    return decode(bytes,false,encoding,schema);
+}
+
 }

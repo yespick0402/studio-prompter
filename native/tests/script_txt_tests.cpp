@@ -140,6 +140,23 @@ int main(int argc,char **argv){
         Script big;big.text=QString(100000,u'가');big.settings=defaultSettings(OutputSchema::Geometry);
         auto bigBytes=encodeEditable(big);check(bigBytes.ok()&&decodeEditable(bigBytes.bytes).script.text==big.text,"editable 100k exact body");
         check(encode(es,true,OutputSchema::Geometry).bytes==canonical.bytes&&decode(canonical.bytes,false,TextEncoding::Unicode,OutputSchema::Geometry).kind==Kind::Native,"canonical codec unchanged");
+
+        check(decodeExternal(editable.bytes,false,TextEncoding::Unicode,OutputSchema::Geometry).kind==Kind::Native,"external router selects editable v3");
+        check(decodeExternal(editable.bytes).kind==Kind::Error,"classic schema rejects editable v3");
+        check(decodeExternal(editable.bytes,true,TextEncoding::Unicode,OutputSchema::Geometry).script.text.toUtf8()==editable.bytes,"explicit plain import retains editable footer");
+        check(decodeExternal(canonical.bytes,false,TextEncoding::Unicode,OutputSchema::Geometry).kind==Kind::Native,"external router retains v2");
+        check(decodeExternal(enc.bytes,false,TextEncoding::Unicode,OutputSchema::Geometry).kind==Kind::Native,"external router retains v1");
+        auto collision=es;collision.text=QStringLiteral("body\n\n--- [STUDIO_PROMPTER_EDITABLE_V3] ---\n[문서 정보]\n--- [STUDIO_PROMPTER_EDITABLE_END] ---\n")+es.text;
+        collision.characterRuns.clear();collision.paragraphs.clear();
+        auto collisionV2=encode(collision,true,OutputSchema::Geometry);
+        check(collisionV2.ok()&&decodeExternal(collisionV2.bytes,false,TextEncoding::Unicode,OutputSchema::Geometry).script.text==collision.text,"v2 body may contain editable delimiter");
+        collision.text=QStringLiteral("body")+header()+QStringLiteral("{\"example\":true}")+footer()+QStringLiteral("\n")+es.text;
+        auto collisionV3=encodeEditable(collision);
+        check(collisionV3.ok()&&decodeExternal(collisionV3.bytes,false,TextEncoding::Unicode,OutputSchema::Geometry).script.text==collision.text,"v3 body may contain old delimiter");
+        check(!decodeExternal(editable.bytes.left(editable.bytes.size()-10),false,TextEncoding::Unicode,OutputSchema::Geometry).ok(),"external router rejects truncated v3");
+        auto orphan=mutate(editable.bytes,"STUDIO_PROMPTER_EDITABLE_V3","STUDIO_PROMPTER_BROKEN");
+        check(!decodeExternal(orphan,false,TextEncoding::Unicode,OutputSchema::Geometry).ok(),"external router rejects orphan v3 end");
+
         std::cout<<"EDITABLE_TXT_CORE_PASS roundtrip=1 manual=1 body_guard=1 strict=1 canonical=1 live=pending\n";
 
         std::cout<<"TXT_CODEC_TESTS_PASS checks="<<checks<<"\n";return 0;
