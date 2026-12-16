@@ -4,6 +4,7 @@
 #include <QDateTime>
 #include <QJsonObject>
 #include <QVector>
+#include <QSet>
 #include <optional>
 namespace prompter::history {
 constexpr int MaxRecords=500;
@@ -54,6 +55,8 @@ public:
     Read read() const;
     // Synchronous worker API. Immediate lock; identical ID is a no-op.
     bool append(const Record &record,QString &diagnostic) const;
+    // Only delete against the exact snapshot confirmed by the operator.
+    bool erase(const Catalog &expected,const QSet<QString> &ids,QString &diagnostic) const;
 private:
     QString path() const;
     QString directory_;

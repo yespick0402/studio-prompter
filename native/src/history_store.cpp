@@ -171,4 +171,26 @@ bool Store::append(const Record &record,QString &why)const{
     if(!written.ok()){why=written.diagnostic;return false;}
     return true;
 }
+bool Store::erase(const Catalog &expected,const QSet<QString> &ids,QString &why)const{
+    why.clear();const auto target=path();
+    if(target.isEmpty()||!expected.valid()||ids.isEmpty()){why=QStringLiteral("invalid history deletion");return false;}
+    const auto lockPath=target+QStringLiteral(".lock");
+    if(QFileInfo(lockPath).isSymLink()){why=QStringLiteral("invalid history lock");return false;}
+    QLockFile lock(lockPath);lock.setStaleLockTime(0);
+    if(!lock.tryLock(0)){why=QStringLiteral("history store busy");return false;}
+    const auto current=readDisk(target);
+    if(!current.value.ok()){why=current.value.diagnostic;return false;}
+    const auto old=encode(current.value.catalog),observed=encode(expected);
+    if(!old.ok()||!observed.ok()||old.bytes!=observed.bytes){why=QStringLiteral("history changed; refresh and confirm again");return false;}
+    Catalog candidate;qsizetype removed=0;
+    for(const auto &row:expected.records){
+        if(ids.contains(row.id))++removed;else candidate.records.append(row);
+    }
+    if(removed!=ids.size()){why=QStringLiteral("unknown history ID");return false;}
+    const auto encoded=encode(candidate);
+    if(!encoded.ok()){why=encoded.diagnostic;return false;}
+    const auto written=txt::writeFileAtomic(current.stamp,encoded.bytes);
+    if(!written.ok()){why=written.diagnostic;return false;}
+    return true;
+}
 }

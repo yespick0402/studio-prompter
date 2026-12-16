@@ -100,6 +100,16 @@ int main(int argc,char **argv){
         check(loaded.ok()&&loaded.catalog.records.size()==500&&loaded.catalog.records.first().id==next.id&&loaded.catalog.records.last().startedAt==t.addSecs(1),"oldest pruned across reopen");
         check(bytes(source)==sentinel,"source TXT unchanged");
         check(fileNameOnly(QStringLiteral("/one/two/"))==QStringLiteral("제목 없음")&&fileNameOnly("C:local.txt")=="local.txt","basename sanitation");
+        const auto beforeDelete=loaded.catalog;
+        const QSet<QString> selected{beforeDelete.records.at(0).id,beforeDelete.records.at(1).id};
+        check(store.erase(beforeDelete,selected,why)&&store.read().catalog.records.size()==498,"multiple delete persisted");
+        check(!store.erase(beforeDelete,selected,why),"stale delete refused");
+        auto afterDelete=store.read().catalog;
+        check(!store.erase(afterDelete,QSet<QString>{"not an id"},why),"unknown delete refused");
+        check(store.erase(afterDelete,QSet<QString>{afterDelete.records.first().id},why),"single delete");
+        afterDelete=store.read().catalog;QSet<QString> all;
+        for(const auto &row:afterDelete.records)all.insert(row.id);
+        check(store.erase(afterDelete,all,why)&&Store(dir).read().catalog.records.isEmpty()&&bytes(source)==sentinel,"all delete persisted source preserved");
         std::cout<<"HISTORY_STORE_PASS checks="<<checks<<"\n";return 0;
     }catch(const std::exception &e){std::cerr<<"HISTORY_STORE_FAIL "<<e.what()<<"\n";return 1;}
 }

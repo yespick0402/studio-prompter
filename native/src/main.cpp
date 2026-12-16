@@ -4,6 +4,10 @@
 #include "script_file.hpp"
 #include "script_recovery.hpp"
 #include "preset_store.hpp"
+#include "history_store.hpp"
+#include <QTableWidget>
+#include <QHeaderView>
+#include <deque>
 #include <QJsonArray>
 #include "output_screen.hpp"
 #include "output_power.hpp"
@@ -668,7 +672,7 @@ class Lab final : public QWidget {
 public:
     explicit Lab(txt::OutputSchema schema=txt::OutputSchema::Geometry):storageSchema_(schema){
         if(schema==txt::OutputSchema::Geometry)outputGeometry_=output::Geometry{};
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.69"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.70"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *headerBar=new QWidget(this);headerBar->setObjectName("productHeader");
@@ -894,7 +898,13 @@ public:
         readingState_=new QLabel;readingState_->setObjectName("readingState");readingState_->setTextFormat(Qt::PlainText);
         readingState_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
         readingState_->setFixedHeight(readingState_->fontMetrics().lineSpacing()+4);
-        readingLayout->addWidget(readingState_);
+        auto *readingFooter=new QHBoxLayout;readingFooter->setSpacing(8);
+        readingFooter->addWidget(readingState_,1);
+        historyButton_=new QPushButton(QStringLiteral("재생 기록"));historyButton_->setObjectName("readingHistory");
+        historyButton_->setToolTip(QStringLiteral("이전 재생 회차 조회 및 삭제 · 최근 500개"));
+        readingFooter->addWidget(historyButton_);
+        readingLayout->addLayout(readingFooter);
+        connect(historyButton_,&QPushButton::clicked,this,[this]{showHistory();});
         readingTimes_->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);
         readingTimes_->setFixedHeight(readingLayout->sizeHint().height()+2);
         readingTimes_->setToolTip(QStringLiteral("예상 시간: 현재 속도로 일정하게 이동한다고 가정한 값입니다. 0은 계산하지 않고 역방향은 처음까지 남은 시간을 표시합니다. 실제 재생은 정·역방향 재생 시간이며 정지·드래그·긴 멈춤은 제외합니다. 전체 경과에는 정지가 포함됩니다. 음성 측정이 아닙니다. 처음에서 시작해 수동 이동·대본 변경 없이 끝에 도달한 회차만 완주입니다."));
@@ -988,6 +998,10 @@ public:
         connect(output,&QPushButton::clicked,this,[this]{toggleOutput();});
         connect(timeline_,&QSlider::sliderPressed,this,[this]{playback_.noteManualMove();});
         connect(timeline_,&QSlider::valueChanged,this,[this](int v){pendingFollow_=-1;playback_.manualSeek(playback_.end()*v/10000.0);syncEditorFromPreview();refreshDisplay();refreshReadingTimes();});
+        if(!isolatedRun()){
+            const auto base=QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+            if(!base.isEmpty())historyDirectory_=QDir(base).filePath("history-v1");
+        }
         initializeScreenInventory();
         refreshToolbar();applyPromptBackground(Qt::black);markFileClean();
         connect(&recoveryTimer_,&QTimer::timeout,this,[this]{if(!QApplication::activeModalWidget()||geometrySettingsOpen_)checkpointRecovery();});
@@ -1093,12 +1107,13 @@ public:
         }
         return 2;
     }
-    ~Lab() override{cancelSharpOutput();if(sharpJob_.valid())sharpJob_.wait();powerWatch_.reset();powerLease_.release();recoveryTimer_.stop();timer_.stop();if(recoveryJob_.valid())recoveryJob_.wait();qApp->removeEventFilter(this);QObject::disconnect(qApp,nullptr,this,nullptr);if(output_){QObject::disconnect(output_.get(),nullptr,this,nullptr);outSurface_=nullptr;output_.reset();}worker_.cancel();}
+    ~Lab() override{drainHistory();cancelSharpOutput();if(sharpJob_.valid())sharpJob_.wait();powerWatch_.reset();powerLease_.release();recoveryTimer_.stop();timer_.stop();if(recoveryJob_.valid())recoveryJob_.wait();qApp->removeEventFilter(this);QObject::disconnect(qApp,nullptr,this,nullptr);if(output_){QObject::disconnect(output_.get(),nullptr,this,nullptr);outSurface_=nullptr;output_.reset();}worker_.cancel();}
 protected:
     void closeEvent(QCloseEvent *e) override{
         if(!confirmLeave()){e->ignore();return;}
         if(!clearRecovery()&&QMessageBox::question(this,QStringLiteral("복구 정리 실패"),QStringLiteral("복구 파일을 정리하지 못했습니다. 복구 파일을 유지한 채 종료할까요?"),QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes){e->ignore();return;}
-        recoveryTimer_.stop();playback_.pause();stopOutputImmediately();e->accept();
+        historyFinalize(history::Boundary::NormalQuit);
+        recoveryTimer_.stop();timer_.stop();playback_.pause();stopOutputImmediately();drainHistory();e->accept();
     }
     bool eventFilter(QObject *obj,QEvent *event) override{
         // New output controls are scoped to the operator/preview/output
@@ -1424,6 +1439,7 @@ private:
         auto *old=editor_->document();
         QObject::disconnect(old,nullptr,this,nullptr);
         cancelMarkerInput();markerIndex_=markers::Index{};markerIndexRevision_=0;
+        historyFinalize(history::Boundary::ConfirmedReplacement);
         playback_.reset();playback_.setEnd(0);followElapsed_=0;pendingFollow_=-1;
         invalidateLayout();snapshot_.reset();displaySnapshot_.reset();priorityView_.reset();
         edits_.clear();displayPosition_=0;layoutError_.clear();visualHistorySignal_=false;
@@ -1474,8 +1490,8 @@ private:
     }
     bool persistObserved(const txt::FileStamp &observed,bool plain,QString &why){
         auto expected=observed;
-        if(recoveryDestination(observed.path)||sameDestination(recoveredHint_,observed.path)){
-            why=QStringLiteral("복구 저장소 또는 복구 이전 원본에는 저장할 수 없습니다. 다른 경로를 선택하세요.");return false;
+        if(historyDestination(observed.path)||recoveryDestination(observed.path)||sameDestination(recoveredHint_,observed.path)){
+            why=QStringLiteral("기록·복구 저장소 또는 복구 이전 원본에는 저장할 수 없습니다. 다른 경로를 선택하세요.");return false;
         }
         if(activeFile_&&sameDestination(activeFile_->path,observed.path)){
             if(plain||sourceProtected_){why=QStringLiteral("현재 원본 파일을 덮어쓸 수 없습니다. 다른 경로를 선택하세요.");return false;}
@@ -1539,7 +1555,7 @@ private:
     bool loadObserved(const txt::FileRead &observed,const txt::DecodeResult &decoded,bool protect,const std::function<bool()> &permit,QString &why){
         why.clear();
         if(!observed.ok()||!decoded.ok()){why=observed.ok()?decoded.diagnostic:observed.diagnostic;return false;}
-        if(recoveryDestination(observed.stamp.path)){why=QStringLiteral("복구 저장소는 일반 파일로 열 수 없습니다.");return false;}
+        if(historyDestination(observed.stamp.path)||recoveryDestination(observed.stamp.path)){why=QStringLiteral("기록·복구 저장소는 일반 파일로 열 수 없습니다.");return false;}
         // Preflight before prompting to abandon the current document.
         {
             const auto stage=txt::stageDocument(decoded.script,currentBaseline(),storageSchema_);
@@ -2343,7 +2359,7 @@ private:
         }
         const auto catalogPath=presetCatalogPath();
         const auto catalogDir=QFileInfo(catalogPath).absolutePath();
-        if(recoveryDestination(dest.stamp.path)||sameDestination(recoveredHint_,dest.stamp.path)||
+        if(historyDestination(dest.stamp.path)||recoveryDestination(dest.stamp.path)||sameDestination(recoveredHint_,dest.stamp.path)||
             (activeFile_&&sameDestination(activeFile_->path,dest.stamp.path))||
             (!catalogPath.isEmpty()&&(sameDestination(catalogPath,dest.stamp.path)||
              (!isolatedRun()&&dest.stamp.path.startsWith(catalogDir+"/",Qt::CaseInsensitive))))){
@@ -2644,7 +2660,7 @@ private:
             operatorKeys_=o;lineKeys_=c;updateKeyHint();dialog.accept();
         });dialog.exec();setFocus();
     }
-    void goStart(){pendingFollow_=-1;playback_.reset();syncEditorFromPreview();refreshControls();refreshReadingTimes();}
+    void goStart(){historyFinalize(history::Boundary::Reset);pendingFollow_=-1;playback_.reset();syncEditorFromPreview();refreshControls();refreshReadingTimes();}
     void moveLines(int n){
         if(!snapshot_)return;pendingFollow_=-1;
         double p=playback_.position();for(int i=0;i<std::abs(n);++i)p=snapshot_->step(p,n>0?1:-1);
@@ -2867,6 +2883,11 @@ private:
         return true;
     }
     void refreshControls(){
+        historyObserve();
+        if(historyDialog_&&historyDialog_->isVisible()){
+            const bool allowed=historyDestructiveAllowed();
+            if(allowed!=historyLastAllowed_||historyBusy()!=historyLastBusy_)historyControls();
+        }
         const QSignalBlocker b(speed_);const int value=int(playback_.speed()),minimum=std::min(0,value);
         if(speed_->minimum()!=minimum)speed_->setMinimum(minimum);
         if(speed_->value()!=value)speed_->setValue(value);
@@ -3068,6 +3089,172 @@ private:
         const qint64 n=qint64(roundUp?std::ceil(bounded):std::floor(bounded));
         return QStringLiteral("%1:%2:%3").arg(n/3600,2,10,QLatin1Char('0')).arg((n/60)%60,2,10,QLatin1Char('0')).arg(n%60,2,10,QLatin1Char('0'));
     }
+    bool historyDestination(const QString &path)const{
+        if(historyDirectory_.isEmpty())return false;
+        const auto root=QDir::cleanPath(QFileInfo(historyDirectory_).absoluteFilePath());
+        const auto canonical=QFileInfo(root).canonicalFilePath();
+        const auto inside=[&](const QString &dir){return !dir.isEmpty()&&(sameDestination(dir,path)||path.startsWith(dir+"/",Qt::CaseInsensitive));};
+        return inside(root)||inside(canonical);
+    }
+    bool historyBusy()const{return historyJob_.valid()||!historyQueue_.empty();}
+    bool historyDestructiveAllowed()const{
+        return historyReady_&&!historyBusy()&&(!output_||!output_->isVisible())&&!nativeClosePending_&&!nativeModePending_&&!outputTransition_;
+    }
+    static HistoryResult runHistory(const QString &directory,const HistoryTask &task){
+        HistoryResult result;
+        if(directory.isEmpty()||QFileInfo(directory).isSymLink()||!QDir().mkpath(directory)||QFileInfo(directory).isSymLink()){
+            result.error=QStringLiteral("재생 기록 저장 경로를 사용할 수 없습니다.");result.read.diagnostic=result.error;
+            result.writeFailed=task.action==HistoryAction::Append;return result;
+        }
+        history::Store store(directory);QString why;
+        if(task.action==HistoryAction::Append){
+            // Retry at most once, with exactly the same record ID.
+            if(!store.append(task.record,why)){
+                std::this_thread::sleep_for(std::chrono::milliseconds(60));
+                if(!store.append(task.record,why)){result.error=why;result.writeFailed=true;}
+            }
+        }else if(task.action==HistoryAction::Erase&&!store.erase(task.expected,task.ids,why))result.error=why;
+        result.read=store.read();
+        if(!result.read.ok()&&result.error.isEmpty())result.error=result.read.diagnostic;
+        return result;
+    }
+    void historyNotice(const QString &message){
+        historyError_=message;
+        if(historyButton_){
+            historyButton_->setText(message.isEmpty()?QStringLiteral("재생 기록"):QStringLiteral("재생 기록 !"));
+            historyButton_->setToolTip(message.isEmpty()?QStringLiteral("이전 재생 회차 조회 및 삭제 · 최근 500개"):message);
+        }
+    }
+    void historyLaunch(){
+        if(historyJob_.valid()||historyQueue_.empty())return;
+        auto task=std::move(historyQueue_.front());historyQueue_.pop_front();
+        const bool append=task.action==HistoryAction::Append;
+        try{
+            historyJob_=std::async(std::launch::async,[dir=historyDirectory_,task=std::move(task)]{return runHistory(dir,task);});
+        }catch(...){historyNotice(append?QStringLiteral("재생 기록 저장 작업을 시작하지 못했습니다."):QStringLiteral("재생 기록 작업을 시작하지 못했습니다."));historyReady_=false;}
+    }
+    bool historyEnqueue(HistoryTask task){
+        if(historyDirectory_.isEmpty())return false;
+        if(historyQueue_.size()>=32){historyNotice(QStringLiteral("재생 기록 대기 한도 초과 · 일부 작업을 저장하지 못했습니다."));return false;}
+        historyQueue_.push_back(std::move(task));historyLaunch();return true;
+    }
+    void historyPoll(bool wait=false){
+        if(historyJob_.valid()&&(wait||historyJob_.wait_for(std::chrono::seconds(0))==std::future_status::ready)){
+            try{
+                auto result=historyJob_.get();historyReady_=result.read.ok();
+                if(historyReady_)historyCatalog_=std::move(result.read.catalog);
+                if(!result.error.isEmpty())historyNotice(QStringLiteral("재생 기록 처리 실패 · ")+result.error);
+                // Preserve a prior write failure notice even after later reads.
+                if(!historyClosing_&&historyDialog_&&historyDialog_->isVisible())renderHistory();
+            }catch(...){historyReady_=false;historyNotice(QStringLiteral("재생 기록 작업 오류 · 기존 대본은 유지됩니다."));}
+        }
+        historyLaunch();
+    }
+    void drainHistory(){
+        historyClosing_=true;
+        while(historyBusy())historyPoll(true);
+    }
+    void historyObserve(){
+        if(historyDirectory_.isEmpty()||historyClosing_)return;
+        const auto round=playback_.readingRound();const auto &s=playback_.reading();
+        if(s.started&&round!=historyRound_){
+            historyRound_=round;historyCapture_=history::Capture{};
+            if(!s.finished)historyCapture_.begin(playback_,activeFile_?activeFile_->path:recoveredHint_,QDateTime::currentDateTimeUtc());
+        }
+        if(s.finished&&historyCapture_.active())historyFinalize(history::Boundary::NaturalCompletion);
+    }
+    void historyFinalize(history::Boundary boundary){
+        if(historyDirectory_.isEmpty()||!historyCapture_.active())return;
+        const auto record=historyCapture_.finalize(playback_,boundary,QDateTime::currentDateTimeUtc());
+        if(record){HistoryTask task;task.action=HistoryAction::Append;task.record=*record;historyEnqueue(std::move(task));}
+    }
+    static QString historyResultText(history::Result r){
+        switch(r){case history::Result::Completed:return QStringLiteral("완주");
+        case history::Result::Partial:return QStringLiteral("부분 회차");
+        case history::Result::Abandoned:return QStringLiteral("중도 종료");}
+        return {};
+    }
+    QSet<QString> checkedHistory()const{
+        QSet<QString> ids;if(!historyTable_)return ids;
+        for(int row=0;row<historyTable_->rowCount();++row){
+            const auto *item=historyTable_->item(row,0);
+            if(item&&item->checkState()==Qt::Checked)ids.insert(item->data(Qt::UserRole).toString());
+        }
+        return ids;
+    }
+    void historyControls(){
+        if(!historyDialog_||!historyDialog_->isVisible())return;
+        const bool allowed=historyDestructiveAllowed();historyLastAllowed_=allowed;historyLastBusy_=historyBusy();
+        historyDelete_->setEnabled(allowed&&!checkedHistory().isEmpty());
+        historyDeleteAll_->setEnabled(allowed&&!historyCatalog_.records.isEmpty());
+        historyReload_->setEnabled(!historyBusy());
+    }
+    void renderHistory(){
+        if(!historyTable_)return;
+        const QSignalBlocker blocked(historyTable_);
+        historyTable_->setRowCount(0);
+        const auto filter=historyFilter_->text().trimmed();const int state=historyStatusFilter_->currentIndex();
+        if(historyReady_)for(const auto &v:historyCatalog_.records){
+            if(!v.name.contains(filter,Qt::CaseInsensitive)||(state>0&&state!=int(v.result())+1))continue;
+            const int row=historyTable_->rowCount();historyTable_->insertRow(row);
+            auto *selected=new QTableWidgetItem;selected->setFlags(Qt::ItemIsEnabled|Qt::ItemIsUserCheckable|Qt::ItemIsSelectable);
+            selected->setCheckState(Qt::Unchecked);selected->setData(Qt::UserRole,v.id);historyTable_->setItem(row,0,selected);
+            const QStringList values{v.name,v.startedAt.toLocalTime().toString("yyyy-MM-dd HH:mm:ss"),
+                readingDuration(v.initialEstimate,true),readingDuration(v.movingSeconds),readingDuration(v.elapsedSeconds),historyResultText(v.result())};
+            for(int col=0;col<values.size();++col){
+                auto *item=new QTableWidgetItem(values.at(col));item->setFlags(Qt::ItemIsEnabled|Qt::ItemIsSelectable);
+                item->setToolTip(values.at(col));historyTable_->setItem(row,col+1,item);
+            }
+        }
+        QString info=historyReady_?QStringLiteral("전체 %1개 · 표시 %2개 · 최근 500개 보관").arg(historyCatalog_.records.size()).arg(historyTable_->rowCount()):QStringLiteral("재생 기록을 읽을 수 없거나 아직 불러오지 않았습니다.");
+        if(!historyError_.isEmpty())info+=QStringLiteral("\n")+historyError_;
+        historyInfo_->setText(info);historyControls();
+    }
+    void requestHistoryRead(){
+        if(historyDirectory_.isEmpty()){historyNotice(QStringLiteral("재생 기록 저장 경로를 사용할 수 없습니다."));renderHistory();return;}
+        HistoryTask task;historyEnqueue(std::move(task));historyControls();
+    }
+    void deleteHistory(bool all){
+        if(!historyDestructiveAllowed())return;
+        const auto expected=historyCatalog_;auto ids=checkedHistory();
+        if(all){ids.clear();for(const auto &v:expected.records)ids.insert(v.id);}
+        if(ids.isEmpty())return;
+        QMessageBox confirm(historyDialog_);confirm.setObjectName("historyDeleteConfirm");confirm.setWindowTitle(QStringLiteral("재생 기록 삭제 확인"));
+        confirm.setTextFormat(Qt::PlainText);confirm.setIcon(QMessageBox::Warning);
+        confirm.setText(all?QStringLiteral("필터와 관계없이 모든 재생 기록 %1개를 삭제할까요?").arg(ids.size()):QStringLiteral("선택한 재생 기록 %1개를 삭제할까요?").arg(ids.size()));
+        confirm.setInformativeText(QStringLiteral("원본 대본 및 현재 재생 회차는 변경하지 않습니다."));
+        confirm.setStandardButtons(QMessageBox::Yes|QMessageBox::No);confirm.setDefaultButton(QMessageBox::No);confirm.setEscapeButton(QMessageBox::No);
+        if(confirm.exec()!=QMessageBox::Yes||!historyDestructiveAllowed())return;
+        HistoryTask task;task.action=HistoryAction::Erase;task.expected=expected;task.ids=ids;
+        historyEnqueue(std::move(task));historyControls();
+    }
+    void showHistory(){
+        if(!historyDialog_){
+            historyDialog_=new QDialog(this);historyDialog_->setObjectName("historyDialog");historyDialog_->setWindowTitle(QStringLiteral("재생 기록"));historyDialog_->setModal(false);historyDialog_->resize(900,440);
+            auto *layout=new QVBoxLayout(historyDialog_);auto *filters=new QHBoxLayout;layout->addLayout(filters);
+            historyFilter_=new QLineEdit;historyFilter_->setObjectName("historyNameFilter");historyFilter_->setPlaceholderText(QStringLiteral("대본명 검색"));historyFilter_->setAccessibleName(QStringLiteral("대본명 검색"));filters->addWidget(historyFilter_,1);
+            historyStatusFilter_=new QComboBox;historyStatusFilter_->setObjectName("historyStatusFilter");historyStatusFilter_->setAccessibleName(QStringLiteral("재생 상태 필터"));
+            historyStatusFilter_->addItems({QStringLiteral("모든 상태"),QStringLiteral("완주"),QStringLiteral("부분 회차"),QStringLiteral("중도 종료")});filters->addWidget(historyStatusFilter_);
+            historyReload_=new QPushButton(QStringLiteral("새로고침"));historyReload_->setObjectName("historyReload");filters->addWidget(historyReload_);
+            historyTable_=new QTableWidget(0,7);historyTable_->setObjectName("historyTable");historyTable_->setHorizontalHeaderLabels({QStringLiteral("선택"),QStringLiteral("대본명"),QStringLiteral("재생 시작"),QStringLiteral("전체 예상"),QStringLiteral("실제 재생"),QStringLiteral("전체 경과"),QStringLiteral("상태")});
+            historyTable_->setEditTriggers(QAbstractItemView::NoEditTriggers);historyTable_->setAlternatingRowColors(true);historyTable_->verticalHeader()->hide();
+            historyTable_->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);historyTable_->horizontalHeader()->setSectionResizeMode(1,QHeaderView::Stretch);layout->addWidget(historyTable_,1);
+            historyInfo_=new QLabel;historyInfo_->setTextFormat(Qt::PlainText);historyInfo_->setWordWrap(true);layout->addWidget(historyInfo_);
+            auto *actions=new QHBoxLayout;layout->addLayout(actions);
+            historyDelete_=new QPushButton(QStringLiteral("선택 삭제"));historyDelete_->setObjectName("historyDeleteSelected");actions->addWidget(historyDelete_);
+            historyDeleteAll_=new QPushButton(QStringLiteral("전체 삭제"));historyDeleteAll_->setObjectName("historyDeleteAll");actions->addWidget(historyDeleteAll_);
+            actions->addStretch();auto *close=new QPushButton(QStringLiteral("닫기"));actions->addWidget(close);
+            connect(close,&QPushButton::clicked,historyDialog_,&QDialog::close);
+            connect(historyFilter_,&QLineEdit::textChanged,this,[this]{renderHistory();});
+            connect(historyStatusFilter_,qOverload<int>(&QComboBox::currentIndexChanged),this,[this]{renderHistory();});
+            connect(historyTable_,&QTableWidget::itemChanged,this,[this]{historyControls();});
+            connect(historyReload_,&QPushButton::clicked,this,[this]{requestHistoryRead();});
+            connect(historyDelete_,&QPushButton::clicked,this,[this]{deleteHistory(false);});
+            connect(historyDeleteAll_,&QPushButton::clicked,this,[this]{deleteHistory(true);});
+        }
+        historyDialog_->show();historyDialog_->raise();historyDialog_->activateWindow();
+        renderHistory();requestHistoryRead();
+    }
     void refreshReadingTimes(){
         if(!readingTimes_)return;
         const bool ready=snapshot_&&snapshot_->generation==revision_&&layoutError_.isEmpty()&&!editor_->document()->isEmpty();
@@ -3148,9 +3335,9 @@ private:
             screenAuditElapsed_+=dt;
             if(screenAuditElapsed_>=1.0){screenAuditElapsed_=0;refreshScreenInventory();}
         }else screenAuditElapsed_=0;
-        playback_.advance(dt,!timeline_->isSliderDown());measure(0);
+        playback_.advance(dt,!timeline_->isSliderDown());historyObserve();measure(0);
         updateMeterContext(previewWindow_,previewMeter_);updateMeterContext(output_.get(),outputMeter_);
-        pollLayout();finishRecovery(false);measure(1);
+        pollLayout();finishRecovery(false);historyPoll();measure(1);
         if(followEditorToggle_->isChecked()&&(wasPlaying||playback_.mode()!=Playback::Mode::Paused)){
             followElapsed_+=dt;if(followElapsed_>=.032){followElapsed_=0;syncEditorFromPreview(false);}
         }else followElapsed_=0;
@@ -3168,6 +3355,21 @@ private:
         measure(4);timing_.observeStages(stages);
     }
     TickTiming timing_;double statusElapsed_=.10,metricsElapsed_=.25;
+    enum class HistoryAction { Read, Append, Erase };
+    struct HistoryTask {
+        HistoryAction action=HistoryAction::Read;
+        history::Record record;
+        history::Catalog expected;
+        QSet<QString> ids;
+    };
+    struct HistoryResult {history::Read read;QString error;bool writeFailed=false;};
+    QString historyDirectory_,historyError_;
+    history::Capture historyCapture_;unsigned long long historyRound_=0;
+    std::deque<HistoryTask> historyQueue_;std::future<HistoryResult> historyJob_;
+    history::Catalog historyCatalog_;bool historyReady_=false,historyClosing_=false,historyLastAllowed_=false,historyLastBusy_=false;
+    QPushButton *historyButton_=nullptr,*historyDelete_=nullptr,*historyDeleteAll_=nullptr,*historyReload_=nullptr;
+    QDialog *historyDialog_=nullptr;QTableWidget *historyTable_=nullptr;QLineEdit *historyFilter_=nullptr;
+    QComboBox *historyStatusFilter_=nullptr;QLabel *historyInfo_=nullptr;
     QWidget *readingTimes_=nullptr;QLabel *readingState_=nullptr,*progressLabel_=nullptr;
     std::array<QLabel*,4> readingTitles_{},readingValues_{};
     QLabel *fileStatus_=nullptr,*recoveryStatus_=nullptr;std::optional<txt::FileStamp> activeFile_;QByteArray cleanDigest_;bool sourceProtected_=false;
@@ -5641,6 +5843,69 @@ int Lab::integration(QTextStream &log){
             goStart();check(!playback_.reading().started&&readingState_->text().contains(QStringLiteral("측정 대기")),"start control resets reading record");
             for(size_t i=0;i<4;++i)check(readingValues_[i]->size()==timeValueSizes[i],"reading clock geometry stable over all state changes");
             log<<"READING_TIME_UI_PASS estimate=1 play_pause=1 zero=1 manual=1 reverse=1 reset=1\n";log<<"UI_TRANSPORT_PASS clocks=4 colors=1 fixed_geometry=1 emphasis=1\n";log.flush();
+        }
+        // Actual nonmodal history UI and live controller on isolated storage.
+        {
+            QTemporaryDir root;check(root.isValid(),"history isolated root");
+            historyDirectory_=root.filePath("history-v1");QString why;
+            txt::Script fixture;fixture.text=QStringLiteral("재생 기록 시험\n").repeated(20);
+            check(replaceDraft(fixture,false,allow,why)&&waitLayout(),"history independent live fixture");
+            goStart();playback_.setSpeed(10);play_->click();playback_.advance(.1);
+            check(historyCapture_.active()&&historyCatalog_.records.isEmpty(),"live start snapshots without writing");
+            button("readingHistory")->click();
+            check(historyDialog_->isVisible()&&!historyDialog_->isModal()&&playback_.mode()==Playback::Mode::Forward,"history opens modeless without pausing");
+            check(until([&]{return historyReady_&&!historyBusy();})&&historyTable_->rowCount()==0,"async empty history");
+            historyDialog_->close();check(playback_.mode()==Playback::Mode::Forward,"close history does not pause");
+            play_->click();playback_.advance(.1);refreshControls();
+            check(historyCapture_.active()&&!historyBusy(),"pause keeps live capture");
+            check(!replaceDraft(fixture,false,[]{return false;},why)&&historyCapture_.active(),"canceled replacement retains capture");
+            goStart();check(until([&]{return !historyBusy();})&&historyCatalog_.records.size()==1&&historyCatalog_.records.first().result()==history::Result::Abandoned,"reset records once");
+            goStart();check(!historyBusy()&&historyCatalog_.records.size()==1,"repeated reset no duplicate");
+            playback_.setSpeed(10);play_->click();playback_.advance(.1);
+            check(replaceDraft(fixture,false,allow,why)&&waitLayout()&&until([&]{return !historyBusy();})&&historyCatalog_.records.size()==2,"confirmed replacement records once");
+            goStart();playback_.setSpeed(10);play_->click();playback_.advance(.1);
+            historyFinalize(history::Boundary::NormalQuit);playback_.pause();
+            check(until([&]{return !historyBusy();})&&historyCatalog_.records.size()==3,"normal quit boundary queues record");
+            // Deterministic actual engine transitions, isolated from layout
+            // publication: short temporary end, no event processing between
+            // control press and simulated monotonic interval.
+            goStart();const double originalEnd=playback_.end();
+            playback_.setEnd(90);playback_.setRampSeconds(0);playback_.setSpeed(100);play_->click();
+            playback_.advance(.11);historyObserve();
+            check(playback_.reading().fullRun()&&!historyCapture_.active(),"natural completion finalizes live full round");
+            play_->click();check(historyCapture_.active()&&!playback_.reading().finished,"replay creates new capture");
+            playback_.advance(.02);goStart();
+            playback_.manualSeek(80);play_->click();playback_.advance(.02);historyObserve();
+            check(playback_.reading().finished&&!playback_.reading().fullRun(),"midpoint natural completion partial");
+            playback_.setEnd(originalEnd);playback_.setRampSeconds(.3);playback_.setSpeed(10);goStart();
+            check(until([&]{return !historyBusy();})&&historyCatalog_.records.size()==6,"natural complete replay reset and partial persisted");
+            button("readingHistory")->click();
+            check(until([&]{return !historyBusy()&&historyTable_->rowCount()==6;}),"history table loaded newest records");
+            historyFilter_->setText("not present");check(historyTable_->rowCount()==0,"name filter");
+            historyFilter_->clear();historyStatusFilter_->setCurrentIndex(1);check(historyTable_->rowCount()==1,"completed status filter");
+            historyStatusFilter_->setCurrentIndex(2);check(historyTable_->rowCount()==1,"partial status filter");
+            historyStatusFilter_->setCurrentIndex(3);check(historyTable_->rowCount()==4,"abandoned filter");
+            historyTable_->item(0,0)->setCheckState(Qt::Checked);
+            historyStatusFilter_->setCurrentIndex(0);check(checkedHistory().isEmpty(),"filter clears selection");
+            historyTable_->item(0,0)->setCheckState(Qt::Checked);
+            bool defaultNo=false;
+            const auto answer=[&](QMessageBox::StandardButton value){
+                QTimer::singleShot(0,this,[&,value]{if(auto *d=qobject_cast<QMessageBox*>(QApplication::activeModalWidget())){
+                    defaultNo=d->defaultButton()==d->button(QMessageBox::No)&&d->escapeButton()==d->button(QMessageBox::No);
+                    if(auto *b=d->button(value))b->click();else d->reject();
+                }});
+            };
+            check(historyDelete_->isEnabled(),"selected deletion enabled");
+            answer(QMessageBox::No);historyDelete_->click();check(defaultNo&&!historyBusy()&&historyCatalog_.records.size()==6,"delete defaults to No and cancel preserves");
+            answer(QMessageBox::Yes);historyDelete_->click();
+            check(until([&]{return !historyBusy()&&historyCatalog_.records.size()==5;})&&historyTable_->rowCount()==5,"single delete persists");
+            historyTable_->item(0,0)->setCheckState(Qt::Checked);historyTable_->item(1,0)->setCheckState(Qt::Checked);
+            answer(QMessageBox::Yes);historyDelete_->click();check(until([&]{return !historyBusy()&&historyCatalog_.records.size()==3;}),"multiple delete persists");
+            historyFilter_->setText("not present");answer(QMessageBox::Yes);historyDeleteAll_->click();
+            check(until([&]{return !historyBusy()&&historyCatalog_.records.isEmpty();}),"all delete ignores filter");
+            check(history::Store(historyDirectory_).read().ok()&&history::Store(historyDirectory_).read().catalog.records.isEmpty(),"deleted history reload");
+            historyDialog_->close();goStart();drainHistory();historyDirectory_.clear();
+            log<<"UI_HISTORY_PASS modeless=1 live=1 pause=1 reset=1 replacement=1 natural=1 replay=1 filters=1 cancel=1 delete=1\n";log.flush();
         }
         // Destructor cancels and joins in-flight worker; CI process exit is the final check.
         editor_->setPlainText(text+" FINAL");startLayout();

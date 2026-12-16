@@ -13,6 +13,7 @@ public:
     };
     struct Estimate {std::optional<double> total,remaining;bool reverse=false;};
     const ReadingSession &reading()const{return reading_;}
+    unsigned long long readingRound()const{return readingRound_;}
     Estimate estimate()const{
         Estimate e;e.reverse=speed_<0;
         if(end_<=0||speed_==0)return e;
@@ -121,7 +122,7 @@ public:
 private:
     void beginReading(){
         if(reading_.started&&!reading_.finished)return;
-        reading_={};reading_.started=true;
+        reading_={};reading_.started=true;++readingRound_;
         reading_.fromStart=mode_==Mode::Forward&&position_==0;
     }
     void applySpeed(double next){
@@ -138,6 +139,7 @@ private:
     double position_=0,end_=0,speed_=10,velocity_=0,tau_=.1;
     unsigned long long stalls_=0;
     ReadingSession reading_;
+    unsigned long long readingRound_=0;
     bool reverseRecovery_=false;
     Mode mode_=Mode::Paused;
 };
