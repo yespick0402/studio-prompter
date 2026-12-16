@@ -562,7 +562,7 @@ class Lab final : public QWidget {
 public:
     explicit Lab(txt::OutputSchema schema=txt::OutputSchema::Geometry):storageSchema_(schema){
         if(schema==txt::OutputSchema::Geometry)outputGeometry_=output::Geometry{};
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.49"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.50"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *header=new QHBoxLayout;header->setSpacing(7);main->addLayout(header);
@@ -847,6 +847,11 @@ public:
             }
             return RecoveryChoice::Cancel;
         };
+        // The startup sample is the only document eligible for this step.
+        // A recovered draft subsequently restores its own document settings.
+        if(!applyStartupPreset(why)){
+            QMessageBox::warning(this,QStringLiteral("시작 프리셋 확인"),QStringLiteral("시작 프리셋을 적용하지 못했습니다. 현재 설정과 저장된 프리셋을 유지합니다.\n")+why);
+        }
         if(!attachRecovery(QDir(base).filePath("recovery-v1"),choose,why)){
             if(!why.isEmpty())fileError(why);return false;
         }
@@ -1995,7 +2000,121 @@ private:
         if(QFileInfo(folder).isSymLink()||!QDir().mkpath(folder)||QFileInfo(folder).isSymLink())return {};
         return QDir(folder).filePath("catalog.json");
     }
-    void showPresetManager(){
+    bool presetApplyAllowed()const{
+        return storageSchema_==txt::OutputSchema::Geometry&&playback_.mode()==Playback::Mode::Paused&&
+            (!output_||!output_->isVisible())&&!nativeClosePending_&&!nativeModePending_&&!outputTransition_;
+    }
+    // Persist the existing device-local preference keys together. No new
+    // format, no unrelated QSettings changes. Roll back values on sync error.
+    static bool writePresetPreferences(QSettings &cfg,const OperatorKeys &ops,const LineKeys &lines,const EditKeys &edit,bool markers){
+        if(!allKeyError(ops,lines,edit).isEmpty()||!cfg.isWritable()||cfg.status()!=QSettings::NoError)return false;
+        const QStringList names{"OperatorKeysV1/table","EditKeysV1/table","OutputMarkersV1/visibility"};
+        const QList<QVariant> values{QVariant(encodeOperatorKeys(ops,lines)),QVariant(encodeEditKeys(edit)),QVariant(markers?QStringLiteral("show"):QStringLiteral("hide"))};
+        QList<QVariant> before;QList<bool> existed;
+        for(const auto &key:names){existed.append(cfg.contains(key));before.append(cfg.value(key));}
+        for(int i=0;i<names.size();++i)cfg.setValue(names[i],values[i]);
+        cfg.sync();if(cfg.status()==QSettings::NoError)return true;
+        for(int i=0;i<names.size();++i){if(existed[i])cfg.setValue(names[i],before[i]);else cfg.remove(names[i]);}
+        cfg.sync();return false;
+    }
+    preset::Value factoryPreset()const{
+        preset::Value v;
+        v.localShortcuts={{"platform",presetPlatform()},
+            {"operator",QJsonArray::fromStringList(encodeOperatorKeys(OperatorKeys{},LineKeys{}))},
+            {"edit",QJsonArray::fromStringList(encodeEditKeys(EditKeys{}))}};
+        return v;
+    }
+    bool applyPresetValue(const preset::Value &v,QString &why,bool startup=false){
+        why.clear();
+        if(!presetApplyAllowed()){why=QStringLiteral("재생을 정지하고 송출창을 닫은 후 적용하세요.");return false;}
+        if(!v.valid()){why=QStringLiteral("잘못된 프리셋 설정입니다.");return false;}
+        if(startup&&(activeFile_||recovery_||dirtyCurrent())){why=QStringLiteral("시작 기본값은 초기 대본에만 적용할 수 있습니다.");return false;}
+        OperatorKeys ops=operatorKeys_;LineKeys lines=lineKeys_;EditKeys edit=editKeys_;
+        // Absent or foreign tables are not portable: retain local bindings.
+        if(!v.localShortcuts.isEmpty()&&v.localShortcuts.value("platform").toString()==presetPlatform()){
+            const auto strings=[](const QJsonValue &j){QStringList list;for(const auto &item:j.toArray())list.append(item.toString());return list;};
+            if(!decodeOperatorKeys(strings(v.localShortcuts.value("operator")),ops,lines)||
+                !decodeEditKeys(strings(v.localShortcuts.value("edit")),ops,lines,edit)){
+                why=QStringLiteral("프리셋 단축키가 잘못되었거나 충돌합니다. 현재 설정을 유지합니다.");return false;
+            }
+        }
+        if(!allKeyError(ops,lines,edit).isEmpty()){why=QStringLiteral("단축키 충돌을 먼저 해결하세요.");return false;}
+        const bool documentChanged=currentBaseline().settings!=v.settings;
+        txt::StagedDocument staged;
+        if(documentChanged){
+            staged=txt::stageRebasedSettings(*editor_->document(),currentBaseline(),background_,v.settings,storageSchema_);
+            if(!staged.ok()||!staged.geometry){why=QStringLiteral("대본 서식 검증 실패: ")+staged.diagnostic;return false;}
+        }
+        // Startup defaults are session choices; ordinary apply/reset persists
+        // the same key/marker preferences as their individual settings pages.
+        std::unique_ptr<QSettings> cfg;
+        if(!startup){
+            if(!isolatedRun())cfg=std::make_unique<QSettings>();
+            else if(!presetSettingsOverride_.isEmpty())cfg=std::make_unique<QSettings>(presetSettingsOverride_,QSettings::IniFormat);
+        }
+        if(cfg&&!writePresetPreferences(*cfg,ops,lines,edit,v.environment.showMarkers)){
+            why=QStringLiteral("단축키 또는 마커 설정 저장 실패. 현재 대본을 변경하지 않습니다.");return false;
+        }
+        QScopedValueRollback<bool> guard(syncing_,true);
+        const auto cursor=editor_->textCursor();
+        const int anchor=cursor.anchor(),position=cursor.position();
+        pendingFollow_=-1;cancelMarkerInput();
+        if(documentChanged){
+            auto &doc=*editor_->document();
+            const auto oldGeometry=outputGeometry_;
+            const auto oldBackground=background_;
+            QTextCursor transaction(&doc);transaction.beginEditBlock();
+            if(!applyStagedFormatting(doc,*staged.document)){
+                transaction.endEditBlock();
+                if(cfg)writePresetPreferences(*cfg,operatorKeys_,lineKeys_,editKeys_,showOutputMarkers_);
+                why=QStringLiteral("대본 구조가 변경되어 적용할 수 없습니다.");return false;
+            }
+            // Use the outer native undo block for document-wide paint and
+            // geometry, without starting layout against an intermediate doc.
+            if(!oldGeometry||oldGeometry->json()!=staged.geometry->json()){
+                outputGeometry_=staged.geometry;syncGeometryLead();options();
+                if(doc.isUndoRedoEnabled())doc.appendUndoItem(new GeometryUndo([this](std::optional<output::Geometry> value){
+                    outputGeometry_=std::move(value);syncGeometryLead();options();visualHistorySignal_=false;
+                },oldGeometry,staged.geometry));
+            }
+            if(oldBackground!=staged.background){
+                applyPromptBackground(staged.background);
+                if(doc.isUndoRedoEnabled())doc.appendUndoItem(new BackgroundUndo([this](QColor value){
+                    applyPromptBackground(value);visualHistorySignal_=false;
+                },oldBackground,staged.background));
+            }
+            visualHistorySignal_=false;transaction.endEditBlock();
+            QTextCursor restored(&doc);restored.setPosition(anchor);restored.setPosition(position,QTextCursor::KeepAnchor);editor_->setTextCursor(restored);
+            // Retain the logical reading position via the existing generation
+            // remap; never seek to the selection or reset the playback clock.
+            pendingFollow_=-1;invalidateLayout();startLayout();
+        }
+        playback_.stopReverse();playback_.pause();playback_.setSpeed(v.environment.speed);playback_.pause();
+        operatorKeys_=ops;lineKeys_=lines;editKeys_=edit;updateKeyHint();updateEditKeys();
+        auto *zoom=findChild<QComboBox*>("editorZoom");
+        {const QSignalBlocker block(zoom);int index=zoom->findData(v.environment.zoom);
+         if(index<0){zoom->addItem(QString::number(v.environment.zoom)+"%",v.environment.zoom);index=zoom->count()-1;}
+         zoom->setCurrentIndex(index);editorView_->setPercent(v.environment.zoom);}
+        followEditorToggle_->setChecked(v.environment.follow);
+        findChild<QCheckBox*>("enter")->setChecked(v.environment.enter);
+        findChild<QCheckBox*>("mirror")->setChecked(v.environment.mirrorX);
+        findChild<QCheckBox*>("mirrorY")->setChecked(v.environment.mirrorY);
+        applyMarkerVisibility(v.environment.showMarkers);options();
+        refreshToolbar();refreshControls();refreshFileStatus();
+        if(startup){editor_->document()->clearUndoRedoStacks();markFileClean();}
+        return true;
+    }
+    bool applyStartupPreset(QString &why){
+        why.clear();const auto path=presetCatalogPath();
+        if(path.isEmpty()){why=QStringLiteral("프리셋 저장 경로를 확인할 수 없습니다.");return false;}
+        const auto observed=preset::readCatalog(path);
+        if(!observed.ok()){why=observed.diagnostic;return false;}
+        if(observed.catalog.defaultName.isEmpty())return true;
+        const int index=observed.catalog.indexOf(observed.catalog.defaultName);
+        if(index<0){why=QStringLiteral("기본 프리셋을 찾을 수 없습니다.");return false;}
+        return applyPresetValue(observed.catalog.entries[index].value,why,true);
+    }
+    bool showPresetManager(){
         QDialog dialog(this);dialog.setObjectName("presetManagerDialog");dialog.setWindowTitle(QStringLiteral("사용자 프리셋 관리"));dialog.resize(520,360);
         auto *layout=new QVBoxLayout(&dialog);
         auto *info=new QLabel(QStringLiteral("현재 전체 서식 및 환경설정과 이 OS의 단축키를 저장합니다. 대본 내용과 개별 선택 서식은 저장하지 않습니다."));
@@ -2010,8 +2129,10 @@ private:
         auto *makeDefault=new QPushButton(QStringLiteral("시작 기본값 지정"));makeDefault->setObjectName("presetDefault");
         auto *clearDefault=new QPushButton(QStringLiteral("기본값 지정 해제"));clearDefault->setObjectName("presetClearDefault");
         auto *reload=new QPushButton(QStringLiteral("목록 새로고침"));reload->setObjectName("presetReload");
-        for(auto *button:{save,overwrite,rename,duplicate,remove,makeDefault,clearDefault,reload})layout->addWidget(button);
-        auto *note=new QLabel(QStringLiteral("현재 단계는 저장 및 관리 기능입니다. 실제 적용·시작 기본값 적용·공장 초기화는 다음 검사 단계에서 연결합니다."));
+        auto *apply=new QPushButton(QStringLiteral("선택 프리셋 적용"));apply->setObjectName("presetApply");
+        auto *reset=new QPushButton(QStringLiteral("공장 초기화 (현재 설정)"));reset->setObjectName("presetFactoryReset");
+        for(auto *button:{apply,save,overwrite,rename,duplicate,remove,makeDefault,clearDefault,reset,reload})layout->addWidget(button);
+        auto *note=new QLabel(QStringLiteral("적용·초기화는 정지 및 송출 종료 상태에서만 가능합니다. 대본 및 개별 강조 서식은 유지됩니다. 초기화는 저장된 프리셋과 시작 기본 지정은 보존합니다. 다음 시작에도 초기값을 원하면 기본값 지정을 해제하세요."));
         note->setWordWrap(true);layout->addWidget(note);
         auto *close=new QDialogButtonBox(QDialogButtonBox::Close);layout->addWidget(close);
         connect(close,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
@@ -2026,6 +2147,8 @@ private:
             duplicate->setEnabled(has&&observed.catalog.entries.size()<preset::MaxPresets);
             clearDefault->setEnabled(ok&&!observed.catalog.defaultName.isEmpty());
             reload->setEnabled(!path.isEmpty());
+            apply->setEnabled(has&&presetApplyAllowed());
+            reset->setEnabled(presetApplyAllowed());
         };
         const auto refresh=[&](const QString &prefer){
             const QSignalBlocker guard(list);list->clear();
@@ -2085,7 +2208,22 @@ private:
         connect(clearDefault,&QPushButton::clicked,&dialog,[&]{
             const auto n=selected();auto next=observed.catalog;if(next.setDefault({}))commit(next,n);
         });
-        refresh({});dialog.exec();
+        bool applied=false;
+        connect(apply,&QPushButton::clicked,&dialog,[&]{
+            const auto n=selected();const int index=observed.catalog.indexOf(n);
+            if(index<0||!confirm(QStringLiteral("선택한 프리셋을 현재 대본에 적용할까요? 대본 내용과 기존 개별 강조 서식은 유지합니다.")))return;
+            const auto now=preset::readCatalog(path);
+            if(!now.ok()||!txt::sameStamp(now.stamp,observed.stamp)){observed=now;refresh(n);warn(QStringLiteral("프리셋 목록이 변경되었습니다. 다시 선택하세요."));return;}
+            QString why;
+            if(!applyPresetValue(observed.catalog.entries[index].value,why)){warn(why);return;}
+            applied=true;dialog.accept();
+        });
+        connect(reset,&QPushButton::clicked,&dialog,[&]{
+            if(!confirm(QStringLiteral("현재 전체 설정과 단축키를 공장 기본값으로 되돌릴까요? 대본, 개별 서식, 저장 프리셋과 시작 기본 지정은 유지됩니다.")))return;
+            QString why;if(!applyPresetValue(factoryPreset(),why)){warn(why);return;}
+            applied=true;dialog.accept();
+        });
+        refresh({});dialog.exec();return applied;
     }
     void showProductSettings(){
         QScopedValueRollback<bool> settingsGuard(geometrySettingsOpen_,storageSchema_==txt::OutputSchema::Geometry);
@@ -2117,7 +2255,7 @@ private:
         auto *edit=new QPushButton(QStringLiteral("파일·편집 단축키 설정"));edit->setObjectName("editKeySettings");keys->insertWidget(2,edit);connect(edit,&QPushButton::clicked,this,[this]{editFileKeys();});
         auto *presets=page(QStringLiteral("프리셋"),QStringLiteral("현재 설정 저장, 이름 변경, 복제, 삭제 및 시작 기본값을 관리합니다."));
         auto *manage=new QPushButton(QStringLiteral("사용자 프리셋 관리"));manage->setObjectName("presetManager");presets->insertWidget(1,manage);
-        connect(manage,&QPushButton::clicked,&dialog,[this]{showPresetManager();});
+        connect(manage,&QPushButton::clicked,&dialog,[this,&dialog]{if(showPresetManager())dialog.accept();});
         page(QStringLiteral("파일·복구"),QStringLiteral("TXT 저장·불러오기와 10초 간격 별도 자동 복구를 지원합니다. 자동 복구는 일반 저장을 대신하지 않습니다."));
         auto *advanced=page(QStringLiteral("고급·진단"),QStringLiteral("현재 엔진의 성능 진단을 확인할 수 있습니다."));
         auto *open=new QPushButton(QStringLiteral("성능 진단 열기"));advanced->insertWidget(1,open);
@@ -2648,7 +2786,7 @@ private:
     QSplitter *split_=nullptr;QWidget *editorPane_=nullptr,*previewPane_=nullptr;QButtonGroup *viewModes_=nullptr;QDialog *diagnostics_=nullptr;
     QList<int> splitSizes_;int workspaceMode_=0;
     bool showOutputMarkers_=false;
-    QString presetPathOverride_; // isolated integration fixture only
+    QString presetPathOverride_,presetSettingsOverride_; // isolated integration fixtures only
     markers::JumpInput markerInput_;markers::Index markerIndex_;quint64 markerInputRevision_=0,markerIndexRevision_=0;
     bool markerOverflow_=false;qint64 markerOverflowUntil_=0;QElapsedTimer markerClock_;QTimer markerTimer_;QLabel *markerNotice_=nullptr;
     EditKeys editKeys_;QShortcut *findKey_=nullptr;
@@ -4627,9 +4765,72 @@ int Lab::integration(QTextStream &log){
             check(catalog.ok()&&catalog.catalog.defaultName==QStringLiteral("방송 2"),"catalog persisted across dialog close");
             check(savedSource.ok()&&txt::sameStamp(savedSource.stamp,txt::readFile(sourcePath).stamp)&&
                 txt::readFile(sourcePath).bytes==savedSource.bytes&&dirtyCurrent(),"preset management preserves saved source bytes and unsaved changes");
-            presetPathOverride_.clear();
-            check(replaceDraft(txt::Script{},false,allow,fixtureWhy)&&waitLayout(),"preset sandbox file detached before teardown");
-            log<<"PRESET_MANAGER_PASS capture=1 local_keys=1 dialog=1 persistence=1 live_preservation=1 apply=pending\n";log.flush();
+            log<<"PRESET_MANAGER_PASS capture=1 local_keys=1 dialog=1 persistence=1 live_preservation=1\n";log.flush();
+            presetSettingsOverride_=box.filePath("local.ini");
+            auto target=captured;
+            auto style=target.settings.value("defaultStyle").toObject();style.insert("foreground","#FF1122CC");style.insert("fontSize",38);style.insert("sizeUnit","px");
+            target.settings.insert("defaultStyle",style);target.settings.insert("background","#FF223344");target.settings.insert("blankFactor",.7);
+            auto newGeometry=geometry;newGeometry.canvasHeight=540;newGeometry.leadOpacity=39;target.settings.insert("output",newGeometry.json());
+            target.environment.speed=31;target.environment.zoom=150;target.environment.follow=false;
+            target.environment.mirrorX=true;target.environment.mirrorY=true;target.environment.enter=true;target.environment.showMarkers=true;
+            auto customEdit=editKeys_;customEdit.keys[size_t(EditAction::Save)]=QKeySequence(Qt::Key_F2);
+            target.localShortcuts.insert("edit",QJsonArray::fromStringList(encodeEditKeys(customEdit)));
+            const auto oldDigest=scriptDigest();const auto docIdentity=editor_->document();const auto oldPosition=playback_.position();
+            const auto oldReadOffset=readOffset();
+            auto bad=target;auto keyArray=bad.localShortcuts.value("edit").toArray();keyArray[0]="F5";bad.localShortcuts.insert("edit",keyArray);
+            check(!applyPresetValue(bad,why)&&scriptDigest()==oldDigest&&editor_->document()==docIdentity,"invalid preset keys rejected before document change");
+            playback_.toggle();check(!applyPresetValue(target,why)&&scriptDigest()==oldDigest,"playing preset apply refused");playback_.pause();
+            check(startOutput()&&renderReady()&&!applyPresetValue(target,why)&&scriptDigest()==oldDigest,"active output preset apply refused");
+            stopOutputImmediately();check(!output_||!output_->isVisible(),"preset guard output closed");
+            auto next=catalog.catalog;check(next.add("Apply fixture",target)&&preset::writeCatalog(catalog,next).ok(),"save target for actual apply dialog");
+            bool applyClicked=false;
+            QTimer::singleShot(0,this,[&]{
+                auto *d=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if(!d||d->objectName()!="presetManagerDialog"){if(d)d->reject();return;}
+                auto *list=d->findChild<QComboBox*>("presetList");auto *apply=d->findChild<QPushButton*>("presetApply");
+                if(!list||!apply){d->reject();return;}
+                list->setCurrentIndex(list->findData("Apply fixture"));
+                if(!apply->isEnabled()){d->reject();return;}
+                QTimer::singleShot(0,d,[]{if(auto *confirm=qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))confirm->button(QMessageBox::Yes)->click();});
+                apply->click();applyClicked=true;if(d->isVisible())d->reject();
+            });
+            const bool applied=showPresetManager();
+            check(applied&&applyClicked&&waitLayout(),"actual preset apply button confirms and publishes");
+            check(editor_->document()==docIdentity&&editor_->toPlainText()==beforeText&&editor_->textCursor().anchor()==sel.anchor()&&editor_->textCursor().position()==sel.position()&&
+                activeFile_&&beforeFile&&txt::sameStamp(*activeFile_,*beforeFile)&&cleanDigest_==beforeDigest&&dirtyCurrent()&&
+                txt::readFile(sourcePath).bytes==savedSource.bytes,"apply preserves live text selection bound file and original bytes");
+            check(currentBaseline().settings==target.settings&&fmtAt(0).foreground().color()==QColor("#FF3333")&&
+                fmtAt(4).foreground().color()==QColor("#1122CC"),"applied global settings and retained local color");
+            preset::Value current;check(capturePreset(current,why)&&current.json()==target.json()&&playback_.mode()==Playback::Mode::Paused&&(!output_||!output_->isVisible()),"all environment and local shortcut settings applied without autoplay");
+            check(oldPosition==0||playback_.position()>0||oldReadOffset==0,"apply retains logical reading progress");
+            {QSettings cfg(presetSettingsOverride_,QSettings::IniFormat);OperatorKeys o;LineKeys l;EditKeys e;
+             check(decodeOperatorKeys(cfg.value("OperatorKeysV1/table").toStringList(),o,l)&&decodeEditKeys(cfg.value("EditKeysV1/table").toStringList(),o,l,e)&&
+                encodeEditKeys(e)==encodeEditKeys(customEdit)&&readMarkerVisibility(cfg),"applied shortcuts and marker preferences persisted together");}
+            editor_->undo();check(waitLayout()&&scriptDigest()==oldDigest&&editor_->document()->isUndoAvailable(),"single undo restores document settings and earlier history");
+            editor_->redo();check(waitLayout()&&currentBaseline().settings==target.settings&&fmtAt(0).foreground().color()==QColor("#FF3333"),"single redo restores document settings");
+            const auto beforeReset=preset::readCatalog(presetPathOverride_);
+            bool resetClicked=false;
+            QTimer::singleShot(0,this,[&]{
+                auto *d=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if(!d||d->objectName()!="presetManagerDialog"){if(d)d->reject();return;}
+                auto *reset=d->findChild<QPushButton*>("presetFactoryReset");if(!reset){d->reject();return;}
+                QTimer::singleShot(0,d,[]{if(auto *confirm=qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))confirm->button(QMessageBox::Yes)->click();});
+                reset->click();resetClicked=true;if(d->isVisible())d->reject();
+            });
+            check(showPresetManager()&&resetClicked&&waitLayout(),"actual confirmed factory reset");
+            check(capturePreset(current,why)&&current.json()==factoryPreset().json()&&editor_->toPlainText()==beforeText&&
+                fmtAt(0).foreground().color()==QColor("#FF3333")&&activeFile_&&txt::sameStamp(*activeFile_,*beforeFile)&&
+                txt::sameStamp(beforeReset.stamp,preset::readCatalog(presetPathOverride_).stamp),"factory reset keeps text local styles file and entire catalog/default");
+            // Startup path only accepts a clean initial document; named default
+            // is applied without overwriting device preference storage.
+            check(!applyStartupPreset(why),"startup preset cannot replace a bound dirty document");
+            check(replaceDraft(txt::Script{},false,allow,fixtureWhy)&&waitLayout(),"preset sandbox file detached before startup");
+            const auto localBefore=txt::readFile(presetSettingsOverride_);
+            check(applyStartupPreset(why)&&waitLayout()&&!dirtyCurrent()&&!editor_->document()->isUndoAvailable()&&
+                capturePreset(current,why)&&current.json()==captured.json()&&playback_.mode()==Playback::Mode::Paused&&
+                txt::sameStamp(localBefore.stamp,txt::readFile(presetSettingsOverride_).stamp),"startup named default clean no autoplay no preference rewrite");
+            presetPathOverride_.clear();presetSettingsOverride_.clear();
+            log<<"PRESET_APPLY_PASS document=1 environment=1 local_keys=1 safety=1 undo_redo=1 factory=1 startup=1 catalog_preserved=1\n";log.flush();
         }
         // Destructor cancels and joins in-flight worker; CI process exit is the final check.
         editor_->setPlainText(text+" FINAL");startLayout();

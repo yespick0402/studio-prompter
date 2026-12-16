@@ -1,11 +1,11 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-16 KST
-현재 단계: PHASE 07-02B2A — v0.5.49 프리셋 기본 서식 적용 엔진 / 양 OS CI 대기
+현재 단계: PHASE 07-02B2B — v0.5.50 실제 프리셋 적용 및 초기화 / 양 OS CI 대기
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
 정식 2.0 배포: 없음
-신규 C++/Qt: Qt 6.12.1; v0.5.47 양 OS CTest12/12 GUI679/689 통과; v0.5.48 후보.
+신규 C++/Qt: Qt 6.12.1; v0.5.49 양 OS CTest12/12 GUI693/703 통과; v0.5.50 후보.
 
 ## 확정된 사항
 - 기존 기능은 참고하고 UI/내부 엔진은 새로 설계한다. C++ + Qt 6 + CMake 방향, 웹 브라우저 엔진 미사용.
@@ -778,3 +778,7 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 
 ## PHASE07-02B2A — v0.5.49 CI checkpoint
 - Source 635e7f963ae863f3be0eec2eb27765bdf7bc989b, [run 49689921198](https://github.com/yespick0402/studio-prompter/actions/runs/49689921198) observed queued. Verify VERSION_CHECK_PASS, CTest12/12, PRESET_REBASE_PASS, PRESET_STORE_PASS39, existing GUI693/703, PRESET_MANAGER_PASS and PACKAGE_INTEGRATION_PASS both OS. Do not claim live apply/startup/reset implemented or physical gate passed. Next B2B only after actual dual-platform pass. Main SHA checked unchanged.
+
+## PHASE07-02B2A accepted / PHASE07-02B2B candidate (2026-12-16 KST)
+- v0.5.49 source 635e7f963ae863f3be0eec2eb27765bdf7bc989b [run 49689921198](https://github.com/yespick0402/studio-prompter/actions/runs/49689921198) success. Direct Windows153060994713/Mac153060994726 CTest12/12, DOCUMENT_TXT_TESTS_PASS86, PRESET_REBASE_PASS, preset39, GUI693/703, manager/package PASS both. Physical gates pending.
+- v0.5.50 B2B: actual confirmed apply/reset buttons; refuse active playback/visible or transitioning output. Validate preset and same-platform full shortcut tables before mutation; absent/foreign tables retain local bindings. Stage document settings, in-place native formatting with geometry/background grouped in one document undo, maintain file/selection/read-position remap and no autoplay. Environment and shortcuts are application preferences, not document Undo. Ordinary apply/reset persists existing operator/edit/marker QSettings together (best-effort rollback on storage failure, not a cross-store atomic guarantee); startup default applied to clean initial sample before recovery, no preference rewrite, recovered document authoritative. Reset current settings to factory Value and native shortcut defaults; preserve catalog AND startup designation, explicitly tell user to clear designation separately if factory is wanted next launch (conservative decision; no deletion). Close parent settings dialog after apply/reset to avoid stale controls. Tests actual UI confirmations, guards, invalid keys, document/selection/source protection, settings/keys persistence, Undo/Redo, reset/catalog, startup. Both OS CI pending; C portable TXT/legacy JSON and 07-03 after B acceptance. Main unchanged; no release.
