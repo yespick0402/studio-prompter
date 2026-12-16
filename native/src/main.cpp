@@ -30,6 +30,8 @@
 #include <QDoubleSpinBox>
 #include <QFontComboBox>
 #include <QColorDialog>
+#include <QMouseEvent>
+#include <QLinearGradient>
 #include <QCheckBox>
 #include <QSlider>
 #include <QProxyStyle>
@@ -109,6 +111,7 @@
 #include <stdexcept>
 #include <memory>
 #include <functional>
+#include <vector>
 using namespace prompter;
 
 // Preserve current paragraph attributes across consecutive Enter presses.
@@ -559,11 +562,113 @@ public:
 private:
     QString source_;markers::Index index_;
 };
+// PHASE08-02A: local palette preferences, separate from portable document styles.
+using FavoriteColors=std::array<QColor,10>;
+static FavoriteColors defaultFavorites(){
+    return {QColor("#FFFFFF"),QColor("#F3D34A"),QColor("#FF5656"),QColor("#6DA9F0"),QColor("#72E5B2"),QColor("#000000"),
+        QColor("#F3D34A"),QColor("#326EB8"),QColor("#713A42"),QColor("#202329")};
+}
+static QColor pickerHex(const QString &text){
+    if(text.size()!=7||!text.startsWith('#'))return {};
+    for(int i=1;i<7;++i)if(!QStringLiteral("0123456789abcdefABCDEF").contains(text[i]))return {};
+    return QColor(text);
+}
+static FavoriteColors readFavorites(QSettings &settings){
+    auto result=defaultFavorites();const auto stored=settings.value("ColorFavoritesV1/rgb").toStringList();
+    if(stored.size()!=int(result.size()))return result;
+    for(size_t i=0;i<result.size();++i){const auto c=pickerHex(stored[int(i)]);if(!c.isValid())return defaultFavorites();result[i]=c;}
+    return result;
+}
+static bool writeFavorites(QSettings &settings,const FavoriteColors &colors){
+    if(!settings.isWritable()||settings.status()!=QSettings::NoError)return false;
+    QStringList list;for(const auto &c:colors){if(!c.isValid()||c.alpha()!=255)return false;list<<c.name();}
+    const auto key=QStringLiteral("ColorFavoritesV1/rgb");const bool had=settings.contains(key);const auto old=settings.value(key);
+    settings.setValue(key,list);settings.sync();if(settings.status()==QSettings::NoError)return true;
+    if(had)settings.setValue(key,old);else settings.remove(key);settings.sync();return false;
+}
+static void paletteSwatch(QPushButton *b,const QColor &c,const QString &name,bool fixedNone=false){
+    QPixmap pix(18,18);pix.fill(fixedNone?QColor(Qt::white):c);
+    QPainter p(&pix);p.setPen(QColor("#929cab"));p.drawRect(0,0,17,17);
+    if(fixedNone){p.setPen(QPen(QColor("#e21e36"),2));p.drawLine(2,15,15,2);}p.end();
+    b->setIcon(QIcon(pix));b->setIconSize(QSize(18,18));b->setText(QString());
+    const auto desc=fixedNone?name:name+" "+c.name().toUpper();b->setAccessibleName(desc);b->setToolTip(desc);
+    b->setFixedSize(26,28);b->setStyleSheet("padding:2px;");
+}
+class ColorField final : public QWidget {
+public:
+    explicit ColorField(QWidget *parent=nullptr):QWidget(parent){
+        setMinimumSize(220,140);setFocusPolicy(Qt::StrongFocus);setAccessibleName(QStringLiteral("채도 및 명도 색상 영역 · 방향키로 조절"));
+    }
+    std::function<void(int,int)> changed;
+    void setValues(int h,int s,int v){h_=h;s_=s;v_=v;update();}
+protected:
+    void paintEvent(QPaintEvent *)override{
+        QPainter p(this);const QRectF a=rect().adjusted(1,1,-2,-2);
+        QLinearGradient horizontal(a.topLeft(),a.topRight());horizontal.setColorAt(0,Qt::white);horizontal.setColorAt(1,QColor::fromHsv(h_,255,255));p.fillRect(a,horizontal);
+        QLinearGradient vertical(a.topLeft(),a.bottomLeft());vertical.setColorAt(0,QColor(0,0,0,0));vertical.setColorAt(1,Qt::black);p.fillRect(a,vertical);
+        const QPointF pos(a.left()+a.width()*s_/255.0,a.top()+a.height()*(255-v_)/255.0);
+        p.setRenderHint(QPainter::Antialiasing);p.setPen(QPen(Qt::black,3));p.drawEllipse(pos,5,5);p.setPen(QPen(Qt::white,1));p.drawEllipse(pos,5,5);
+        if(hasFocus()){p.setPen(QColor("#83b8ec"));p.drawRect(rect().adjusted(0,0,-1,-1));}
+    }
+    void mousePressEvent(QMouseEvent *e)override{if(e->button()==Qt::LeftButton){setFocus();pick(e->position());e->accept();}}
+    void mouseMoveEvent(QMouseEvent *e)override{if(e->buttons()&Qt::LeftButton){pick(e->position());e->accept();}}
+    void keyPressEvent(QKeyEvent *e)override{
+        int s=s_,v=v_;switch(e->key()){case Qt::Key_Left:s-=5;break;case Qt::Key_Right:s+=5;break;case Qt::Key_Up:v+=5;break;case Qt::Key_Down:v-=5;break;default:QWidget::keyPressEvent(e);return;}
+        if(changed)changed(std::clamp(s,0,255),std::clamp(v,0,255));e->accept();
+    }
+private:
+    void pick(QPointF pos){const auto a=rect().adjusted(1,1,-2,-2);const int s=int(std::lround(255*std::clamp((pos.x()-a.left())/std::max(1,a.width()-1),0.0,1.0)));
+        const int v=int(std::lround(255*(1-std::clamp((pos.y()-a.top())/std::max(1,a.height()-1),0.0,1.0))));if(changed)changed(s,v);}
+    int h_=0,s_=0,v_=255;
+};
+class ProductColorDialog final : public QDialog {
+public:
+    ProductColorDialog(QWidget *parent,QString title,QColor initial,FavoriteColors favorites,int first,int count):QDialog(parent),colors_(favorites),first_(first),count_(count){
+        setObjectName("productColorDialog");setWindowTitle(title);setModal(true);
+        auto *root=new QVBoxLayout(this);auto *field=new ColorField;field_=field;field->setObjectName("colorField");root->addWidget(field,1);
+        auto *hueRow=new QHBoxLayout;hueRow->addWidget(new QLabel(QStringLiteral("색상")));hue_=new QSlider(Qt::Horizontal);hue_->setObjectName("colorHue");hue_->setAccessibleName(QStringLiteral("색상"));
+        hue_->setRange(0,359);hue_->setStyleSheet("QSlider::groove:horizontal{height:12px;border-radius:5px;background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #ff0000,stop:0.167 #ffff00,stop:0.333 #00ff00,stop:0.5 #00ffff,stop:0.667 #0000ff,stop:0.833 #ff00ff,stop:1 #ff0000);} QSlider::handle:horizontal{background:#eeeeee;width:12px;margin:-3px 0;border:1px solid #555;border-radius:4px;}");hueRow->addWidget(hue_,1);root->addLayout(hueRow);
+        auto *hexRow=new QHBoxLayout;hexRow->addWidget(new QLabel("HEX"));hex_=new QLineEdit;hex_->setObjectName("colorHex");hex_->setAccessibleName(QStringLiteral("HEX 색상 코드"));hex_->setMaxLength(7);hexRow->addWidget(hex_,1);
+        sample_=new QLabel;sample_->setFixedSize(52,28);sample_->setAccessibleName(QStringLiteral("선택 색상 미리보기"));hexRow->addWidget(sample_);root->addLayout(hexRow);
+        if(count_){
+            auto *slots=new QHBoxLayout;root->addWidget(new QLabel(QStringLiteral("즐겨찾기 · 클릭하여 색상 선택")));
+            for(int i=0;i<count_;++i){auto *b=new QPushButton;b->setObjectName(QString("pickerFavorite%1").arg(i));slotButtons_.push_back(b);slots->addWidget(b);
+                connect(b,&QPushButton::clicked,this,[this,i]{setColor(colors_[size_t(first_+i)]);});}
+            slots->addStretch();root->addLayout(slots);
+            auto *assignRow=new QHBoxLayout;auto *slot=new QComboBox;slot->setObjectName("favoriteSlot");slot->setAccessibleName(QStringLiteral("즐겨찾기 지정 위치"));
+            for(int i=0;i<count_;++i)slot->addItem(QStringLiteral("즐겨찾기 %1").arg(i+1));assignRow->addWidget(slot,1);
+            assign_=new QPushButton(QStringLiteral("현재 색상 지정"));assign_->setObjectName("assignFavorite");assignRow->addWidget(assign_);root->addLayout(assignRow);
+            connect(assign_,&QPushButton::clicked,this,[this,slot]{if(!validHex())return;colors_[size_t(first_+slot->currentIndex())]=color_;refreshSlots();});
+        }
+        auto *buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);ok_=buttons->button(QDialogButtonBox::Ok);ok_->setText(QStringLiteral("적용"));ok_->setObjectName("colorApply");
+        buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("취소"));buttons->button(QDialogButtonBox::Cancel)->setObjectName("colorCancel");root->addWidget(buttons);
+        connect(buttons,&QDialogButtonBox::accepted,this,[this]{if(validHex())accept();});connect(buttons,&QDialogButtonBox::rejected,this,&QDialog::reject);
+        connect(hue_,&QSlider::valueChanged,this,[this](int h){h_=h;setHSV(s_,v_);});
+        field->changed=[this](int s,int v){setHSV(s,v);};
+        connect(hex_,&QLineEdit::textChanged,this,[this](const QString &text){const auto c=pickerHex(text);if(c.isValid()){setColor(c,false);}refreshValidity();});
+        setColor(initial.isValid()?initial:QColor(Qt::white));refreshSlots();
+    }
+    QColor chosen()const{return color_;}
+    const FavoriteColors &favorites()const{return colors_;}
+private:
+    bool validHex()const{return pickerHex(hex_->text()).isValid();}
+    void refreshValidity(){const bool good=validHex();ok_->setEnabled(good);if(assign_)assign_->setEnabled(good);}
+    void setHSV(int s,int v){s_=s;v_=v;color_=QColor::fromHsv(h_,s_,v_);refresh(true);}
+    void setColor(QColor c,bool updateHex=true){c.setAlpha(255);color_=c;if(c.hsvHue()>=0)h_=c.hsvHue();s_=c.hsvSaturation();v_=c.value();refresh(updateHex);}
+    void refresh(bool updateHex){
+        const QSignalBlocker block(hue_);hue_->setValue(h_);field_->setValues(h_,s_,v_);
+        if(updateHex){const QSignalBlocker b(hex_);hex_->setText(color_.name().toUpper());}
+        sample_->setStyleSheet(QString("background:%1;border:1px solid #929cab;").arg(color_.name()));refreshValidity();
+    }
+    void refreshSlots(){for(int i=0;i<count_;++i)paletteSwatch(slotButtons_[size_t(i)],colors_[size_t(first_+i)],QStringLiteral("즐겨찾기 %1").arg(i+1));}
+    FavoriteColors colors_;int first_,count_,h_=0,s_=0,v_=255;QColor color_;ColorField *field_=nullptr;QSlider *hue_=nullptr;QLineEdit *hex_=nullptr;
+    QLabel *sample_=nullptr;QPushButton *ok_=nullptr,*assign_=nullptr;std::vector<QPushButton*> slotButtons_;
+};
 class Lab final : public QWidget {
 public:
     explicit Lab(txt::OutputSchema schema=txt::OutputSchema::Geometry):storageSchema_(schema){
         if(schema==txt::OutputSchema::Geometry)outputGeometry_=output::Geometry{};
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.65"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.66"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *headerBar=new QWidget(this);headerBar->setObjectName("productHeader");
@@ -606,7 +711,8 @@ public:
         auto *center=new QPushButton(QStringLiteral("중앙"));center->setObjectName("alignCenter");top->addWidget(center);
         auto *rightAlign=new QPushButton(QStringLiteral("우"));rightAlign->setObjectName("alignRight");top->addWidget(rightAlign);
         auto *actionBar=new QWidget(this);actionBar->setObjectName("colorActionToolbar");
-        auto *extra=new QHBoxLayout(actionBar);extra->setContentsMargins(8,4,8,4);extra->setSpacing(5);main->addWidget(actionBar);
+        auto *actionRows=new QVBoxLayout(actionBar);actionRows->setContentsMargins(8,4,8,4);actionRows->setSpacing(3);
+        auto *extra=new QHBoxLayout;extra->setSpacing(5);actionRows->addLayout(extra);main->addWidget(actionBar);
         auto *italic=new QCheckBox(QStringLiteral("기울임"));italic->setObjectName("italic");extra->addWidget(italic);
         auto *underline=new QCheckBox(QStringLiteral("밑줄"));underline->setObjectName("underline");extra->addWidget(underline);
         auto *strike=new QCheckBox(QStringLiteral("취소선"));strike->setObjectName("strike");extra->addWidget(strike);
@@ -636,7 +742,13 @@ public:
         rightAlign->setAccessibleName(QStringLiteral("오른쪽 정렬"));rightAlign->setToolTip(rightAlign->accessibleName());
         background->setAccessibleName(QStringLiteral("프롬프터 배경색"));background->setToolTip(background->accessibleName());background->setText(QStringLiteral("배경"));
         clearShade->setToolTip(QStringLiteral("선택 글자 또는 전체 대본의 글자 음영만 제거합니다."));
-        extra->addStretch();
+        // Favorites stay immediately beside their color tool, never in a separate strip.
+        for(int i=0;i<6;++i){auto *b=new QPushButton;b->setObjectName(QString("foregroundFavorite%1").arg(i));favoriteButtons_[size_t(i)]=b;extra->insertWidget(extra->indexOf(color)+1+i,b);}
+        paletteSwatch(clearShade,QColor(Qt::white),QStringLiteral("음영 없음"),true);
+        for(int i=0;i<4;++i){auto *b=new QPushButton;b->setObjectName(QString("shadeFavorite%1").arg(i));favoriteButtons_[size_t(6+i)]=b;extra->insertWidget(extra->indexOf(clearShade)+1+i,b);}
+        auto *editActions=new QHBoxLayout;editActions->setSpacing(5);actionRows->addLayout(editActions);
+        for(auto *b:{pastePlain,pasteRich,insertMarker,markerList}){extra->removeWidget(b);editActions->addWidget(b);}
+        extra->addStretch();editActions->addStretch();
         // Dedicated full-width status row; no competition with color buttons.
         auto *mixed=new QLabel;mixed->setObjectName("mixedFormat");mixed->setTextFormat(Qt::PlainText);
         mixed->setWordWrap(true);mixed->setMargin(6);
@@ -833,10 +945,13 @@ public:
         connect(italic,&QCheckBox::toggled,this,[fmt](bool v){QTextCharFormat f;f.setFontItalic(v);fmt(f);});
         connect(underline,&QCheckBox::toggled,this,[fmt](bool v){QTextCharFormat f;f.setFontUnderline(v);fmt(f);});
         connect(strike,&QCheckBox::toggled,this,[fmt](bool v){QTextCharFormat f;f.setFontStrikeOut(v);fmt(f);});
-        connect(color,&QPushButton::clicked,this,[this,fmt]{auto c=QColorDialog::getColor(currentToolbarFormat().foreground,this,QStringLiteral("글자색"));if(c.isValid()){QTextCharFormat f;f.setForeground(c);fmt(f);}});
-        connect(shade,&QPushButton::clicked,this,[this,fmt]{auto old=currentToolbarFormat().background;auto c=QColorDialog::getColor(old.isValid()?old:QColor(Qt::yellow),this,QStringLiteral("글자 음영"));if(c.isValid()){QTextCharFormat f;f.setBackground(c);fmt(f);}});
+        connect(color,&QPushButton::clicked,this,[this]{openProductColor(0);});
+        connect(shade,&QPushButton::clicked,this,[this]{openProductColor(1);});
         connect(clearShade,&QPushButton::clicked,this,[fmt]{QTextCharFormat f;f.setBackground(QBrush(Qt::NoBrush));fmt(f);});
-        connect(background,&QPushButton::clicked,this,[this]{auto c=QColorDialog::getColor(background_,this,QStringLiteral("프롬프터 배경색"));if(c.isValid())setPromptBackground(c);});
+        connect(background,&QPushButton::clicked,this,[this]{openProductColor(2);});
+        for(size_t i=0;i<favoriteButtons_.size();++i)connect(favoriteButtons_[i],&QPushButton::clicked,this,[this,i]{applyProductColor(i<6?0:1,favoriteColors_[i],editor_->textCursor());});
+        if(!isolatedRun()){QSettings settings;favoriteColors_=readFavorites(settings);}
+        refreshFavoriteButtons();
         connect(spacing,qOverload<double>(&QDoubleSpinBox::valueChanged),this,[fmt](double v){QTextCharFormat c;c.setFontLetterSpacingType(QFont::AbsoluteSpacing);c.setFontLetterSpacing(v);fmt(c);});
         connect(row,qOverload<double>(&QDoubleSpinBox::valueChanged),this,[this](double v){applyRowFactor(*editor_->document(),editor_->textCursor(),v);});
         connect(center,&QPushButton::clicked,this,[this]{applyAlignment(*editor_->document(),editor_->textCursor(),Qt::AlignHCenter);});
@@ -2577,6 +2692,31 @@ private:
         if(!color.isValid()){QPainter p(&swatch);p.setPen(Qt::gray);p.drawRect(0,0,13,13);p.drawLine(0,13,13,0);}
         button->setIcon(QIcon(swatch));
     }
+    void refreshFavoriteButtons(){
+        for(size_t i=0;i<favoriteButtons_.size();++i)paletteSwatch(favoriteButtons_[i],favoriteColors_[i],
+            (i<6?QStringLiteral("글자색 즐겨찾기 %1").arg(int(i+1)):QStringLiteral("글자 음영 즐겨찾기 %1").arg(int(i-4))));
+    }
+    void applyProductColor(int kind,QColor color,const QTextCursor &cursor){
+        if(!color.isValid())return;
+        if(kind==2){setPromptBackground(color);return;}
+        QTextCharFormat patch;if(kind==0)patch.setForeground(color);else patch.setBackground(color);
+        applyCharacter(*editor_->document(),cursor,patch);
+    }
+    void openProductColor(int kind){
+        const auto cursor=editor_->textCursor();const auto rev=revision_;auto *doc=editor_->document();
+        const auto f=currentToolbarFormat();const QColor initial=kind==0?f.foreground:kind==1?(f.background.isValid()?f.background:QColor(Qt::yellow)):background_;
+        const QString title=kind==0?QStringLiteral("글자색"):kind==1?QStringLiteral("글자 음영"):QStringLiteral("프롬프터 배경색");
+        ProductColorDialog dialog(this,title,initial,favoriteColors_,kind==1?6:0,kind==0?6:kind==1?4:0);
+        const bool accepted=dialog.exec()==QDialog::Accepted;
+        if(editor_->document()!=doc||revision_!=rev)return; // Never apply stale selections.
+        {QScopedValueRollback<bool> guard(syncing_,true);editor_->setTextCursor(cursor);}
+        if(!accepted)return;
+        if(dialog.favorites()!=favoriteColors_){
+            if(!isolatedRun()){QSettings settings;if(!writeFavorites(settings,dialog.favorites())){QMessageBox::warning(this,QStringLiteral("저장 실패"),QStringLiteral("즐겨찾기 저장에 실패했습니다. 기존 색상과 즐겨찾기를 유지합니다."));return;}}
+            favoriteColors_=dialog.favorites();refreshFavoriteButtons();
+        }
+        applyProductColor(kind,dialog.chosen(),cursor);queueToolbarRefresh();
+    }
     void queueToolbarRefresh(){
         if(toolbarRefreshQueued_)return;
         toolbarRefreshQueued_=true;
@@ -2991,6 +3131,7 @@ private:
     quint64 recoveryRevision_=1,recoveryHandled_=0,recoveryWrites_=0;bool recoveryHasDraft_=false,recoveryCleanupPending_=false,recoveredDraft_=false;
     std::future<RecoveryJobResult> recoveryJob_;
     double recoveryCaptureMs_=0,recoveryEncodeMs_=0,recoveryIoMs_=0,recoveryTotalMs_=0;
+    FavoriteColors favoriteColors_=defaultFavorites();std::array<QPushButton*,10> favoriteButtons_{};
     QColor background_=Qt::black;bool toolbarRefreshQueued_=false,visualHistorySignal_=false;
     QCheckBox *followEditorToggle_=nullptr;
     QWidget *findPanel_=nullptr;QLineEdit *findQuery_=nullptr,*findReplacement_=nullptr;QCheckBox *findCase_=nullptr,*findIgnoreBreaks_=nullptr;QLabel *findResult_=nullptr;QTimer findRefresh_;
@@ -3533,6 +3674,49 @@ int Lab::integration(QTextStream &log){
         check(until([&]{return hasColor(previewWindow_->grabWindow(),QColor("#20D040"))&&hasColor(output_->grabWindow(),QColor("#20D040"));}),"actual highlight pixels in preview and output");
         select(0,4);button("clearShade")->click();
         check(waitLayout()&&renderReady()&&fmtAt(0).background().style()==Qt::NoBrush,"clear selected highlight");
+        // Actual modal picker and toolbar swatches. Never change the live document while staging.
+        {
+            const auto savedFavorites=favoriteColors_;const auto savedColor=fmtAt(0).foreground().color();
+            const auto savedOther=fmtAt(6).foreground().color();const auto savedCanvas=background_;
+            select(0,4);const auto originalRev=revision_;bool staged=false;
+            QTimer::singleShot(0,this,[&]{
+                auto *d=qobject_cast<QDialog*>(QApplication::activeModalWidget());if(!d||d->objectName()!="productColorDialog")return;
+                auto *hex=d->findChild<QLineEdit*>("colorHex");auto *apply=d->findChild<QPushButton*>("colorApply");
+                hex->setText("#BAD");const bool invalid=!apply->isEnabled();
+                auto *field=d->findChild<QWidget*>("colorField");const QPointF pt(field->width()*.7,field->height()*.4);
+                QMouseEvent press(QEvent::MouseButtonPress,pt,pt,field->mapToGlobal(pt.toPoint()),Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
+                QCoreApplication::sendEvent(field,&press);const bool dragged=pickerHex(hex->text()).isValid();
+                hex->setText("#1267AB");d->findChild<QPushButton*>("assignFavorite")->click();
+                staged=invalid&&dragged&&revision_==originalRev&&favoriteColors_==savedFavorites&&fmtAt(0).foreground().color()==savedColor;
+                d->findChild<QPushButton*>("colorCancel")->click();
+            });
+            button("color")->click();
+            check(staged&&revision_==originalRev&&favoriteColors_==savedFavorites&&editor_->textCursor().selectionStart()==0&&editor_->textCursor().selectionEnd()==4,"color drag and favorite staging cancel preserve document and selection");
+            bool slotsCorrect=false;
+            QTimer::singleShot(0,this,[&]{
+                auto *d=qobject_cast<QDialog*>(QApplication::activeModalWidget());if(!d||d->objectName()!="productColorDialog")return;
+                auto *slot=d->findChild<QComboBox*>("favoriteSlot");slotsCorrect=slot&&slot->count()==6;
+                d->findChild<QLineEdit*>("colorHex")->setText("#1267AB");d->findChild<QPushButton*>("assignFavorite")->click();d->findChild<QPushButton*>("colorApply")->click();
+            });
+            button("color")->click();
+            check(slotsCorrect&&favoriteColors_[0]==QColor("#1267AB")&&fmtAt(0).foreground().color()==QColor("#1267AB")&&fmtAt(6).foreground().color()==savedOther&&background_==savedCanvas,"picker applies one selected foreground and staged favorite");
+            editor_->undo();check(fmtAt(0).foreground().color()==savedColor&&favoriteColors_[0]==QColor("#1267AB"),"color undo preserves independent favorites");
+            select(0,4);button("foregroundFavorite0")->click();check(fmtAt(0).foreground().color()==QColor("#1267AB")&&fmtAt(6).foreground().color()==savedOther,"favorite applies with one click to selection");editor_->undo();
+            bool shadeSlots=false;
+            QTimer::singleShot(0,this,[&]{auto *d=qobject_cast<QDialog*>(QApplication::activeModalWidget());if(!d||d->objectName()!="productColorDialog")return;
+                auto *slot=d->findChild<QComboBox*>("favoriteSlot");shadeSlots=slot&&slot->count()==4;d->findChild<QLineEdit*>("colorHex")->setText("#345678");d->findChild<QPushButton*>("colorApply")->click();});
+            select(0,4);button("shade")->click();check(shadeSlots&&fmtAt(0).background().color()==QColor("#345678")&&fmtAt(0).foreground().color()==savedColor,"shade picker has four editable slots and changes shade only");
+            select(0,4);button("clearShade")->click();check(fmtAt(0).background().style()==Qt::NoBrush&&fmtAt(0).foreground().color()==savedColor&&background_==savedCanvas&&button("clearShade")->accessibleName()==QStringLiteral("음영 없음"),"fixed no-shade button isolates shade");
+            bool noBackgroundSlots=false;
+            QTimer::singleShot(0,this,[&]{auto *d=qobject_cast<QDialog*>(QApplication::activeModalWidget());if(!d||d->objectName()!="productColorDialog")return;
+                noBackgroundSlots=!d->findChild<QComboBox*>("favoriteSlot");d->findChild<QLineEdit*>("colorHex")->setText("#102030");d->findChild<QPushButton*>("colorApply")->click();});
+            button("background")->click();check(noBackgroundSlots&&background_==QColor("#102030")&&fmtAt(0).foreground().color()==savedColor,"background picker has no favorites and applies globally");editor_->undo();check(background_==savedCanvas,"background picker undo");
+            QTemporaryDir cfg;check(cfg.isValid(),"favorite preference sandbox");
+            {QSettings settings(cfg.filePath("colors.ini"),QSettings::IniFormat);check(readFavorites(settings)==defaultFavorites()&&writeFavorites(settings,favoriteColors_),"favorite preferences default and persisted");}
+            {QSettings settings(cfg.filePath("colors.ini"),QSettings::IniFormat);check(readFavorites(settings)==favoriteColors_,"favorite preferences reload exact");settings.setValue("ColorFavoritesV1/rgb",QStringList{"invalid"});settings.sync();check(readFavorites(settings)==defaultFavorites(),"invalid favorite preferences fall back safely");}
+            favoriteColors_=savedFavorites;refreshFavoriteButtons();check(waitLayout()&&renderReady(),"picker changes and undo publish real layout");
+            log<<"UI_COLOR_PICKER_PASS drag=1 hex=1 cancel=1 foreground=6 shade=4 fixed_none=1 background=1 undo=1 persistence=1\n";log.flush();
+        }
         const auto bgRevision=revision_;const auto bgPosition=playback_.position();
         setPromptBackground(QColor("#224466"));
         check(revision_==bgRevision&&playback_.position()==bgPosition,"prompt background change does not rebuild or seek");

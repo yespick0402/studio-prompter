@@ -2,9 +2,9 @@
 2026-12-16 KST
 
 ## Current checkpoint — authoritative
-- Latest update: PHASE08-01A v0.5.64 accepted both OS; 08-01B v0.5.65 candidate CI pending.
-- Last accepted executable v0.5.64 source 9b2677cf7114df4abff520f87ec666e070d02c04 run 49754560600 attempt 3 success; CTest12/12 both, GUI773/783.
-- Current task: validate 08-01B v0.5.65 dual OS, then 08-02A. A-R3 approved; main unchanged.
+- Latest update: PHASE08-01B v0.5.65 accepted both OS; 08-02A v0.5.66 candidate CI pending.
+- Last accepted executable v0.5.65 source 66ffb0b893f9ab2b77cd2d4e7e1c78f07eeab14f run 49908144297 success; CTest12/12 both, GUI787/797.
+- Current task: validate 08-02A v0.5.66 dual OS, then 08-02B. A-R3 approved; main unchanged.
 
 ## Previous checkpoint — historical; see latest 06-04D entry
 - v2-development only; main legacy v1.2.7 untouched. C++/Qt 6.12.1/CMake; Public and GitHub-hosted runners unchanged; no release.
@@ -513,3 +513,9 @@ Direct GitHub connector analysis, source changes, tests, docs, version consisten
 - Existing GUI clock assertions migrated to actual visible fields (not removed); add checks for grouped actual controls, clock colors, emphasis, width and max duration fit, size stability across original playback state changes. Keep all core/GUI/package checks and both OS hosted CI. Candidate v0.5.65 pending CI, do not mark accepted until actual dual success. Then 08-02A. User explicitly carries Windows fullscreen/multi-monitor verification to PHASE09; not tested or waived. Main unchanged; no release.
 
 - Candidate source `66ffb0b893f9ab2b77cd2d4e7e1c78f07eeab14f`, [CI run 49908144297](https://github.com/yespick0402/studio-prompter/actions/runs/49908144297) observed in progress. No compilation/test success claimed for v0.5.65 yet. User only needs result confirmation, not installation; on PASS verify logs and proceed 08-02A, on FAIL diagnose same phase.
+
+
+## PHASE08-01B accepted / PHASE08-02A v0.5.66 candidate (2026-12-17 KST)
+- User Success independently verified: [run 49908144297](https://github.com/yespick0402/studio-prompter/actions/runs/49908144297), source 66ffb0b893f9ab2b77cd2d4e7e1c78f07eeab14f, Windows job153814094757 core12/12 GUI787, Mac153814095227 core12/12 GUI797, READING_TIME_UI_PASS, UI_TRANSPORT_PASS and PACKAGE_INTEGRATION_PASS both. Source/legacy jobs success. Physical visual/monitor/DPI gates remain open.
+- 08-02A implements modal HSV drag field, hue slider, keyboard arrows, validated #RRGGBB input, staged preview, Apply/Cancel; 6 adjacent foreground favorites, 4 adjacent editable shade favorites plus fixed first white/red slash no-shade; no background favorites. Existing color labels/hex and control identities retained. Paste/marker actions moved to second row within same toolbar to avoid forcing favorites off screen; no separate favorites strip. Local QSettings single list with validation/defaults, persisted only on accepted changes; isolated CI uses temp settings. Uses existing applyCharacter/setPromptBackground undo routes, captured selection and revision guard, no actual document render/write during drag. Existing lead-line QColorDialog unchanged. Physical appearance/DPI unverified.
+- Add real modal GUI regression for drag, invalid HEX, Cancel, staged favorites, apply/selection, favorite click, independent no-shade/background, undo and settings roundtrip/corrupt fallback. Existing regression retained; version v0.5.66 candidate pending dual-OS CI, then 08-02B. No main/release or runner changes.

@@ -1,11 +1,11 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-16 KST
-현재 단계: PHASE08-01B — v0.5.65 UI/시간 표시 후보 CI 대기
+현재 단계: PHASE08-02A — v0.5.66 색상 선택 및 즐겨찾기 후보 CI 대기
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
 정식 2.0 배포: 없음
-신규 C++/Qt: v0.5.64 양 OS CI 통과; v0.5.65 후보.
+신규 C++/Qt: v0.5.65 양 OS CI 통과; v0.5.66 후보.
 
 ## 확정된 사항
 - 기존 기능은 참고하고 UI/내부 엔진은 새로 설계한다. C++ + Qt 6 + CMake 방향, 웹 브라우저 엔진 미사용.
@@ -928,3 +928,9 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 - Existing GUI clock assertions migrated to actual visible fields (not removed); add checks for grouped actual controls, clock colors, emphasis, width and max duration fit, size stability across original playback state changes. Keep all core/GUI/package checks and both OS hosted CI. Candidate v0.5.65 pending CI, do not mark accepted until actual dual success. Then 08-02A. User explicitly carries Windows fullscreen/multi-monitor verification to PHASE09; not tested or waived. Main unchanged; no release.
 
 - Candidate source `66ffb0b893f9ab2b77cd2d4e7e1c78f07eeab14f`, [CI run 49908144297](https://github.com/yespick0402/studio-prompter/actions/runs/49908144297) observed in progress. No compilation/test success claimed for v0.5.65 yet. User only needs result confirmation, not installation; on PASS verify logs and proceed 08-02A, on FAIL diagnose same phase.
+
+
+## PHASE08-01B accepted / PHASE08-02A v0.5.66 candidate (2026-12-17 KST)
+- User Success independently verified: [run 49908144297](https://github.com/yespick0402/studio-prompter/actions/runs/49908144297), source 66ffb0b893f9ab2b77cd2d4e7e1c78f07eeab14f, Windows job153814094757 core12/12 GUI787, Mac153814095227 core12/12 GUI797, READING_TIME_UI_PASS, UI_TRANSPORT_PASS and PACKAGE_INTEGRATION_PASS both. Source/legacy jobs success. Physical visual/monitor/DPI gates remain open.
+- 08-02A implements modal HSV drag field, hue slider, keyboard arrows, validated #RRGGBB input, staged preview, Apply/Cancel; 6 adjacent foreground favorites, 4 adjacent editable shade favorites plus fixed first white/red slash no-shade; no background favorites. Existing color labels/hex and control identities retained. Paste/marker actions moved to second row within same toolbar to avoid forcing favorites off screen; no separate favorites strip. Local QSettings single list with validation/defaults, persisted only on accepted changes; isolated CI uses temp settings. Uses existing applyCharacter/setPromptBackground undo routes, captured selection and revision guard, no actual document render/write during drag. Existing lead-line QColorDialog unchanged. Physical appearance/DPI unverified.
+- Add real modal GUI regression for drag, invalid HEX, Cancel, staged favorites, apply/selection, favorite click, independent no-shade/background, undo and settings roundtrip/corrupt fallback. Existing regression retained; version v0.5.66 candidate pending dual-OS CI, then 08-02B. No main/release or runner changes.
