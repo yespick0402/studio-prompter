@@ -669,10 +669,18 @@ private:
     QLabel *sample_=nullptr;QPushButton *ok_=nullptr,*assign_=nullptr;std::vector<QPushButton*> slotButtons_;
 };
 class Lab final : public QWidget {
+    enum class HistoryAction { Read, Append, Erase };
+    struct HistoryTask {
+        HistoryAction action=HistoryAction::Read;
+        history::Record record;
+        history::Catalog expected;
+        QSet<QString> ids;
+    };
+    struct HistoryResult {history::Read read;QString error;bool writeFailed=false;};
 public:
     explicit Lab(txt::OutputSchema schema=txt::OutputSchema::Geometry):storageSchema_(schema){
         if(schema==txt::OutputSchema::Geometry)outputGeometry_=output::Geometry{};
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.70"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.71"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *headerBar=new QWidget(this);headerBar->setObjectName("productHeader");
@@ -3355,14 +3363,6 @@ private:
         measure(4);timing_.observeStages(stages);
     }
     TickTiming timing_;double statusElapsed_=.10,metricsElapsed_=.25;
-    enum class HistoryAction { Read, Append, Erase };
-    struct HistoryTask {
-        HistoryAction action=HistoryAction::Read;
-        history::Record record;
-        history::Catalog expected;
-        QSet<QString> ids;
-    };
-    struct HistoryResult {history::Read read;QString error;bool writeFailed=false;};
     QString historyDirectory_,historyError_;
     history::Capture historyCapture_;unsigned long long historyRound_=0;
     std::deque<HistoryTask> historyQueue_;std::future<HistoryResult> historyJob_;
