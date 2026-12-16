@@ -205,6 +205,49 @@ int main(int argc,char **argv){
         check(sameRows(*ordinary,*ordinaryDual)&&ordinaryDual->markerBytes==0&&ordinaryDual->compressedBytes==ordinary->compressedBytes,"marker-free layout no additional raster bytes");
         std::cout<<"MARKER_DUAL_CORE_PASS sparse_bytes="<<sparse<<" total_bytes="<<dual->compressedBytes<<" prepared_bytes="<<assembled->preparedBytes<<"\n";
 
+        // End-to-end opt-in zero-width reading layout with original offsets.
+        {
+            QTextDocument markedDoc,cleanDoc;markedDoc.setDefaultFont(mono);cleanDoc.setDefaultFont(mono);
+            const QString spoken=QStringLiteral("ABC DEF GHI ")+QString(45,u'가')+QStringLiteral(" 끝");
+            const QString marked=QStringLiteral("ABC #12 DEF GHI ")+QString(45,u'가')+QStringLiteral(" #99 끝");
+            markedDoc.setPlainText(marked+QStringLiteral("\n#007\n마지막"));
+            cleanDoc.setPlainText(spoken+QStringLiteral("\n\n마지막"));
+            auto mi=captureLayout(markedDoc),ci=captureLayout(cleanDoc);
+            mi.markerRasters=true;mi.zeroWidthMarkers=true;
+            // A marker-only source line has the same configured blank factor
+            // as an intentionally empty reading line for this fixture.
+            mi.blocks[1].blankFactor=ci.blocks[1].blankFactor;
+            for(auto alignment:{Qt::AlignLeft,Qt::AlignHCenter,Qt::AlignRight}){
+                mi.blocks[0].alignment=alignment;ci.blocks[0].alignment=alignment;
+                const auto p=buildLayout(mi,201,320,540,30),q=buildLayout(ci,202,320,540,30);
+                bool equal=p->rows.size()==q->rows.size()&&p->end==q->end;
+                for(int i=0;equal&&i<p->rows.size();++i){
+                    const auto &a=p->rows[i],&b=q->rows[i];
+                    equal=a.y==b.y&&a.height==b.height&&a.enterX==b.enterX&&a.raster==b.raster;
+                }
+                check(equal,"projected live engine geometry and exact body pixels match marker-free reference");
+                const auto cues=markers::Index::scan(markedDoc.toPlainText());
+                for(const auto &m:cues.entries()){
+                    const auto pos=p->markerPositionFor(m.offset);
+                    bool mapped=false;
+                    for(const auto &row:p->rows)if(row.offset<=m.offset&&m.offset<row.offset+row.length)
+                        mapped=row.markerLabels.contains("#"+m.number)&&pos.has_value();
+                    check(mapped,"projected row source interval and marker jump preserved");
+                }
+                const auto plan=buildLayoutGeometry(mi,203,320,540,30);
+                RasterAssembly assembly(plan);
+                for(int i=0;i<plan->spans.size();++i)assembly.add(rasterizeBlocks(plan,i,1));
+                const auto staged=assembly.finish();
+                check(sameRows(*p,*staged)&&staged->input.blocks[0].text==mi.blocks[0].text,"projected staged raster plan exact and original source retained");
+                const auto hd=prepareSharpViewport(p,0,2,true),refHd=prepareSharpViewport(q,0,2,true);
+                bool hdEqual=!hd->rows.isEmpty()&&hd->rows.size()==refHd->rows.size();
+                for(const auto &row:hd->rows){const auto *other=refHd->find(row.row);hdEqual&=other&&other->origin==row.origin&&other->image==row.image;}
+                check(hdEqual,"projected native 2x glyphs exactly equal marker-free reference");
+                const auto reuse=buildLayout(mi,204,320,540,30,p);
+                check(sameRows(*p,*reuse)&&reuse->reusedBlocks==mi.blocks.size(),"projected incremental reuse preserves geometry and pixels");
+            }
+            std::cout<<"MARKER_PROJECTED_ENGINE_PASS source=1 jump=1 geometry=1 staged=1 sharp=1 reuse=1 live=pending\n";
+        }
         // Large actual asynchronous priority build, bounded reference width.
         QTextDocument large;large.setDefaultFont(font);
         QString text;for(int i=0;i<320;++i)text+=QString(300,u'가')+QStringLiteral(" ABC\n");

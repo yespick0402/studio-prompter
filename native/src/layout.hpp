@@ -30,7 +30,8 @@ struct LayoutInput {
     // Absent: historical explicit width/height/symmetric margin API.
     // Present: canonical output reference geometry overrides those arguments.
     std::optional<output::Geometry> outputGeometry;
-    bool markerRasters=false; // opt-in shared geometry, sparse alternate paint
+    bool markerRasters=false; // legacy opt-in shared geometry, sparse alternate paint
+    bool zeroWidthMarkers=false; // projected reading geometry with original source offsets
 };
 // Capture on the document owner's thread; worker receives only value data.
 LayoutInput captureLayout(const QTextDocument &doc);
@@ -46,6 +47,7 @@ struct Row {
     double naturalHeight=0; // exact QTextLine height before paragraph spacing
     bool markerPaint=false;
     QByteArray hiddenRaster;
+    QString markerLabels; // bounded non-layout annotation, not part of body ink
     const QByteArray &paintBytes(bool hide=false)const{return hide&&markerPaint?hiddenRaster:raster;}
     QImage image(int width,bool hide=false) const;
     QImage textureImage(int width,QPoint &origin,bool hide=false) const;

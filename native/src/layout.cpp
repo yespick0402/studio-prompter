@@ -180,7 +180,7 @@ double Snapshot::positionFor(int offset) const{return std::clamp(rowScrollFor(of
 std::optional<double> Snapshot::markerPositionFor(int offset) const{
     if(rows.isEmpty()||offset<0)return {};
     const auto &row=rows[rowForOffset(*this,offset)];
-    if(row.blank||offset<row.offset||qint64(offset)>=qint64(row.offset)+row.length)return {};
+    if((row.blank&&row.markerLabels.isEmpty())||offset<row.offset||qint64(offset)>=qint64(row.offset)+row.length)return {};
     return std::clamp(row.y,0.0,end);
 }
 double Snapshot::rowHeightFor(int offset) const{return rows.isEmpty()?0:rows[rowForOffset(*this,offset)].height;}
@@ -262,11 +262,15 @@ SharpViewportPtr prepareSharpViewport(SnapshotPtr source,double pos,int scale,bo
             [](const BlockSpan &s,int i){return s.first+s.count<=i;});
         for(;it!=source->spans.cend()&&it->first<hi;++it){
             checkCancel();
-            const auto &span=*it;const auto &b=source->input.blocks[it-source->spans.cbegin()];
+            const auto &span=*it;const auto &original=source->input.blocks[it-source->spans.cbegin()];
+            std::optional<markers::ReadingProjection> projection;
+            if(source->input.zeroWidthMarkers&&original.text.contains(u'#')&&!markers::Index::scan(original.text).entries().isEmpty())
+                projection=markers::projectReadingBlock(original);
+            const auto &b=projection?projection->block:original;
             if(b.text.trimmed().isEmpty())continue;
             QFont base=source->input.font;if(base.pixelSize()<=0&&base.pointSizeF()<=0)base.setPixelSize(45);
             QTextLayout layout(b.text,base);QTextOption option;option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);layout.setTextOption(option);
-            layout.setFormats(hide&&source->input.markerRasters&&b.text.contains(u'#')?markers::hiddenBlock(b).formats:b.formats);
+            layout.setFormats(hide&&source->input.markerRasters&&!source->input.zeroWidthMarkers&&b.text.contains(u'#')?markers::hiddenBlock(b).formats:b.formats);
             layout.beginLayout();
             const double avail=source->width-source->margin-source->marginRight;
             for(int j=0;j<span.count;++j){
@@ -278,7 +282,9 @@ SharpViewportPtr prepareSharpViewport(SnapshotPtr source,double pos,int scale,bo
                 if(b.alignment.testFlag(Qt::AlignHCenter))x+=std::max(0.0,(avail-natural)/2.0);
                 else if(b.alignment.testFlag(Qt::AlignRight))x+=std::max(0.0,avail-natural);
                 line.setPosition(QPointF(x,0));
-                if(b.offset+line.textStart()!=r.offset||line.textLength()!=r.length||line.height()!=r.naturalHeight||
+                const int sourceStart=projection?projection->sourceBoundary(line.textStart()):line.textStart();
+                const int sourceEnd=projection?projection->sourceBoundary(line.textStart()+line.textLength()):line.textStart()+line.textLength();
+                if(original.offset+sourceStart!=r.offset||sourceEnd-sourceStart!=r.length||line.height()!=r.naturalHeight||
                     std::clamp(x+natural+3,0.0,double(source->width-24))!=r.enterX)
                     throw std::runtime_error("sharp row geometry mismatch");
                 if(i<lo||i>=hi||r.blank)continue;
@@ -374,7 +380,7 @@ SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width,int heigh
     QFont base=input.font;if(base.pixelSize()<=0&&base.pointSizeF()<=0)base.setPixelSize(45);
     out->input=std::move(input);
     double y=0;const double avail=width-margin-right;
-    const bool reusable=previous&&previous->rasterComplete==rasterizeRows&&previous->input.markerRasters==out->input.markerRasters&&previous->compactRaster==compactRaster&&previous->croppedRaster==croppedRaster&&previous->width==width&&previous->margin==margin&&previous->marginRight==right&&previous->input.font==out->input.font&&previous->spans.size()==previous->input.blocks.size();
+    const bool reusable=previous&&previous->rasterComplete==rasterizeRows&&previous->input.markerRasters==out->input.markerRasters&&previous->input.zeroWidthMarkers==out->input.zeroWidthMarkers&&previous->compactRaster==compactRaster&&previous->croppedRaster==croppedRaster&&previous->width==width&&previous->margin==margin&&previous->marginRight==right&&previous->input.font==out->input.font&&previous->spans.size()==previous->input.blocks.size();
     const int n=int(out->input.blocks.size()),m=reusable?int(previous->input.blocks.size()):0;
     int prefix=0,suffix=0;
     if(reusable){
@@ -421,7 +427,7 @@ SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width,int heigh
         const int batch=policy.batchBlocks;out->parallelBatchBlocks=batch;
         const auto &blocks=std::as_const(out->input.blocks);
         auto slice=[&](int lo,int hi){
-            LayoutInput part;part.font=out->input.font;part.outputGeometry=out->input.outputGeometry;part.markerRasters=out->input.markerRasters;part.blocks.reserve(hi-lo);
+            LayoutInput part;part.font=out->input.font;part.outputGeometry=out->input.outputGeometry;part.markerRasters=out->input.markerRasters;part.zeroWidthMarkers=out->input.zeroWidthMarkers;part.blocks.reserve(hi-lo);
             for(int i=lo;i<hi;++i)part.blocks.append(blocks[i]);
             return part;
         };
@@ -484,17 +490,39 @@ SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width,int heigh
                 append(std::move(r));
             }
             ++out->reusedBlocks;if(geometryOnly)++out->geometryReuseBlocks;
-        }else if(b.text.trimmed().isEmpty()){
-            // Uniform blank baseline, independent of a neighboring local font.
-            const double naturalHeight=QFontMetricsF(base).height();
-            double h=naturalHeight*b.rowFactor*b.blankFactor;
-            append(Row{b.offset,int(b.text.size()),y,h,double(margin),true,b.enter,0,{},naturalHeight});y+=h;
         }else{
-            QTextLayout layout(b.text,base);QTextOption option;option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);layout.setTextOption(option);
-            layout.setFormats(b.formats);layout.beginLayout();
+            // Only marker-bearing blocks need a projection. Keep the
+            // original block in Snapshot::input for all source navigation.
+            const auto projectedIndex=out->input.zeroWidthMarkers&&b.text.contains(u'#')?markers::Index::scan(b.text):markers::Index{};
+            std::optional<markers::ReadingProjection> projection;
+            if(!projectedIndex.entries().isEmpty())projection=markers::projectReadingBlock(b);
+            const auto &reading=projection?projection->block:b;
+            qsizetype cue=0;
+            const auto labelsFor=[&](int sourceEnd){
+                QString labels;int extra=0;
+                const auto &entries=projectedIndex.entries();
+                while(cue<entries.size()&&entries[cue].offset<sourceEnd){
+                    const auto &m=entries[cue++];
+                    const QString label=QStringLiteral("#")+m.number.left(24)+(m.number.size()>24?QStringLiteral("…"):QString());
+                    if(labels.size()+label.size()+1<=96){if(!labels.isEmpty())labels+=u' ';labels+=label;}
+                    else ++extra;
+                }
+                if(extra)labels+=QStringLiteral(" +%1").arg(extra);
+                return labels;
+            };
+            if(reading.text.trimmed().isEmpty()){
+                // A marker-only paragraph is a blank reading row, but
+                // retains the full source interval and a jumpable annotation.
+                const double naturalHeight=QFontMetricsF(base).height();
+                const double h=naturalHeight*b.rowFactor*b.blankFactor;
+                Row row{b.offset,int(b.text.size()),y,h,double(margin),true,b.enter,0,{},naturalHeight};
+                row.markerLabels=labelsFor(int(b.text.size()));append(std::move(row));y+=h;
+            }else{
+            QTextLayout layout(reading.text,base);QTextOption option;option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);layout.setTextOption(option);
+            layout.setFormats(reading.formats);layout.beginLayout();
             // Scan only opted-in paragraphs containing '#'. The original layout
             // stays authoritative; the hidden paint layout must match each row.
-            const auto index=out->input.markerRasters&&b.text.contains(u'#')?markers::Index::scan(b.text):markers::Index{};
+            const auto index=out->input.markerRasters&&!out->input.zeroWidthMarkers&&b.text.contains(u'#')?markers::Index::scan(b.text):markers::Index{};
             const auto &entries=index.entries();qsizetype marker=0;
             std::unique_ptr<QTextLayout> hidden;
             if(rasterizeRows&&!entries.isEmpty()){
@@ -541,13 +569,17 @@ SnapshotPtr buildLayout(LayoutInput input,quint64 generation,int width,int heigh
                 QByteArray packed,alternate;
                 if(rasterizeRows){packed=paint(line);if(marked)alternate=paint(hiddenLine);}
                 const double h=std::max(1.0,line.height()*b.rowFactor);
-                const bool last=end>=b.text.size();
-                Row row{b.offset+begin,line.textLength(),y,h,std::clamp(x+natural+3,0.0,double(width-24)),false,last&&b.enter,imageH,std::move(packed),line.height()};
-                row.markerPaint=marked;row.hiddenRaster=std::move(alternate);append(std::move(row));
+                const bool last=end>=reading.text.size();
+                const int sourceStart=projection?projection->sourceBoundary(begin):begin;
+                const int sourceEnd=projection?projection->sourceBoundary(end):end;
+                Row row{b.offset+sourceStart,sourceEnd-sourceStart,y,h,std::clamp(x+natural+3,0.0,double(width-24)),false,last&&b.enter,imageH,std::move(packed),line.height()};
+                row.markerPaint=marked;row.hiddenRaster=std::move(alternate);
+                row.markerLabels=labelsFor(sourceEnd);append(std::move(row));
                 y+=h;
             }
             layout.endLayout();
             if(hidden){if(hidden->createLine().isValid())throw std::runtime_error("extra marker hidden row");hidden->endLayout();}
+            }
         }
         out->spans.append(BlockSpan{first,int(out->rows.size())-first,startY,y-startY});
     }
@@ -572,11 +604,14 @@ SnapshotPtr reuseForegroundGeometry(const LayoutInput &input,quint64 generation,
     checkCancel();
     int right=margin;resolveCanvas(input,width,height,margin,right);
     if(!previous||!previous->rasterComplete||previous->width!=width||previous->margin!=margin||previous->marginRight!=right||
-       !previous->compactRaster||!previous->croppedRaster||previous->input.markerRasters!=input.markerRasters||previous->input.font!=input.font||previous->input.blocks.size()!=input.blocks.size()||
+       !previous->compactRaster||!previous->croppedRaster||previous->input.markerRasters!=input.markerRasters||previous->input.zeroWidthMarkers!=input.zeroWidthMarkers||previous->input.font!=input.font||previous->input.blocks.size()!=input.blocks.size()||
        previous->spans.size()!=input.blocks.size())return {};
     bool changed=false;
     for(qsizetype i=0;i<input.blocks.size();++i){
         checkCancel();const auto &a=input.blocks[i],&b=previous->input.blocks[i];
+        // Merging projected format runs can depend on foreground equality.
+        // Re-plan marked paragraphs instead of assuming paint-only metrics.
+        if(input.zeroWidthMarkers&&a.text.contains(u'#')&&!markers::Index::scan(a.text).entries().isEmpty())return {};
         if(a.offset!=b.offset||a.text!=b.text||a.emptyFont!=b.emptyFont||a.alignment!=b.alignment||a.rowFactor!=b.rowFactor||
            a.blankFactor!=b.blankFactor||a.enter!=b.enter||a.formats.size()!=b.formats.size())return {};
         for(qsizetype j=0;j<a.formats.size();++j){
@@ -619,7 +654,7 @@ std::pair<int,int> priorityBlockRange(const Snapshot &geometry,double position,d
 RasterBatch rasterizeBlocks(SnapshotPtr geometry,int firstBlock,int blockCount,const std::atomic_bool *cancel){
     if(!geometry||geometry->rasterComplete||firstBlock<0||blockCount<=0||qint64(firstBlock)+blockCount>geometry->spans.size())
         throw std::runtime_error("invalid raster batch range");
-    LayoutInput input;input.font=geometry->input.font;input.outputGeometry=geometry->input.outputGeometry;input.markerRasters=geometry->input.markerRasters;input.blocks.reserve(blockCount);
+    LayoutInput input;input.font=geometry->input.font;input.outputGeometry=geometry->input.outputGeometry;input.markerRasters=geometry->input.markerRasters;input.zeroWidthMarkers=geometry->input.zeroWidthMarkers;input.blocks.reserve(blockCount);
     for(int i=firstBlock;i<firstBlock+blockCount;++i){
         if(cancel&&cancel->load(std::memory_order_relaxed))throw LayoutCancelled();
         input.blocks.append(geometry->input.blocks[i]);
@@ -634,7 +669,7 @@ RasterBatch rasterizeBlocks(SnapshotPtr geometry,int firstBlock,int blockCount,c
             const auto &x=batch.geometry->rows[a.first+j],&y=part->rows[b.first+j];
             // Absolute Y is accumulated only in the whole plan, not in a slice.
             if(x.offset!=y.offset||x.length!=y.length||x.height!=y.height||x.enterX!=y.enterX||
-               x.blank!=y.blank||x.enter!=y.enter||x.rasterHeight!=y.rasterHeight||x.naturalHeight!=y.naturalHeight||x.markerPaint!=y.markerPaint||y.markerPaint==y.hiddenRaster.isEmpty()||
+               x.blank!=y.blank||x.enter!=y.enter||x.rasterHeight!=y.rasterHeight||x.naturalHeight!=y.naturalHeight||x.markerPaint!=y.markerPaint||x.markerLabels!=y.markerLabels||y.markerPaint==y.hiddenRaster.isEmpty()||
                (y.blank?!y.raster.isEmpty():y.raster.isEmpty()))
                 throw std::runtime_error("raster plan row metrics mismatch");
             if(y.markerPaint)batch.hiddenRasters.insert(int(batch.rasters.size()),y.hiddenRaster);
