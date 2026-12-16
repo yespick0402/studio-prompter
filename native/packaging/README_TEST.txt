@@ -1,4 +1,4 @@
-Studio Prompter PRO 2.0 — ENGINE LAB v0.5.51 (PHASE 07-02C1)
+Studio Prompter PRO 2.0 — ENGINE LAB v0.5.52 (PHASE 07-02C1)
 핵심 엔진 시험 전용. 실제 방송 및 업무 대본 사용 금지. 정식 배포 아님.
 Windows x64: ZIP 전체를 풀고 PrompterEngineLab.exe 실행. DLL과 platforms 폴더를 분리하지 마십시오. Qt/개발 환경 설치 불필요. Microsoft Visual C++ v14 x64 런타임이 없는 PC는 Microsoft 공식 재배포 패키지 설치 필요: https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist
 macOS: Apple Silicon, macOS 14.4 이상. ZIP 전체를 풀고 PrompterEngineLab.app 실행. ad-hoc 서명(Developer ID/공증 없음). Gatekeeper 경고가 발생할 수 있으며 시스템 보안 기능 전체 해제 금지.
@@ -135,3 +135,5 @@ PHASE 07-02B2A: native preset rebasing and in-place format transaction engine. E
 PHASE 07-02B2B: confirmed apply and factory reset, safe stopped/no-output guard, same-platform local keys, startup named default before recovery. Factory reset retains catalog and startup designation; clear designation separately to keep factory defaults on next launch. Document formatting and geometry/background share one native Undo; environment/key preferences are not document Undo. Foreign/absent shortcut tables keep current local keys.
 
 PHASE 07-02C1: portable preset TXT codec and legacy v1.2.7 JSON migration engine; UI import/export and source/destination protection integration follow C2. Native export never includes local shortcuts. Legacy mapping produces conversion warnings; not all old settings have native equivalents.
+
+PHASE 07-02C2: actual preset manager TXT export and TXT/legacy JSON import. Export creates only a new .txt file; no overwrite of any existing file. Duplicate import names require a new unique name, review and explicit confirmation; legacy conversion warnings shown in review details. No automatic apply/default/key changes. Integration uses isolated paths instead of native file picker; physical picker and actual old Electron exports pending.

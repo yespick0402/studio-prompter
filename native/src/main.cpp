@@ -562,7 +562,7 @@ class Lab final : public QWidget {
 public:
     explicit Lab(txt::OutputSchema schema=txt::OutputSchema::Geometry):storageSchema_(schema){
         if(schema==txt::OutputSchema::Geometry)outputGeometry_=output::Geometry{};
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.51"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.52"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *header=new QHBoxLayout;header->setSpacing(7);main->addLayout(header);
@@ -2114,6 +2114,37 @@ private:
         if(index<0){why=QStringLiteral("기본 프리셋을 찾을 수 없습니다.");return false;}
         return applyPresetValue(observed.catalog.entries[index].value,why,true);
     }
+    QString choosePresetFile(QWidget *parent,bool exporting)const{
+        // Integration drives the actual manager buttons and review dialog,
+        // with isolated destinations in place of the platform file picker.
+        if(isolatedRun())return exporting?presetExportOverride_:presetImportOverride_;
+        if(exporting)return QFileDialog::getSaveFileName(parent,QStringLiteral("프리셋 TXT 내보내기"),
+            QStringLiteral("Studio-Prompter-Preset.txt"),QStringLiteral("프리셋 TXT (*.txt)"),nullptr,QFileDialog::DontConfirmOverwrite);
+        return QFileDialog::getOpenFileName(parent,QStringLiteral("프리셋 파일 가져오기"),QString(),
+            QStringLiteral("프리셋 파일 (*.txt *.json);;프리셋 TXT (*.txt);;기존 JSON (*.json)"));
+    }
+    bool exportPresetFile(QString path,const preset::Entry &entry,QString &why)const{
+        why.clear();
+        if(path.isEmpty()){why=QStringLiteral("저장 경로가 없습니다.");return false;}
+        if(!path.endsWith(".txt",Qt::CaseInsensitive))path+=QStringLiteral(".txt");
+        const auto encoded=preset::encodePortable(entry);
+        if(!encoded.ok()){why=encoded.diagnostic;return false;}
+        const auto dest=txt::readFile(path);
+        if(dest.stamp.state!=txt::FileState::Missing){
+            why=QStringLiteral("기존 파일 또는 읽을 수 없는 경로에는 저장하지 않습니다. 새 파일 이름을 선택하세요.");return false;
+        }
+        const auto catalogPath=presetCatalogPath();
+        const auto catalogDir=QFileInfo(catalogPath).absolutePath();
+        if(recoveryDestination(dest.stamp.path)||sameDestination(recoveredHint_,dest.stamp.path)||
+            (activeFile_&&sameDestination(activeFile_->path,dest.stamp.path))||
+            (!catalogPath.isEmpty()&&(sameDestination(catalogPath,dest.stamp.path)||
+             (!isolatedRun()&&dest.stamp.path.startsWith(catalogDir+"/",Qt::CaseInsensitive))))){
+            why=QStringLiteral("대본 원본이나 프로그램 내부 저장소에는 내보낼 수 없습니다.");return false;
+        }
+        const auto written=txt::writeFileAtomic(dest.stamp,encoded.bytes);
+        if(!written.ok()){why=written.diagnostic;return false;}
+        return true;
+    }
     bool showPresetManager(){
         QDialog dialog(this);dialog.setObjectName("presetManagerDialog");dialog.setWindowTitle(QStringLiteral("사용자 프리셋 관리"));dialog.resize(520,360);
         auto *layout=new QVBoxLayout(&dialog);
@@ -2131,7 +2162,9 @@ private:
         auto *reload=new QPushButton(QStringLiteral("목록 새로고침"));reload->setObjectName("presetReload");
         auto *apply=new QPushButton(QStringLiteral("선택 프리셋 적용"));apply->setObjectName("presetApply");
         auto *reset=new QPushButton(QStringLiteral("공장 초기화 (현재 설정)"));reset->setObjectName("presetFactoryReset");
-        for(auto *button:{apply,save,overwrite,rename,duplicate,remove,makeDefault,clearDefault,reset,reload})layout->addWidget(button);
+        auto *importFile=new QPushButton(QStringLiteral("프리셋 파일 가져오기 (TXT / 기존 JSON)"));importFile->setObjectName("presetImport");
+        auto *exportFile=new QPushButton(QStringLiteral("선택 프리셋 TXT 내보내기"));exportFile->setObjectName("presetExport");
+        for(auto *button:{apply,save,overwrite,rename,duplicate,remove,makeDefault,clearDefault,importFile,exportFile,reset,reload})layout->addWidget(button);
         auto *note=new QLabel(QStringLiteral("적용·초기화는 정지 및 송출 종료 상태에서만 가능합니다. 대본 및 개별 강조 서식은 유지됩니다. 초기화는 저장된 프리셋과 시작 기본 지정은 보존합니다. 다음 시작에도 초기값을 원하면 기본값 지정을 해제하세요."));
         note->setWordWrap(true);layout->addWidget(note);
         auto *close=new QDialogButtonBox(QDialogButtonBox::Close);layout->addWidget(close);
@@ -2149,6 +2182,8 @@ private:
             reload->setEnabled(!path.isEmpty());
             apply->setEnabled(has&&presetApplyAllowed());
             reset->setEnabled(presetApplyAllowed());
+            importFile->setEnabled(ok&&observed.catalog.entries.size()<preset::MaxPresets);
+            exportFile->setEnabled(has);
         };
         const auto refresh=[&](const QString &prefer){
             const QSignalBlocker guard(list);list->clear();
@@ -2166,6 +2201,7 @@ private:
             const auto result=preset::writeCatalog(observed,next);
             observed=preset::readCatalog(path);refresh(prefer);
             if(!result.ok())warn(QStringLiteral("저장 실패 · 기존 파일 보호: ")+result.diagnostic);
+            return result.ok()&&observed.ok();
         };
         const auto name=[&](const QString &initial)->std::optional<QString>{
             bool ok=false;const auto value=QInputDialog::getText(&dialog,QStringLiteral("프리셋 이름"),QStringLiteral("이름 (최대 80자)"),QLineEdit::Normal,initial,&ok);
@@ -2207,6 +2243,49 @@ private:
         });
         connect(clearDefault,&QPushButton::clicked,&dialog,[&]{
             const auto n=selected();auto next=observed.catalog;if(next.setDefault({}))commit(next,n);
+        });
+        connect(exportFile,&QPushButton::clicked,&dialog,[&]{
+            const auto n=selected();const auto now=preset::readCatalog(path);
+            if(!now.ok()||!txt::sameStamp(now.stamp,observed.stamp)){
+                observed=now;refresh(n);warn(QStringLiteral("프리셋 목록이 변경되었습니다. 다시 선택하세요."));return;
+            }
+            const int index=observed.catalog.indexOf(n);if(index<0)return;
+            const auto destination=choosePresetFile(&dialog,true);if(destination.isEmpty())return;
+            QString why;
+            if(!exportPresetFile(destination,observed.catalog.entries[index],why)){warn(QStringLiteral("내보내기 실패 · ")+why);return;}
+            warn(QStringLiteral("TXT 내보내기 완료 · 이 OS의 단축키는 포함하지 않습니다."));
+        });
+        connect(importFile,&QPushButton::clicked,&dialog,[&]{
+            const auto source=choosePresetFile(&dialog,false);if(source.isEmpty())return;
+            if(QFileInfo(source).size()>preset::MaxPortableBytes){warn(QStringLiteral("프리셋 파일은 최대 64KiB입니다."));return;}
+            const auto file=txt::readFile(source);
+            if(!file.ok()){warn(QStringLiteral("파일 읽기 실패 · ")+file.diagnostic);return;}
+            const auto imported=preset::decodePortable(file.bytes);
+            if(!imported.ok()){warn(QStringLiteral("가져오기 실패 · ")+imported.diagnostic);return;}
+            auto n=imported.entry.name;
+            if(observed.catalog.indexOf(n)>=0){
+                auto initial=n+QStringLiteral(" (가져옴)");
+                if(!preset::validName(initial)||observed.catalog.indexOf(initial)>=0)initial.clear();
+                const auto chosen=name(initial);if(!chosen)return;n=*chosen;
+                if(observed.catalog.indexOf(n)>=0){warn(QStringLiteral("이미 같은 이름이 있습니다. 기존 프리셋은 변경하지 않습니다."));return;}
+            }
+            QMessageBox review(&dialog);review.setObjectName("presetImportReview");review.setTextFormat(Qt::PlainText);
+            review.setWindowTitle(QStringLiteral("프리셋 가져오기 확인"));
+            review.setIcon(imported.legacy?QMessageBox::Warning:QMessageBox::Question);
+            review.setText((imported.legacy?QStringLiteral("기존 v1.2.7 JSON 변환: "):QStringLiteral("신규 TXT 프리셋: "))+n);
+            review.setInformativeText(QStringLiteral("목록에 새 프리셋으로만 저장합니다. 현재 대본·단축키·시작 기본값은 변경하지 않습니다.")+
+                (imported.warnings.isEmpty()?QString():QStringLiteral("\n일부 기존 설정은 환산 또는 제외됩니다. 세부 내역을 확인하세요.")));
+            if(!imported.warnings.isEmpty())review.setDetailedText(imported.warnings.join(u'\n'));
+            review.setStandardButtons(QMessageBox::Yes|QMessageBox::No);review.setDefaultButton(QMessageBox::No);
+            if(review.exec()!=QMessageBox::Yes)return;
+            const auto currentSource=txt::readFile(file.stamp.path);
+            if(!currentSource.ok()||!txt::sameStamp(file.stamp,currentSource.stamp)){
+                warn(QStringLiteral("검토 중 원본 프리셋이 변경되었습니다. 다시 가져오세요."));return;
+            }
+            auto next=observed.catalog;
+            if(!next.add(n,imported.entry.value)){warn(QStringLiteral("중복 이름 또는 저장 한도를 확인하세요."));return;}
+            if(commit(next,n))warn(QStringLiteral("가져오기 완료 · 현재 대본에는 적용하지 않았습니다.")+
+                (imported.legacy?QStringLiteral(" 기존 JSON 변환본입니다."):QString()));
         });
         bool applied=false;
         connect(apply,&QPushButton::clicked,&dialog,[&]{
@@ -2786,7 +2865,7 @@ private:
     QSplitter *split_=nullptr;QWidget *editorPane_=nullptr,*previewPane_=nullptr;QButtonGroup *viewModes_=nullptr;QDialog *diagnostics_=nullptr;
     QList<int> splitSizes_;int workspaceMode_=0;
     bool showOutputMarkers_=false;
-    QString presetPathOverride_,presetSettingsOverride_; // isolated integration fixtures only
+    QString presetPathOverride_,presetSettingsOverride_,presetImportOverride_,presetExportOverride_; // isolated integration fixtures only
     markers::JumpInput markerInput_;markers::Index markerIndex_;quint64 markerInputRevision_=0,markerIndexRevision_=0;
     bool markerOverflow_=false;qint64 markerOverflowUntil_=0;QElapsedTimer markerClock_;QTimer markerTimer_;QLabel *markerNotice_=nullptr;
     EditKeys editKeys_;QShortcut *findKey_=nullptr;
@@ -4808,6 +4887,101 @@ int Lab::integration(QTextStream &log){
                 encodeEditKeys(e)==encodeEditKeys(customEdit)&&readMarkerVisibility(cfg),"applied shortcuts and marker preferences persisted together");}
             editor_->undo();check(waitLayout()&&scriptDigest()==oldDigest&&editor_->document()->isUndoAvailable(),"single undo restores document settings and earlier history");
             editor_->redo();check(waitLayout()&&currentBaseline().settings==target.settings&&fmtAt(0).foreground().color()==QColor("#FF3333"),"single redo restores document settings");
+            // Exercise the actual manager file actions using isolated paths;
+            // the native platform picker itself remains a physical test.
+            const auto exchangeBefore=preset::readCatalog(presetPathOverride_);
+            const auto exchangeDigest=scriptDigest(),exchangeClean=cleanDigest_;
+            const auto exchangeRevision=recoveryRevision_;
+            const auto exchangePosition=playback_.position();
+            const auto exchangeUndo=editor_->document()->availableUndoSteps();
+            const auto exchangeCursor=editor_->textCursor();
+            const auto exchangeSettings=current.json();
+            const auto exchangeLocal=txt::readFile(presetSettingsOverride_);
+            const auto exchangeFile=box.filePath("exchange.txt");
+            presetExportOverride_=exchangeFile;
+            bool exportClicked=false,duplicateRefused=false,sourceRefused=false;
+            QTimer::singleShot(0,this,[&]{
+                auto *d=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if(!d||d->objectName()!="presetManagerDialog"){if(d)d->reject();return;}
+                auto *list=d->findChild<QComboBox*>("presetList");auto *button=d->findChild<QPushButton*>("presetExport");auto *status=d->findChild<QLabel*>("presetStatus");
+                if(!list||!button||!status){d->reject();return;}
+                list->setCurrentIndex(list->findData("Apply fixture"));
+                if(!button->isEnabled()){d->reject();return;}
+                button->click();exportClicked=status->text().contains(QStringLiteral("내보내기 완료"));
+                const auto exported=txt::readFile(exchangeFile);
+                button->click();duplicateRefused=status->text().contains(QStringLiteral("내보내기 실패"))&&txt::sameStamp(exported.stamp,txt::readFile(exchangeFile).stamp);
+                presetExportOverride_=sourcePath;button->click();
+                sourceRefused=status->text().contains(QStringLiteral("내보내기 실패"))&&txt::readFile(sourcePath).bytes==savedSource.bytes;
+                d->reject();
+            });
+            check(!showPresetManager()&&exportClicked&&duplicateRefused&&sourceRefused,"actual export button creates new TXT and refuses existing files");
+            const auto exchange=txt::readFile(exchangeFile);const auto exportedPreset=preset::decodePortable(exchange.bytes);
+            auto portableTarget=target;portableTarget.localShortcuts={};
+            check(exchange.ok()&&exportedPreset.ok()&&exportedPreset.entry.name=="Apply fixture"&&
+                exportedPreset.entry.value.json()==portableTarget.json()&&!exchange.bytes.contains("localShortcuts"),"exported TXT exact portable value without device keys");
+            presetImportOverride_=exchangeFile;
+            bool importReview=false,importClicked=false;
+            QTimer::singleShot(0,this,[&]{
+                auto *d=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if(!d||d->objectName()!="presetManagerDialog"){if(d)d->reject();return;}
+                auto *button=d->findChild<QPushButton*>("presetImport");auto *status=d->findChild<QLabel*>("presetStatus");
+                if(!button||!status||!button->isEnabled()){d->reject();return;}
+                QTimer::singleShot(0,d,[&,d]{
+                    if(auto *input=qobject_cast<QInputDialog*>(QApplication::activeModalWidget())){
+                        input->setTextValue("Imported fixture");input->accept();
+                        QTimer::singleShot(0,d,[&]{if(auto *review=qobject_cast<QMessageBox*>(QApplication::activeModalWidget())){
+                            importReview=review->objectName()=="presetImportReview";review->button(QMessageBox::Yes)->click();}});
+                    }
+                });
+                button->click();importClicked=status->text().contains(QStringLiteral("가져오기 완료"));d->reject();
+            });
+            check(!showPresetManager()&&importClicked&&importReview,"actual import button requires a new duplicate name and review");
+            auto exchangeAfter=preset::readCatalog(presetPathOverride_);
+            const int importedIndex=exchangeAfter.catalog.indexOf("Imported fixture");
+            check(exchangeAfter.ok()&&importedIndex>=0&&exchangeAfter.catalog.entries.size()==exchangeBefore.catalog.entries.size()+1&&
+                exchangeAfter.catalog.defaultName==exchangeBefore.catalog.defaultName&&
+                exchangeAfter.catalog.entries[importedIndex].value.json()==portableTarget.json()&&
+                exchangeAfter.catalog.entries[exchangeAfter.catalog.indexOf("Apply fixture")].value.json()==target.json(),"import adds only portable entry and keeps original and default");
+            const auto legacyPath=box.filePath("legacy.json");
+            const QByteArray legacyBytes=R"JSON({"format":"studio-prompter-preset","version":1,"name":"Legacy fixture","settings":{"fontSize":90,"canvasWidth":1920,"canvasHeight":1080,"targetSpeed":-12,"hotkeys":{"playPause":"Space"}}})JSON";
+            check(txt::writeFileAtomic(txt::readFile(legacyPath).stamp,legacyBytes).ok(),"isolated legacy preset file created");
+            presetImportOverride_=legacyPath;
+            bool legacyReviewed=false,legacyCancelled=false,legacyImported=false;
+            QTimer::singleShot(0,this,[&]{
+                auto *d=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if(!d||d->objectName()!="presetManagerDialog"){if(d)d->reject();return;}
+                auto *button=d->findChild<QPushButton*>("presetImport");auto *status=d->findChild<QLabel*>("presetStatus");
+                if(!button||!status||!button->isEnabled()){d->reject();return;}
+                QTimer::singleShot(0,d,[&]{if(auto *review=qobject_cast<QMessageBox*>(QApplication::activeModalWidget())){
+                    legacyReviewed=review->objectName()=="presetImportReview"&&review->detailedText().contains("reverse speed")&&review->detailedText().contains("hotkeys");
+                    review->button(QMessageBox::No)->click();}});
+                button->click();legacyCancelled=txt::sameStamp(exchangeAfter.stamp,preset::readCatalog(presetPathOverride_).stamp);
+                QTimer::singleShot(0,d,[]{if(auto *review=qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))review->button(QMessageBox::Yes)->click();});
+                button->click();legacyImported=status->text().contains(QStringLiteral("가져오기 완료"));d->reject();
+            });
+            check(!showPresetManager()&&legacyReviewed&&legacyCancelled&&legacyImported,"legacy import shows warnings, cancel preserves catalog, confirm imports");
+            const auto legacyCatalog=preset::readCatalog(presetPathOverride_);const int legacyIndex=legacyCatalog.catalog.indexOf("Legacy fixture");
+            check(legacyCatalog.ok()&&legacyIndex>=0&&legacyCatalog.catalog.entries[legacyIndex].value.environment.speed==0&&
+                legacyCatalog.catalog.entries[legacyIndex].value.localShortcuts.isEmpty()&&legacyCatalog.catalog.defaultName==exchangeBefore.catalog.defaultName&&
+                txt::readFile(legacyPath).bytes==legacyBytes,"legacy import preserves source and safe conversion");
+            const auto badPath=box.filePath("bad.txt");
+            check(txt::writeFileAtomic(txt::readFile(badPath).stamp,QByteArray("broken preset")).ok(),"invalid preset file fixture");
+            presetImportOverride_=badPath;bool badRefused=false;
+            QTimer::singleShot(0,this,[&]{
+                auto *d=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if(!d||d->objectName()!="presetManagerDialog"){if(d)d->reject();return;}
+                auto *button=d->findChild<QPushButton*>("presetImport");auto *status=d->findChild<QLabel*>("presetStatus");
+                if(button&&status){button->click();badRefused=status->text().contains(QStringLiteral("가져오기 실패"));}d->reject();
+            });
+            check(!showPresetManager()&&badRefused&&txt::sameStamp(legacyCatalog.stamp,preset::readCatalog(presetPathOverride_).stamp),"invalid imported file cannot change catalog");
+            check(capturePreset(current,why)&&current.json()==exchangeSettings&&scriptDigest()==exchangeDigest&&cleanDigest_==exchangeClean&&
+                recoveryRevision_==exchangeRevision&&playback_.position()==exchangePosition&&editor_->document()->availableUndoSteps()==exchangeUndo&&
+                editor_->textCursor().anchor()==exchangeCursor.anchor()&&editor_->textCursor().position()==exchangeCursor.position()&&
+                activeFile_&&beforeFile&&txt::sameStamp(*activeFile_,*beforeFile)&&txt::readFile(sourcePath).bytes==savedSource.bytes&&
+                txt::sameStamp(exchangeLocal.stamp,txt::readFile(presetSettingsOverride_).stamp)&&
+                txt::sameStamp(exchange.stamp,txt::readFile(exchangeFile).stamp),"file exchange preserves live document, history, position, keys and source bytes");
+            presetImportOverride_.clear();presetExportOverride_.clear();
+            log<<"PRESET_EXCHANGE_PASS export=1 import=1 duplicate_name=1 legacy_review=1 cancel=1 source_protected=1 live_preserved=1 native_picker=pending\n";log.flush();
             const auto beforeReset=preset::readCatalog(presetPathOverride_);
             bool resetClicked=false;
             QTimer::singleShot(0,this,[&]{

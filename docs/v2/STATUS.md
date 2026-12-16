@@ -1,11 +1,11 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-16 KST
-현재 단계: PHASE 07-02C1 — v0.5.51 프리셋 TXT·레거시 JSON 변환 엔진 / 양 OS CI 대기
+현재 단계: PHASE 07-02C2 — v0.5.52 프리셋 파일 입출력 연동 / 양 OS CI 대기
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
 정식 2.0 배포: 없음
-신규 C++/Qt: Qt 6.12.1; v0.5.50 양 OS CTest12/12 GUI710/720 통과; v0.5.51 후보.
+신규 C++/Qt: Qt 6.12.1; v0.5.51 양 OS CTest12/12 GUI710/720 통과; v0.5.52 후보.
 
 ## 확정된 사항
 - 기존 기능은 참고하고 UI/내부 엔진은 새로 설계한다. C++ + Qt 6 + CMake 방향, 웹 브라우저 엔진 미사용.
@@ -792,3 +792,7 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 
 ## PHASE07-02C1 — v0.5.51 CI checkpoint
 - Source a1b80f8324a783eed3b16482cf861ee3712a86a3, [run 49696152652](https://github.com/yespick0402/studio-prompter/actions/runs/49696152652) observed queued. Verify VERSION_CHECK_PASS, CTest12/12, PRESET_PORTABLE_PASS, PRESET_STORE_PASS (39 prior + 15 new assertions), PRESET_REBASE_PASS, PRESET_MANAGER_PASS, PRESET_APPLY_PASS, GUI710/720 and PACKAGE_INTEGRATION_PASS both OS. Next C2 only after actual dual-platform pass. Native and legacy file dialogs not connected yet; physical gate pending. Main SHA checked unchanged.
+
+## PHASE07-02C1 accepted / PHASE07-02C2 candidate (2026-12-16 KST)
+- v0.5.51 source a1b80f8324a783eed3b16482cf861ee3712a86a3 [run 49696152652](https://github.com/yespick0402/studio-prompter/actions/runs/49696152652) success, direct Windows153082088714/Mac153082088840 CTest12/12 doc86 preset55 PRESET_PORTABLE_PASS PRESET_REBASE_PASS PRESET_MANAGER_PASS PRESET_APPLY_PASS GUI710/720 PACKAGE_INTEGRATION_PASS. Physical pending.
+- v0.5.52 C2: actual manager import/export buttons and native file selection; export only new .txt, no overwriting existing files, refuses active/recovered source and app catalog/recovery locations, uses observed stamp and QSaveFile. Import validates native TXT/legacy JSON, requires unique explicit name on collision, plain-text review with legacy warnings in details, source stamp recheck after review, catalog lock/stamp commit. Never automatically applies or changes default/current keys/document. Integration drives actual buttons/confirmation/name dialogs with isolated path injection (native OS picker physical pending); tests new export, repeated overwrite/source refusal, duplicate rename, cancel/confirm legacy warnings, source unchanged, invalid import, live document/history/position/settings preserved, and existing reset/startup regression. Actual Electron-exported file physical pending; legacy geometry approximate per C1. No main/release changes. Both OS CI pending. After dual pass, 07-03 reading time, then Windows integrated physical before 08; Mac 09.

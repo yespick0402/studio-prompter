@@ -2,9 +2,9 @@
 2026-12-16 KST
 
 ## Current checkpoint — authoritative
-- Latest update: v0.5.50 PHASE07-02B2B accepted both OS; v0.5.51 PHASE07-02C1 portable/legacy codec candidate, CI pending. See latest entry.
-- Last accepted executable v0.5.50 source a57af3b8fcbb1f2934d33da48d3e57f618db4c56 run 49694842227 CTest12/12 doc86 preset39 GUI710/720 both OS. Physical tests pending.
-- Current candidate v0.5.51 PHASE07-02C1 portable/legacy preset codec; C2 UI import/export next after CI, then 07-03. Main unchanged.
+- Latest update: v0.5.51 PHASE07-02C1 accepted both OS; v0.5.52 PHASE07-02C2 file exchange candidate, CI pending. See latest entry.
+- Last accepted executable v0.5.51 source a1b80f8324a783eed3b16482cf861ee3712a86a3 run 49696152652 CTest12/12 doc86 preset55 GUI710/720 both OS. Physical tests pending.
+- Current candidate v0.5.52 PHASE07-02C2 file exchange; 07-03 reading time after CI, then Windows integrated physical before PHASE08. Main unchanged.
 
 ## Previous checkpoint — historical; see latest 06-04D entry
 - v2-development only; main legacy v1.2.7 untouched. C++/Qt 6.12.1/CMake; Public and GitHub-hosted runners unchanged; no release.
@@ -377,3 +377,7 @@ Direct GitHub connector analysis, source changes, tests, docs, version consisten
 
 ## PHASE07-02C1 — v0.5.51 CI checkpoint
 - Source a1b80f8324a783eed3b16482cf861ee3712a86a3, [run 49696152652](https://github.com/yespick0402/studio-prompter/actions/runs/49696152652) observed queued. Verify VERSION_CHECK_PASS, CTest12/12, PRESET_PORTABLE_PASS, PRESET_STORE_PASS (39 prior + 15 new assertions), PRESET_REBASE_PASS, PRESET_MANAGER_PASS, PRESET_APPLY_PASS, GUI710/720 and PACKAGE_INTEGRATION_PASS both OS. Next C2 only after actual dual-platform pass. Native and legacy file dialogs not connected yet; physical gate pending. Main SHA checked unchanged.
+
+## PHASE07-02C1 accepted / PHASE07-02C2 candidate (2026-12-16 KST)
+- v0.5.51 source a1b80f8324a783eed3b16482cf861ee3712a86a3 [run 49696152652](https://github.com/yespick0402/studio-prompter/actions/runs/49696152652) success, direct Windows153082088714/Mac153082088840 CTest12/12 doc86 preset55 PRESET_PORTABLE_PASS PRESET_REBASE_PASS PRESET_MANAGER_PASS PRESET_APPLY_PASS GUI710/720 PACKAGE_INTEGRATION_PASS. Physical pending.
+- v0.5.52 C2: actual manager import/export buttons and native file selection; export only new .txt, no overwriting existing files, refuses active/recovered source and app catalog/recovery locations, uses observed stamp and QSaveFile. Import validates native TXT/legacy JSON, requires unique explicit name on collision, plain-text review with legacy warnings in details, source stamp recheck after review, catalog lock/stamp commit. Never automatically applies or changes default/current keys/document. Integration drives actual buttons/confirmation/name dialogs with isolated path injection (native OS picker physical pending); tests new export, repeated overwrite/source refusal, duplicate rename, cancel/confirm legacy warnings, source unchanged, invalid import, live document/history/position/settings preserved, and existing reset/startup regression. Actual Electron-exported file physical pending; legacy geometry approximate per C1. No main/release changes. Both OS CI pending. After dual pass, 07-03 reading time, then Windows integrated physical before 08; Mac 09.
