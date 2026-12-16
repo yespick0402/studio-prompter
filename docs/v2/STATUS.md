@@ -1,11 +1,11 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-16 KST
-현재 단계: PHASE 07 자동검증 완료 — v0.5.57 Windows 통합 실사용 검사 대기 (PHASE08 진입 전)
+현재 단계: PRE-PHASE08-F1 — 사용자 피드백 반영 / v0.5.58 CI 대기
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
 정식 2.0 배포: 없음
-신규 C++/Qt: Qt 6.12.1; v0.5.57 양 OS CTest12/12 GUI734/744 통과; 사용자 실검사 대기.
+신규 C++/Qt: v0.5.57 양 OS CTest12/12 GUI734/744 통과; Windows 사용자 15 성공 1 실패 2 미검사; v0.5.58 후보.
 
 ## 확정된 사항
 - 기존 기능은 참고하고 UI/내부 엔진은 새로 설계한다. C++ + Qt 6 + CMake 방향, 웹 브라우저 엔진 미사용.
@@ -849,3 +849,7 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 - User Success independently confirmed: v0.5.57 source 74ff8ec35fed0d290df9ea8e7226bad9e09047e4 [run 49715786027](https://github.com/yespick0402/studio-prompter/actions/runs/49715786027) attempt1 all four jobs success. Windows153147236781/Mac153147236753 direct logs CTest12/12, OUTPUT_GEOMETRY_CODEC_TESTS_PASS80, PRESET_STORE_PASS55, READING_TIME_CORE_PASS, all distant seek checks, exact preview/output at start/later/return (three TXT_CAPTURE_COMPARE 1/1), LEAD_PIXEL_STABILITY_PASS, TXT_RENDER_MATCH, PRESET_MANAGER/APPLY/EXCHANGE_PASS, READING_TIME_UI_PASS, GUI734/744, PACKAGE_INTEGRATION_PASS. R4 resolves observed Mac lead-row mismatch in software CI; physical GPU/Retina quality not established. Automatic PHASE07 scope accepted, user gate pending.
 - Windows artifact 16962391202 outer SHA256 c9846abab7fe7b3554968e6366577b60116e8f3a3141a4db9a4ea4748816eead inner d10d8eb1e1a82de186cdd02a0525c8ff428b572f571b83f3974a81c818799265; Mac artifact16961988643 outer e538a03caed6ec0ab5dbe630161331b84c3af659b6438e2d196679da1ff4849c. Evidence artifacts 16962531039/16962228067, core logs16962345646/16962132334, source16961820828, notices16962170940, DOM16960164627; both package artifacts unexpired. Main verified unchanged 65b6b95e92f4c5094dcdb32f22959ffa83f81365.
 - User deferred Windows output and newer function checks until immediately before final UI. New [PRE_PHASE08_WINDOWS_TEST_PLAN.md](PRE_PHASE08_WINDOWS_TEST_PLAN.md) pins accepted artifact, 18 groups prioritizing fullscreen sharpness, actual monitor routing, geometry, markers, keys, presets, time, 100k performance. Prior PHASE05 physical 25/25 stands, compact regression only. No source/version/workflow change or new build. Mac physical PHASE09, remaining 8h/100 cycles/numeric/GPU goals not waived. PHASE08 redesign blocked pending user result review; no actual broadcast or release.
+
+## Pre-PHASE08-F1 — user feedback and v0.5.58 candidate (2026-12-16 KST)
+- User v0.5.57 Windows integrated result: PASS 1,3,5,7–18 (15); FAIL 6 hidden marker shifts script (centered text moves right); NOT TESTED 2 fullscreen sharpness, 4 monitor selection/gather/reopen. User reports all other listed groups successful including 100k follow OFF/ON, safety, preset and file compatibility. No copied numeric diagnostics/config provided, no numerical waiver. Requests date_time_first script line filename and editable human-readable metadata, not code.
+- Audit: hiddenBlock transparent formatting retains width, insertMarkerAt currently adds surrounding spaces. Correct hidden default requires true zero-width projection and mapping; current no-reflow paint contract superseded by user request, preserve common reading geometry and visible annotation via separate stage. F1 adds isolated projection and core tests, NOT live marker fix. Implements timestamped filename suggestion in Save As/first save/pure export, bound Save retains name; sanitization and fallback tested by new assertions pending CI. Metadata plan only, old codec/recovery unchanged. See PRE_PHASE08_FEEDBACK_PLAN.md. Source a58ccc820d311a4efab1256bad95aa03d924d856, [run 49723199369](https://github.com/yespick0402/studio-prompter/actions/runs/49723199369) observed in progress. Verify version gate, CTest12/12, MARKER_ZERO_WIDTH_CORE_PASS, new filename assertions, all prior GUI734/744 and package gates. Then F2 live correction and F3 metadata; physical retest before final UI; main untouched verified 65b6b95e92f4c5094dcdb32f22959ffa83f81365.
