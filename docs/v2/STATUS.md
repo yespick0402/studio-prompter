@@ -1,11 +1,11 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-16 KST
-현재 단계: PHASE 07-03 — v0.5.53 낭독 시간 측정 / 양 OS CI 대기
+현재 단계: PHASE 07-03-R1 — v0.5.54 시간 표시 레이아웃 고정 및 정확 픽셀 검사 / 양 OS CI 대기
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
 정식 2.0 배포: 없음
-신규 C++/Qt: Qt 6.12.1; v0.5.52 양 OS CTest12/12 GUI720/730 통과; v0.5.53 후보.
+신규 C++/Qt: Qt 6.12.1; v0.5.52 양 OS CTest12/12 GUI720/730 통과; v0.5.53 Windows만 통과, v0.5.54 후보.
 
 ## 확정된 사항
 - 기존 기능은 참고하고 UI/내부 엔진은 새로 설계한다. C++ + Qt 6 + CMake 방향, 웹 브라우저 엔진 미사용.
@@ -816,3 +816,7 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 
 ## PHASE07-03 — v0.5.53 Windows accepted, Mac targeted retry (2026-12-16 KST)
 - Source 71ab6f16cc2e61b50b90b31e7a395ed5fa33ed28 [run 49702120312](https://github.com/yespick0402/studio-prompter/actions/runs/49702120312) attempt1 failed overall. Windows job153108544868 success: direct logs CTest12/12 READING_TIME_CORE_PASS READING_TIME_UI_PASS PRESET_APPLY_PASS GUI728/728 PACKAGE_INTEGRATION_PASS. Prior empty fixture issue resolved on Windows. Mac job153108544843 CTest12/12 READING_TIME_CORE_PASS; actual restored canonical TXT bytes, total geometry, all row offsets/heights/rasters match, then INTEGRATION_FAIL actual preview and output exact pixels at start in preexisting D3 roundtrip test, before reading UI tests. Mac cause not established; possible frame capture/window size variability (new wrap-capable time label merits inspection if recurrent). No tolerance change or waiver. Requested targeted rerun of failed Mac job only; GitHub returned success. Same source/run, retain Windows evidence, no source changes. Verify attempt2 Mac exact TXT_RENDER_MATCH, READING_TIME_UI_PASS, GUI and PACKAGE_INTEGRATION_PASS before accepting 07-03. If repeated mismatch, investigate viewport sizes and capture synchronization, maintain exact pixel checks; physical tests pending. Last dual OS accepted v0.5.52.
+
+## PHASE07-03-R1 — v0.5.54 fixed time row and exact capture stabilization (2026-12-16 KST)
+- v0.5.53 source 71ab6f16cc2e61b50b90b31e7a395ed5fa33ed28 [run 49702120312](https://github.com/yespick0402/studio-prompter/actions/runs/49702120312) attempt2 failed. Mac153113492664 direct log CTest12/12 READING_TIME_CORE_PASS, restored canonical bytes/extent/all row rasters identical, again INTEGRATION_FAIL actual preview and output exact pixels at start. Windows153113495151 evidence retained from attempt1 CTest12/12, exact TXT_RENDER_MATCH, READING_TIME_UI_PASS, GUI728, PACKAGE_INTEGRATION_PASS. Actual cause not proven by prior diagnostics. No repeat of unchanged run.
+- v0.5.54 R1: readingTimes QLabel previously word wrapped and dynamic size hints could resize native embedded preview as status text changes. Reserve two fixed lines, horizontal ignored/fixed vertical, explicit newline for state, no word wrapping. New regression asserts timer status transitions preserve main/preview/label size. D3 reference and restored captures require current settled generation and position, valid ink probes, matching requested output density and sharp cache range (Retina can otherwise capture a transient base-resolution frame), three consecutive exactly identical grabs on both windows. Diagnostic logs TXT_CAPTURE (image/window sizes, DPR, item dimensions, sharp scale/rows, render serial) and TXT_CAPTURE_COMPARE per-surface exact and dimensions. Compare both full actual images at both positions byte/pixel-exact as before; no tolerance, no renderer disable, no skipped assertion. Root cause still requires CI confirmation; both changes address identifiable instability sources. Timing engine unchanged. All version declarations bumped. Main unchanged; dual CI pending; next Windows physical gate only after full pass.

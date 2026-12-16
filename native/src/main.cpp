@@ -562,7 +562,7 @@ class Lab final : public QWidget {
 public:
     explicit Lab(txt::OutputSchema schema=txt::OutputSchema::Geometry):storageSchema_(schema){
         if(schema==txt::OutputSchema::Geometry)outputGeometry_=output::Geometry{};
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.53"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.54"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *header=new QHBoxLayout;header->setSpacing(7);main->addLayout(header);
@@ -725,7 +725,13 @@ public:
         viewModes_->button(0)->setChecked(true);
         connect(viewModes_,&QButtonGroup::idClicked,this,[this](int mode){setWorkspaceMode(mode);});
         readingTimes_=new QLabel;readingTimes_->setObjectName("readingTimes");readingTimes_->setTextFormat(Qt::PlainText);
-        readingTimes_->setWordWrap(true);
+        // Changing timer text must never resize the embedded native preview.
+        // Reserve two lines at construction; do not let label size hints
+        // participate in horizontal or vertical window geometry.
+        readingTimes_->setWordWrap(false);
+        readingTimes_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
+        readingTimes_->setFixedHeight(2*readingTimes_->fontMetrics().lineSpacing()+6);
+        readingTimes_->setAlignment(Qt::AlignLeft|Qt::AlignVCenter);
         readingTimes_->setToolTip(QStringLiteral("예상 시간: 현재 속도로 일정하게 이동한다고 가정한 값입니다. 0은 계산하지 않고 역방향은 처음까지 남은 시간을 표시합니다. 실제 재생은 정·역방향 재생 시간이며 정지·드래그·긴 멈춤은 제외합니다. 전체 경과에는 정지가 포함됩니다. 음성 측정이 아닙니다. 처음에서 시작해 수동 이동·대본 변경 없이 끝에 도달한 회차만 완주입니다."));
         main->addWidget(readingTimes_);
         auto *statusRow=new QHBoxLayout;main->addLayout(statusRow);
@@ -2810,7 +2816,7 @@ private:
         if(session.manual)state+=QStringLiteral(" · 수동 이동");
         if(session.changed)state+=QStringLiteral(" · 대본 변경");
         if(!ready)state+=QStringLiteral(" · 레이아웃 준비");
-        const auto line=QStringLiteral("전체 예상 %1   |   %2 %3   |   실제 재생 %4   |   전체 경과 %5   ·   %6")
+        const auto line=QStringLiteral("전체 예상 %1   |   %2 %3   |   실제 재생 %4   |   전체 경과 %5\n%6")
             .arg(readingDuration(estimates.total,true),estimates.reverse?QStringLiteral("처음까지"):QStringLiteral("남은 예상"),
                  readingDuration(estimates.remaining,true),readingDuration(session.movingSeconds),readingDuration(session.elapsedSeconds),state);
         if(readingTimes_->text()!=line)readingTimes_->setText(line);
@@ -3643,10 +3649,47 @@ int Lab::integration(QTextStream &log){
         // Use fixed viewport positions, and require real matching ink on both
         // windows before taking reference images. No screenshot tolerance.
         select(0,0);playback_.pause();
+        // Require both reference and restored capture to use the same
+        // fully prepared output raster density. A transient base-density
+        // frame must not become the reference on Retina hardware.
+        const auto captureReady=[&](double pos){
+            if(!settled()||!displaySnapshot_||displaySnapshot_!=snapshot_||std::abs(displayPosition_-pos)>1e-7||
+                !previewWindow_->isExposed()||!output_||!output_->isExposed()||!outSurface_||
+                preview_->renderedGeneration()!=snapshot_->generation||outSurface_->renderedGeneration()!=snapshot_->generation||
+                preview_->renderedRows()<=0||outSurface_->renderedRows()<=0)return false;
+            const int requested=outputRasterScale(std::min(outSurface_->width()/snapshot_->width,
+                outSurface_->height()/snapshot_->height),output_->devicePixelRatio());
+            if(requested>1){
+                const auto wanted=snapshot_->viewportRange(pos,300);
+                if(!sharpCache_||sharpCache_->source!=snapshot_||sharpCache_->scale!=requested||
+                    sharpCache_->hide!=outSurface_->hidesMarkers()||sharpCacheSession_!=outputSession_||
+                    wanted.first<sharpCache_->first||wanted.second>sharpCache_->last||
+                    outSurface_->sharpScale()!=requested||outSurface_->sharpRows()<=0)return false;
+            }else if(outSurface_->sharpScale()!=1)return false;
+            return true;
+        };
+        const auto pixelDetails=[&](const char *phase,double pos,const QImage &p,const QImage &o){
+            log<<"TXT_CAPTURE "<<phase<<" pos="<<pos
+               <<" preview="<<p.width()<<"x"<<p.height()<<" dpr="<<previewWindow_->devicePixelRatio()
+               <<" output="<<o.width()<<"x"<<o.height()<<" dpr="<<output_->devicePixelRatio()
+               <<" preview_item="<<preview_->width()<<"x"<<preview_->height()
+               <<" output_item="<<outSurface_->width()<<"x"<<outSurface_->height()
+               <<" sharp="<<outSurface_->sharpScale()<<" sharp_rows="<<outSurface_->sharpRows()
+               <<" serial="<<preview_->renderSerial()<<"/"<<outSurface_->renderSerial()<<"\n";log.flush();
+        };
         const auto capturePair=[&](double pos,QImage &p,QImage &o){
-            playback_.seek(pos);refreshDisplay();
-            if(!until([&]{return renderReady()&&probe(previewWindow_,preview_,pos).ok()&&probe(output_.get(),outSurface_,pos).ok();},5000))return false;
-            p=previewWindow_->grabWindow();o=output_->grabWindow();return !p.isNull()&&!o.isNull();
+            playback_.seek(pos);refreshDisplay();refreshReadingTimes();refreshSharpOutput();
+            QImage prevP,prevO;int stable=0;
+            const bool ok=until([&]{
+                if(!captureReady(pos)||!probe(previewWindow_,preview_,pos).ok()||!probe(output_.get(),outSurface_,pos).ok()){
+                    stable=0;prevP={};prevO={};return false;
+                }
+                p=previewWindow_->grabWindow();o=output_->grabWindow();
+                if(p.isNull()||o.isNull()){stable=0;return false;}
+                stable=(p==prevP&&o==prevO)?stable+1:1;prevP=p;prevO=o;
+                return stable>=3;
+            },15000);
+            pixelDetails(ok?"reference":"reference_timeout",pos,p,o);return ok;
         };
         const double samplePos=oldSnapshot->positionFor(oldSnapshot->input.blocks[2].offset);
         QImage p0,o0,p1,o1;
@@ -3663,8 +3706,14 @@ int Lab::integration(QTextStream &log){
         }
         check(rowsEqual,"actual restored all row offsets heights and rasters identical");
         const auto verifyPair=[&](double pos,const QImage &p,const QImage &o){
-            playback_.seek(pos);refreshDisplay();
-            return until([&]{return previewWindow_->grabWindow()==p&&output_->grabWindow()==o;},5000);
+            QImage actualP,actualO;
+            const bool captured=capturePair(pos,actualP,actualO);
+            pixelDetails("restored",pos,actualP,actualO);
+            log<<"TXT_CAPTURE_COMPARE preview_exact="<<(actualP==p)
+               <<" output_exact="<<(actualO==o)
+               <<" preview_size_equal="<<(actualP.size()==p.size())
+               <<" output_size_equal="<<(actualO.size()==o.size())<<"\n";log.flush();
+            return captured&&actualP==p&&actualO==o;
         };
         check(verifyPair(0,p0,o0),"actual preview and output exact pixels at start");
         check(verifyPair(samplePos,p1,o1),"actual preview and output exact pixels at later paragraph");
@@ -5053,6 +5102,10 @@ int Lab::integration(QTextStream &log){
             playback_.pause();playback_.setSpeed(10);goStart();
             check(waitLayout()&&snapshot_&&playback_.end()>0,"reading time real layout fixture");
             refreshReadingTimes();
+            check(until([&]{return readingTimes_&&readingTimes_->height()==readingTimes_->minimumHeight()&&
+                readingTimes_->minimumHeight()==readingTimes_->maximumHeight();}),"reading time row reserves fixed height");
+            const auto timeWindowSize=size();const auto timePreviewSize=previewWindow_->size();
+            const auto timeLabelSize=readingTimes_->size();
             check(readingTimes_&&readingTimes_->text().contains(QStringLiteral("전체 예상"))&&
                 readingTimes_->text().contains(QStringLiteral("측정 대기"))&&!readingTimes_->text().contains("--:--:--"),"reading time label current geometry estimate");
             play_->click();playback_.advance(.1);play_->click();playback_.advance(.1);
@@ -5065,6 +5118,9 @@ int Lab::integration(QTextStream &log){
             check(playback_.reading().manual&&readingTimes_->text().contains(QStringLiteral("수동 이동")),"actual timeline movement marks partial session");
             playback_.protectedDecrease(2);refreshReadingTimes();
             check(readingTimes_->text().contains(QStringLiteral("처음까지"))&&readingTimes_->text().contains(QStringLiteral("역재생")),"reverse estimate label");
+            QCoreApplication::processEvents(QEventLoop::AllEvents,50);
+            check(size()==timeWindowSize&&previewWindow_->size()==timePreviewSize&&readingTimes_->size()==timeLabelSize,
+                "reading status changes cannot resize native preview or main window");
             goStart();check(!playback_.reading().started&&readingTimes_->text().contains(QStringLiteral("측정 대기")),"start control resets reading record");
             log<<"READING_TIME_UI_PASS estimate=1 play_pause=1 zero=1 manual=1 reverse=1 reset=1\n";log.flush();
         }
