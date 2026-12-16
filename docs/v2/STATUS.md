@@ -1,6 +1,6 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-16 KST
-현재 단계: PHASE 07-02B1 — v0.5.48 프리셋 관리 및 현재 설정 저장 후보 / 양 OS CI 대기
+현재 단계: PHASE 07-02B1-R1 — v0.5.48 패키징 버전 수정 / 양 OS CI 대기
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
@@ -753,3 +753,7 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 
 ## PHASE07-02B1 — v0.5.48 CI checkpoint
 - Source 380f72daec65a3a59172ba96badf2cdb299060c3, [run 49674876838](https://github.com/yespick0402/studio-prompter/actions/runs/49674876838) queued on direct observation. Check actual CTest12, PRESET_STORE_PASS (34 prior +5 additions), all prior 679/689 GUI regressions and PRESET_MANAGER_PASS, dual-platform package evidence. No physical test or completed apply/reset claim. Next B2 only after verified pass; if failure fix B1 without relaxing assertions.
+
+## PHASE07-02B1-R1 — packaging version correction (2026-12-16 KST)
+- Initial v0.5.48 source 380f72daec65a3a59172ba96badf2cdb299060c3 [run 49674876838](https://github.com/yespick0402/studio-prompter/actions/runs/49674876838) completed/failure. Windows job 153008886352 compiled and CTest12/12 PRESET_STORE_PASS39; package-windows.ps1 line 22 failed Windows version mismatch because the expected ProductVersion and ZIP filename remained 0.5.47. Integration report absent; GUI not executed. Mac job 153008886614 cancelled, logs 404 BlobNotFound; cause unknown. Source notices/legacy DOM success. Mac packaging ZIP filename also stale on source inspection.
+- R1 retains v0.5.48 and all executable code/tests. Correct both package scripts to 0.5.48; add fail-closed check_versions.py in source-notices before Qt download, comparing CMake, window title, manifest version, Windows executable expected version, both ZIP names, README heading and workflow artifact name. Existing runtime package version, architecture, integrity and GUI gates unchanged. Both OS must pass new CI; no B2 until actual logs. Last accepted v0.5.47; physical gates unchanged; main untouched, no release.

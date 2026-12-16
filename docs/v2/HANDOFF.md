@@ -2,7 +2,7 @@
 2026-12-16 KST
 
 ## Current checkpoint — authoritative
-- Latest update: v0.5.47 dual OS CI accepted after Mac-only retry; v0.5.48 PHASE07-02B1 candidate actual manager and capture, CI pending. See latest entry.
+- Latest update: v0.5.48 PHASE07-02B1 first CI failed due to stale packaging version, Windows core12/12 preset39 pass, GUI not run; Mac cancelled. R1 packaging and early version gate correction, both OS CI pending. See latest entry.
 - Last accepted executable v0.5.47 PHASE07-02A source 56e9350e6dc8b6fb4581afa67d0b995e226bb248 run 49655999861 attempt 2 both OS PASS CTest12/12 preset34 GUI679/689. Windows integrated physical before PHASE08, Mac PHASE09.
 - Current candidate v0.5.48 PHASE07-02B1 preset management/capture; next B2 safe live apply/startup/reset after CI, then C portable import/export, 07-03 timing. Main unchanged.
 
@@ -338,3 +338,7 @@ Direct GitHub connector analysis, source changes, tests, docs, version consisten
 
 ## PHASE07-02B1 — v0.5.48 CI checkpoint
 - Source 380f72daec65a3a59172ba96badf2cdb299060c3, [run 49674876838](https://github.com/yespick0402/studio-prompter/actions/runs/49674876838) queued on direct observation. Check actual CTest12, PRESET_STORE_PASS (34 prior +5 additions), all prior 679/689 GUI regressions and PRESET_MANAGER_PASS, dual-platform package evidence. No physical test or completed apply/reset claim. Next B2 only after verified pass; if failure fix B1 without relaxing assertions.
+
+## PHASE07-02B1-R1 — packaging version correction (2026-12-16 KST)
+- Initial v0.5.48 source 380f72daec65a3a59172ba96badf2cdb299060c3 [run 49674876838](https://github.com/yespick0402/studio-prompter/actions/runs/49674876838) completed/failure. Windows job 153008886352 compiled and CTest12/12 PRESET_STORE_PASS39; package-windows.ps1 line 22 failed Windows version mismatch because the expected ProductVersion and ZIP filename remained 0.5.47. Integration report absent; GUI not executed. Mac job 153008886614 cancelled, logs 404 BlobNotFound; cause unknown. Source notices/legacy DOM success. Mac packaging ZIP filename also stale on source inspection.
+- R1 retains v0.5.48 and all executable code/tests. Correct both package scripts to 0.5.48; add fail-closed check_versions.py in source-notices before Qt download, comparing CMake, window title, manifest version, Windows executable expected version, both ZIP names, README heading and workflow artifact name. Existing runtime package version, architecture, integrity and GUI gates unchanged. Both OS must pass new CI; no B2 until actual logs. Last accepted v0.5.47; physical gates unchanged; main untouched, no release.

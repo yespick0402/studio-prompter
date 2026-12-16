@@ -18,6 +18,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - name: Verify build and packaging version consistency
+        run: python3 native/packaging/check_versions.py
       - name: Fetch and verify corresponding Qt source
         shell: bash
         run: |
