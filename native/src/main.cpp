@@ -4556,17 +4556,42 @@ int Lab::integration(QTextStream &log){
         }
         {
             QTemporaryDir box;check(box.isValid(),"isolated preset UI directory");
-            check(storageSchema_==txt::OutputSchema::Geometry,"preset UI uses geometry schema");
+            // Earlier compatibility/performance sections deliberately restore Classic.
+            // Construct the production Geometry document explicitly, just as the
+            // real file controller does; do not bypass the preset schema guard.
+            check(!recovery_&&!recoveryJob_.valid(),"preset fixture has no prior recovery writer");
+            stopOutputImmediately();playback_.pause();playback_.stopReverse();
+            storageSchema_=txt::OutputSchema::Geometry;
+            txt::Script fixture;fixture.settings=txt::defaultSettings(storageSchema_);
+            fixture.text=QStringLiteral("프리셋 테스트\nABC");
+            output::Geometry geometry;geometry.canvasHeight=720;geometry.marginLeft=1000;geometry.leadOpacity=64;
+            fixture.settings->insert("output",geometry.json());
+            fixture.characterRuns={{0,3,QJsonObject{{"foreground","#FFFF3333"}}}};
+            QString fixtureWhy;
+            check(replaceDraft(fixture,false,allow,fixtureWhy)&&waitLayout(),"preset fixture published");
+            check(storageSchema_==txt::OutputSchema::Geometry&&outputGeometry_&&outputGeometry_->json()==geometry.json(),"preset UI uses geometry schema");
+            // Verify preservation on a genuinely bound, dirty file with undo,
+            // rather than an unbound draft with an empty history.
+            const auto sourcePath=box.filePath("source.txt");
+            check(persistObserved(txt::readFile(sourcePath).stamp,false,fixtureWhy)&&activeFile_.has_value()&&!dirtyCurrent(),"preset fixture saved and bound");
+            const auto savedSource=txt::readFile(sourcePath);
+            editor_->moveCursor(QTextCursor::End);editor_->insertPlainText(QStringLiteral(" changed"));
+            check(waitLayout()&&dirtyCurrent()&&editor_->document()->isUndoAvailable(),"preset fixture has unsaved edit and native undo");
             presetPathOverride_=box.filePath("catalog.json");
-            playback_.pause();playback_.stopReverse();playback_.setSpeed(23);
-            editor_->setPlainText(QStringLiteral("프리셋 테스트\nABC"));
-            check(waitLayout(),"preset fixture published");
-            QTextCursor sel(editor_->document());sel.setPosition(0);sel.setPosition(3,QTextCursor::KeepAnchor);editor_->setTextCursor(sel);
+            playback_.pause();playback_.stopReverse();playback_.setSpeed(23);refreshControls();
+            QTextCursor sel(editor_->document());sel.setPosition(0);sel.setPosition(3,QTextCursor::KeepAnchor);
+            {QScopedValueRollback<bool> guard(syncing_,true);editor_->setTextCursor(sel);}
+            pendingFollow_=-1;playback_.seek(std::min(100.0,playback_.end()));refreshDisplay();
             const auto beforeText=editor_->toPlainText();const auto beforeFile=activeFile_;const auto beforeDigest=cleanDigest_;
             const auto beforeRevision=recoveryRevision_;const auto beforeModified=editor_->document()->isModified();
             const auto beforePosition=playback_.position();const auto beforeUndo=editor_->document()->isUndoAvailable();
             preset::Value captured;QString why;
-            check(capturePreset(captured,why)&&captured.environment.speed==23&&captured.settings==currentBaseline().settings,"live preset captures global settings not cursor");
+            const bool capturedOk=capturePreset(captured,why);
+            if(!capturedOk){log<<"PRESET_CAPTURE_DIAGNOSTIC "<<why<<"\n";log.flush();}
+            check(capturedOk&&captured.environment.speed==23&&captured.settings==currentBaseline().settings,"live preset captures global settings not cursor");
+            check(captured.settings.value("output").toObject()==geometry.json()&&
+                captured.settings.value("defaultStyle").toObject().value("foreground").toString()!="#FFFF3333"&&
+                fmtAt(0).foreground().color()==QColor("#FF3333"),"preset captures geometry and global color rather than selected local red");
             check(captured.localShortcuts.value("platform").toString()==presetPlatform()&&
                 captured.localShortcuts.value("operator").toArray()==QJsonArray::fromStringList(encodeOperatorKeys(operatorKeys_,lineKeys_))&&
                 captured.localShortcuts.value("edit").toArray()==QJsonArray::fromStringList(encodeEditKeys(editKeys_)),"live preset captures both local shortcut tables");
@@ -4600,7 +4625,10 @@ int Lab::integration(QTextStream &log){
                 activeFile_.has_value()==beforeFile.has_value()&&(!beforeFile||txt::sameStamp(*activeFile_,*beforeFile)),"preset management preserves live document history file and playback");
             const auto catalog=preset::readCatalog(presetPathOverride_);
             check(catalog.ok()&&catalog.catalog.defaultName==QStringLiteral("방송 2"),"catalog persisted across dialog close");
+            check(savedSource.ok()&&txt::sameStamp(savedSource.stamp,txt::readFile(sourcePath).stamp)&&
+                txt::readFile(sourcePath).bytes==savedSource.bytes&&dirtyCurrent(),"preset management preserves saved source bytes and unsaved changes");
             presetPathOverride_.clear();
+            check(replaceDraft(txt::Script{},false,allow,fixtureWhy)&&waitLayout(),"preset sandbox file detached before teardown");
             log<<"PRESET_MANAGER_PASS capture=1 local_keys=1 dialog=1 persistence=1 live_preservation=1 apply=pending\n";log.flush();
         }
         // Destructor cancels and joins in-flight worker; CI process exit is the final check.

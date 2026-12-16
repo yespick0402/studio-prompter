@@ -2,7 +2,7 @@
 2026-12-16 KST
 
 ## Current checkpoint — authoritative
-- Latest update: v0.5.48 PHASE07-02B1 first CI failed due to stale packaging version, Windows core12/12 preset39 pass, GUI not run; Mac cancelled. R1 packaging and early version gate correction, both OS CI pending. See latest entry.
+- Latest update: v0.5.48 PHASE07-02B1-R1 both OS build/core39 PASS, new GUI fixture fails before manager because prior tests restore Classic. R2 explicit production Geometry and stronger file/history fixture; both OS CI pending. See latest entry.
 - Last accepted executable v0.5.47 PHASE07-02A source 56e9350e6dc8b6fb4581afa67d0b995e226bb248 run 49655999861 attempt 2 both OS PASS CTest12/12 preset34 GUI679/689. Windows integrated physical before PHASE08, Mac PHASE09.
 - Current candidate v0.5.48 PHASE07-02B1 preset management/capture; next B2 safe live apply/startup/reset after CI, then C portable import/export, 07-03 timing. Main unchanged.
 
@@ -345,3 +345,7 @@ Direct GitHub connector analysis, source changes, tests, docs, version consisten
 
 ## PHASE07-02B1-R1 — retry checkpoint
 - Correction source b84932576651b5161d7ee53df6cbc7311c63592f; [run 49684286599](https://github.com/yespick0402/studio-prompter/actions/runs/49684286599) observed in progress. Static comparison of all seven version declaration patterns against committed files matched 0.5.48; actual Python early gate and both OS CI still require verification. Verify VERSION_CHECK_PASS, CTest12/12, PRESET_STORE_PASS39, PRESET_MANAGER_PASS and prior GUI/package evidence before accepting. No runtime source or tests changed; main confirmed unchanged. No physical test yet.
+
+## PHASE07-02B1-R2 — correct production-schema integration fixture (2026-12-16 KST)
+- R1 source b84932576651b5161d7ee53df6cbc7311c63592f, [run 49684286599](https://github.com/yespick0402/studio-prompter/actions/runs/49684286599) failure. Both OS version gate, build, CTest12/12 PRESET_STORE_PASS39, extracted package structure verified; Windows153041805358/Mac153041804997 actual GUI logs fail identically at `preset UI uses geometry schema`, immediately after isolated directory check. All preceding integration checks reached; new manager interaction not yet run. Earlier geometry lifecycle/performance tests deliberately restore Classic (integration starts Classic); B1 new fixture incorrectly assumed Geometry remained active. This is a test setup defect, not proof of a preset manager runtime failure.
+- R2 v0.5.48: explicit production Geometry fixture via actual replaceDraft/stageDocument path with validated nondefault output geometry and partial red style; retain original schema assertion, add bound saved-file fixture and dirty edit/undo, verify global color vs partial selection, original file bytes, dirty state and sandbox teardown. No production logic, existing tests, packaging/version checks, or safety thresholds changed. Capture diagnostic on refusal. Both OS full CI required; next B2 only after actual PASS. Last accepted v0.5.47. Physical tests pending, main unchanged, no release.

@@ -1,6 +1,6 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-16 KST
-현재 단계: PHASE 07-02B1-R1 — v0.5.48 패키징 버전 수정 / 양 OS CI 대기
+현재 단계: PHASE 07-02B1-R2 — v0.5.48 실제 제품 모드 GUI 검사 초기화 수정 / 양 OS CI 대기
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
@@ -760,3 +760,7 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 
 ## PHASE07-02B1-R1 — retry checkpoint
 - Correction source b84932576651b5161d7ee53df6cbc7311c63592f; [run 49684286599](https://github.com/yespick0402/studio-prompter/actions/runs/49684286599) observed in progress. Static comparison of all seven version declaration patterns against committed files matched 0.5.48; actual Python early gate and both OS CI still require verification. Verify VERSION_CHECK_PASS, CTest12/12, PRESET_STORE_PASS39, PRESET_MANAGER_PASS and prior GUI/package evidence before accepting. No runtime source or tests changed; main confirmed unchanged. No physical test yet.
+
+## PHASE07-02B1-R2 — correct production-schema integration fixture (2026-12-16 KST)
+- R1 source b84932576651b5161d7ee53df6cbc7311c63592f, [run 49684286599](https://github.com/yespick0402/studio-prompter/actions/runs/49684286599) failure. Both OS version gate, build, CTest12/12 PRESET_STORE_PASS39, extracted package structure verified; Windows153041805358/Mac153041804997 actual GUI logs fail identically at `preset UI uses geometry schema`, immediately after isolated directory check. All preceding integration checks reached; new manager interaction not yet run. Earlier geometry lifecycle/performance tests deliberately restore Classic (integration starts Classic); B1 new fixture incorrectly assumed Geometry remained active. This is a test setup defect, not proof of a preset manager runtime failure.
+- R2 v0.5.48: explicit production Geometry fixture via actual replaceDraft/stageDocument path with validated nondefault output geometry and partial red style; retain original schema assertion, add bound saved-file fixture and dirty edit/undo, verify global color vs partial selection, original file bytes, dirty state and sandbox teardown. No production logic, existing tests, packaging/version checks, or safety thresholds changed. Capture diagnostic on refusal. Both OS full CI required; next B2 only after actual PASS. Last accepted v0.5.47. Physical tests pending, main unchanged, no release.
