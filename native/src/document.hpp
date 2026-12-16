@@ -23,6 +23,10 @@ double globalRowFactor(const QTextDocument &doc);
 Qt::Alignment globalAlignment(const QTextDocument &doc);
 // For detached staging only (no history command).
 void initializeGlobalChoices(QTextDocument &doc,const QTextCharFormat &brushes,double row,Qt::Alignment align);
+// Apply only the formatting of a validated detached document with exactly
+// the same text/paragraph structure. Retain native history and live identity.
+// Caller supplies staged, supported formats; no text insertion/deletion.
+bool applyStagedFormatting(QTextDocument &doc,const QTextDocument &staged);
 // Clipboard insertion is atomic, bounded, and never inserts rich objects.
 // PlainFallback means rich content was unsupported and its plain text used.
 enum class PasteResult { Rejected, Plain, Rich, PlainFallback };

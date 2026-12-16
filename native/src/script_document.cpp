@@ -206,6 +206,47 @@ EncodeResult exportPlainDocument(const QTextDocument &doc){
     if(s.text!=raw)return {{},QStringLiteral("raw document text mismatch")};
     return encode(s,false);
 }
+StagedDocument stageRebasedSettings(const QTextDocument &document,const DocumentBaseline &oldBaseline,
+    const QColor &oldBackground,const QJsonObject &newSettings,OutputSchema schema){
+    // Validate both source and destination before constructing any live edit.
+    const auto captured=captureDocument(document,oldBaseline,oldBackground,schema);
+    if(!captured.ok())return stageError(captured.diagnostic);
+    Script settingsOnly;settingsOnly.settings=newSettings;
+    const auto valid=encode(settingsOnly,true,schema);
+    if(!valid.ok())return stageError(valid.diagnostic);
+    Script target=captured.script;
+    const auto old=target.settings->value("defaultStyle").toObject();
+    // Whole-document edits may store explicit values on every fragment.
+    // Equal-to-old-base values have inherited semantics here; distinct
+    // values are intentional local overrides. Keep paired fields together.
+    const auto sparse=[&](QJsonObject style){
+        for(auto k:{"fontFamilies","weight","italic","underline","strike","foreground","highlight"})
+            if(style.contains(k)&&style.value(k)==old.value(k))style.remove(k);
+        for(const auto &pair:{std::pair<const char*,const char*>{"fontSize","sizeUnit"},{"spacing","spacingType"}})
+            if(style.contains(pair.first)&&style.contains(pair.second)&&
+                style.value(pair.first)==old.value(pair.first)&&style.value(pair.second)==old.value(pair.second)){
+                style.remove(pair.first);style.remove(pair.second);
+            }
+        return style;
+    };
+    QVector<CharacterRun> runs;
+    for(auto run:target.characterRuns){
+        run.style=sparse(run.style);
+        if(!run.style.isEmpty())runs.append(std::move(run));
+    }
+    target.characterRuns=std::move(runs);
+    QVector<Paragraph> paragraphs;
+    for(auto para:target.paragraphs){
+        if(para.style.contains("initialStyle")){
+            const auto initial=sparse(para.style.value("initialStyle").toObject());
+            if(initial.isEmpty())para.style.remove("initialStyle");else para.style.insert("initialStyle",initial);
+        }
+        if(!para.style.isEmpty())paragraphs.append(std::move(para));
+    }
+    target.paragraphs=std::move(paragraphs);
+    target.settings=newSettings;
+    return stageDocument(target,{newSettings},schema);
+}
 StagedDocument stageDocument(const Script &input,const DocumentBaseline &plainBaseline,OutputSchema schema){
     Script s=input;
     if(!s.settings){

@@ -163,6 +163,49 @@ bool setBlankFactor(QTextDocument &doc,double value){
     cursor.endEditBlock();
     return true;
 }
+bool applyStagedFormatting(QTextDocument &doc,const QTextDocument &staged){
+    if(&doc==&staged)return true;
+    if(doc.characterCount()!=staged.characterCount()||doc.blockCount()!=staged.blockCount()||
+       doc.toRawText()!=staged.toRawText()||!doc.rootFrame()->childFrames().isEmpty()||
+       !staged.rootFrame()->childFrames().isEmpty())return false;
+    // Preflight all coordinates before any mutation.
+    auto live=doc.begin();
+    for(auto b=staged.begin();b.isValid();b=b.next(),live=live.next()){
+        if(!live.isValid()||live.position()!=b.position()||live.length()!=b.length())return false;
+        for(auto it=b.begin();!it.atEnd();++it){
+            const auto fragment=it.fragment();
+            if(fragment.isValid()&&(fragment.position()<b.position()||
+                fragment.position()+fragment.length()>b.position()+b.length()-1))return false;
+        }
+    }
+    if(live.isValid())return false;
+    const auto before=wholeDefaults(doc);
+    QTextCursor transaction(&doc);transaction.beginEditBlock();
+    if(doc.defaultFont()!=staged.defaultFont()||doc.defaultFont().resolveMask()!=staged.defaultFont().resolveMask())
+        doc.setDefaultFont(staged.defaultFont());
+    for(auto b=staged.begin();b.isValid();b=b.next()){
+        for(auto it=b.begin();!it.atEnd();++it){
+            const auto fragment=it.fragment();if(!fragment.isValid())continue;
+            QTextCursor range(&doc);range.setPosition(fragment.position());
+            range.setPosition(fragment.position()+fragment.length(),QTextCursor::KeepAnchor);
+            range.setCharFormat(fragment.charFormat());
+        }
+        QTextCursor paragraph(doc.findBlock(b.position()));
+        paragraph.setBlockFormat(b.blockFormat());
+        paragraph.setBlockCharFormat(b.charFormat());
+    }
+    doc.setProperty(GlobalBrushKey,QVariant::fromValue(QTextFormat(globalBrushFormat(staged))));
+    changeChoice(doc,GlobalRowKey,globalRowFactor(staged));
+    changeChoice(doc,GlobalAlignKey,int(globalAlignment(staged)));
+    setBlankFactor(doc,blankFactor(staged));
+    const auto after=wholeDefaults(doc);
+    // The first block's initial format and default font require the same
+    // special undo item as whole-document formatting.
+    if(doc.isUndoRedoEnabled()&&!sameDefaults(before,after))
+        doc.appendUndoItem(new WholeFormatUndo(doc,before,after));
+    transaction.endEditBlock();
+    return true;
+}
 double rowFactor(const QTextBlock &b){auto f=b.blockFormat();return f.hasProperty(RowFactor)?f.doubleProperty(RowFactor):DefaultRowFactor;}
 namespace {
 class ClipboardDocument final : public QTextDocument {

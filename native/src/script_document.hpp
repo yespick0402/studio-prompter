@@ -35,6 +35,10 @@ CaptureResult captureDocumentValue(const QTextDocument &document,const DocumentB
 // Pure text export is independent of format representability. No mutation,
 // no metadata, canonical UTF-8 and exact raw paragraphs (including NBSP).
 EncodeResult exportPlainDocument(const QTextDocument &document);
+// Stage new global settings over existing text, retaining meaningful local
+// overrides relative to the old baseline. No mutation of the live document.
+StagedDocument stageRebasedSettings(const QTextDocument &document,const DocumentBaseline &oldBaseline,
+    const QColor &oldBackground,const QJsonObject &newSettings,OutputSchema schema=OutputSchema::Geometry);
 // Builds a detached document. Plain input uses only supplied global baseline.
 // Never touches a live document, its cursor, history, dirty state or renderer.
 StagedDocument stageDocument(const Script &script,const DocumentBaseline &plainBaseline,OutputSchema schema=OutputSchema::Classic);

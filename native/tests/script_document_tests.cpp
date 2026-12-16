@@ -178,6 +178,65 @@ int main(int argc,char **argv){
         check(sd.document->toRawText()==liveRaw&&sd.document->revision()==liveRevision,"invalid geometry cannot mutate real source document");
         check(exportPlainDocument(*gs.document).bytes==styled.text.toUtf8(),"geometry pure export excludes metadata");
 
+        // Preset rebasing: no script replacement, inherited properties follow
+        // the new global baseline; meaningful partial overrides survive.
+        {
+            Script fixture;fixture.text=QStringLiteral("ABCD\n\n한글 😀\n끝");
+            fixture.settings=defaultSettings(schema);
+            auto original=stageDocument(fixture,{*fixture.settings},schema);
+            check(original.ok(),"preset rebase source staged");
+            auto &d=*original.document;
+            QTextCharFormat global;global.setFontWeight(600);global.setForeground(QColor("#20D040"));
+            global.setProperty(QTextFormat::FontPixelSize,50);
+            applyCharacter(d,QTextCursor(&d),global);
+            QTextCharFormat local;local.setForeground(QColor("#FF3333"));local.setProperty(QTextFormat::FontPixelSize,72);
+            applyCharacter(d,select(d,0,2),local);
+            applyRowFactor(d,select(d,0,2),2.7);
+            applyAlignment(d,select(d,0,2),Qt::AlignRight);
+            const auto oldBase=liveBaseline(d,original.background,*original.geometry);
+            const auto oldCapture=captureDocument(d,oldBase,original.background,schema);
+            const auto oldBytes=encode(oldCapture.script,true,schema).bytes;
+            check(oldCapture.ok()&&!oldBytes.isEmpty()&&d.isUndoAvailable(),"preset rebase real prior native history");
+            const auto rev=d.revision();const auto raw=d.toRawText();const auto oldDirty=d.isModified();
+            auto next=oldBase.settings;
+            auto nextStyle=next.value("defaultStyle").toObject();
+            nextStyle.insert("foreground","#FF1122CC");nextStyle.insert("fontSize",38);
+            nextStyle.insert("weight",400);nextStyle.insert("italic",true);
+            next.insert("defaultStyle",nextStyle);next.insert("rowFactor",1.8);next.insert("alignment","left");next.insert("blankFactor",.7);
+            auto newGeometry=*original.geometry;newGeometry.canvasHeight=720;next.insert("output",newGeometry.json());
+            auto bad=next;bad.insert("unexpected",true);
+            check(!stageRebasedSettings(d,oldBase,original.background,bad,schema).ok()&&d.revision()==rev,"invalid preset rejected before mutation");
+            auto rebased=stageRebasedSettings(d,oldBase,original.background,next,schema);
+            check(rebased.ok()&&rebased.document->toRawText()==raw&&rebased.geometry->json()==newGeometry.json()&&
+                d.revision()==rev&&d.isModified()==oldDirty,"preset stages same text without touching source");
+            auto &target=*rebased.document;
+            check(target.defaultFont().pixelSize()==38&&target.defaultFont().weight()==400&&target.defaultFont().italic()&&
+                globalBrushFormat(target).foreground().color()==QColor("#1122CC"),"preset replaces global defaults");
+            check(at(target,0).foreground().color()==QColor("#FF3333")&&at(target,0).intProperty(QTextFormat::FontPixelSize)==72&&
+                at(target,2).foreground().color()==QColor("#1122CC")&&at(target,2).font().resolve(target.defaultFont()).pixelSize()==38,
+                "preset retains distinct local overrides but rebases old global values");
+            check(rowFactor(target.begin())==2.7&&target.begin().blockFormat().alignment()==Qt::AlignRight&&
+                rowFactor(target.lastBlock())==1.8&&target.lastBlock().blockFormat().alignment()==Qt::AlignLeft&&blankFactor(target)==.7,
+                "preset preserves local paragraph overrides and changes global spacing");
+            const auto targetCap=captureDocument(target,liveBaseline(target,rebased.background,*rebased.geometry),rebased.background,schema);
+            const auto expected=encode(targetCap.script,true,schema).bytes;
+            check(targetCap.ok()&&!expected.isEmpty(),"preset staged target canonical");
+            QTextDocument different;different.setPlainText(QStringLiteral("different"));
+            check(!applyStagedFormatting(d,different)&&d.revision()==rev&&d.toRawText()==raw,"different text cannot enter formatting transaction");
+            const auto *identity=&d;QTextCursor held=select(d,0,2);
+            check(applyStagedFormatting(d,target)&&&d==identity&&d.toRawText()==raw&&held.anchor()==0&&held.position()==2,
+                "preset formatting transaction retains live identity and selection");
+            const auto captureBytes=[&](const output::Geometry &g){
+                auto cap=captureDocument(d,liveBaseline(d,original.background,g),original.background,schema);
+                return cap.ok()?encode(cap.script,true,schema).bytes:QByteArray{};
+            };
+            check(captureBytes(newGeometry)==expected,"live preset formatting equals staged target");
+            d.undo();
+            check(captureBytes(*original.geometry)==oldBytes&&d.isUndoAvailable()&&d.isRedoAvailable(),"one native undo restores prior formatting and preserves earlier history");
+            d.redo();
+            check(captureBytes(newGeometry)==expected&&d.toRawText()==raw,"one native redo restores preset without text edits");
+            std::cout<<"PRESET_REBASE_PASS staged=1 local_overrides=1 live_identity=1 undo_redo=1 invalid_guard=1\n";
+        }
         Script large;large.text=QString(100000,u'가');large.settings=base.settings;
         QElapsedTimer timer;timer.start();auto largeDoc=stageDocument(large,base);auto largeCap=largeDoc.ok()?captureDocument(*largeDoc.document,{largeDoc.settings},largeDoc.background):CaptureResult{};
         check(largeDoc.ok()&&largeCap.ok()&&largeCap.script.text==large.text,"100k detached document roundtrip");
