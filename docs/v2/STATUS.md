@@ -1,11 +1,11 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-16 KST
-현재 단계: PHASE 07-03-R4 — v0.5.57 리드선 물리 픽셀 정렬 / 양 OS CI 대기
+현재 단계: PHASE 07 자동검증 완료 — v0.5.57 Windows 통합 실사용 검사 대기 (PHASE08 진입 전)
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
 정식 2.0 배포: 없음
-신규 C++/Qt: Qt 6.12.1; v0.5.52 양 OS 통과; v0.5.56 Windows GUI733 통과, Mac 리드선 한 행 불일치; v0.5.57 후보.
+신규 C++/Qt: Qt 6.12.1; v0.5.57 양 OS CTest12/12 GUI734/744 통과; 사용자 실검사 대기.
 
 ## 확정된 사항
 - 기존 기능은 참고하고 UI/내부 엔진은 새로 설계한다. C++ + Qt 6 + CMake 방향, 웹 브라우저 엔진 미사용.
@@ -844,3 +844,8 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 
 ## PHASE07-03-R4 — v0.5.57 CI checkpoint
 - Source 74ff8ec35fed0d290df9ea8e7226bad9e09047e4, [run 49715786027](https://github.com/yespick0402/studio-prompter/actions/runs/49715786027) observed in progress. Both OS gate: version consistency, CTest12/12 including 6 new deviceAlignedLead assertions, READING_TIME_CORE_PASS, all 100k distant seek/texture reuse checks, exact TXT texture/marker/scene epochs, TXT_CAPTURE_COMPARE exact for start/later/return, LEAD_PIXEL_STABILITY_PASS, TXT_RENDER_MATCH, geometry paint-only color/opacity/mirror/hidden lead tests, READING_TIME_UI_PASS, GUI734/744, PACKAGE_INTEGRATION_PASS. No masking or tolerance. Main SHA verified unchanged; last dual OS accepted v0.5.52. Physical Windows gate after full pass only.
+
+## PHASE07-03-R4 accepted — pre-PHASE08 Windows physical gate (2026-12-16 KST)
+- User Success independently confirmed: v0.5.57 source 74ff8ec35fed0d290df9ea8e7226bad9e09047e4 [run 49715786027](https://github.com/yespick0402/studio-prompter/actions/runs/49715786027) attempt1 all four jobs success. Windows153147236781/Mac153147236753 direct logs CTest12/12, OUTPUT_GEOMETRY_CODEC_TESTS_PASS80, PRESET_STORE_PASS55, READING_TIME_CORE_PASS, all distant seek checks, exact preview/output at start/later/return (three TXT_CAPTURE_COMPARE 1/1), LEAD_PIXEL_STABILITY_PASS, TXT_RENDER_MATCH, PRESET_MANAGER/APPLY/EXCHANGE_PASS, READING_TIME_UI_PASS, GUI734/744, PACKAGE_INTEGRATION_PASS. R4 resolves observed Mac lead-row mismatch in software CI; physical GPU/Retina quality not established. Automatic PHASE07 scope accepted, user gate pending.
+- Windows artifact 16962391202 outer SHA256 c9846abab7fe7b3554968e6366577b60116e8f3a3141a4db9a4ea4748816eead inner d10d8eb1e1a82de186cdd02a0525c8ff428b572f571b83f3974a81c818799265; Mac artifact16961988643 outer e538a03caed6ec0ab5dbe630161331b84c3af659b6438e2d196679da1ff4849c. Evidence artifacts 16962531039/16962228067, core logs16962345646/16962132334, source16961820828, notices16962170940, DOM16960164627; both package artifacts unexpired. Main verified unchanged 65b6b95e92f4c5094dcdb32f22959ffa83f81365.
+- User deferred Windows output and newer function checks until immediately before final UI. New [PRE_PHASE08_WINDOWS_TEST_PLAN.md](PRE_PHASE08_WINDOWS_TEST_PLAN.md) pins accepted artifact, 18 groups prioritizing fullscreen sharpness, actual monitor routing, geometry, markers, keys, presets, time, 100k performance. Prior PHASE05 physical 25/25 stands, compact regression only. No source/version/workflow change or new build. Mac physical PHASE09, remaining 8h/100 cycles/numeric/GPU goals not waived. PHASE08 redesign blocked pending user result review; no actual broadcast or release.

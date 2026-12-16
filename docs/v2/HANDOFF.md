@@ -2,9 +2,9 @@
 2026-12-16 KST
 
 ## Current checkpoint — authoritative
-- Latest update: v0.5.56 both OS distant seek pass, Mac mismatch isolated to lead row; v0.5.57 PHASE07-03-R4 device-aligned lead, CI pending. See latest entry.
-- Last accepted executable v0.5.52 source cb2921659bb854eaf283155d174007e1e35eb0f2 run 49699951047 CTest12/12 doc86 preset55 GUI720/730 both OS. Physical tests pending.
-- Current candidate v0.5.57 PHASE07-03-R4 paint-only lead alignment; Windows integrated physical after both CI pass. Main unchanged.
+- Latest update: v0.5.57 PHASE07-03-R4 both OS automatic PASS; pre-PHASE08 Windows integrated physical user test pending.
+- Last accepted executable v0.5.57 source 74ff8ec35fed0d290df9ea8e7226bad9e09047e4 run 49715786027 CTest12/12 GUI734/744 both OS, exact lead pixels; physical pending.
+- Current task: [PRE_PHASE08_WINDOWS_TEST_PLAN.md](PRE_PHASE08_WINDOWS_TEST_PLAN.md), Windows artifact16962391202. Review user results before PHASE08 UI. Main unchanged.
 
 ## Previous checkpoint — historical; see latest 06-04D entry
 - v2-development only; main legacy v1.2.7 untouched. C++/Qt 6.12.1/CMake; Public and GitHub-hosted runners unchanged; no release.
@@ -429,3 +429,8 @@ Direct GitHub connector analysis, source changes, tests, docs, version consisten
 
 ## PHASE07-03-R4 — v0.5.57 CI checkpoint
 - Source 74ff8ec35fed0d290df9ea8e7226bad9e09047e4, [run 49715786027](https://github.com/yespick0402/studio-prompter/actions/runs/49715786027) observed in progress. Both OS gate: version consistency, CTest12/12 including 6 new deviceAlignedLead assertions, READING_TIME_CORE_PASS, all 100k distant seek/texture reuse checks, exact TXT texture/marker/scene epochs, TXT_CAPTURE_COMPARE exact for start/later/return, LEAD_PIXEL_STABILITY_PASS, TXT_RENDER_MATCH, geometry paint-only color/opacity/mirror/hidden lead tests, READING_TIME_UI_PASS, GUI734/744, PACKAGE_INTEGRATION_PASS. No masking or tolerance. Main SHA verified unchanged; last dual OS accepted v0.5.52. Physical Windows gate after full pass only.
+
+## PHASE07-03-R4 accepted — pre-PHASE08 Windows physical gate (2026-12-16 KST)
+- User Success independently confirmed: v0.5.57 source 74ff8ec35fed0d290df9ea8e7226bad9e09047e4 [run 49715786027](https://github.com/yespick0402/studio-prompter/actions/runs/49715786027) attempt1 all four jobs success. Windows153147236781/Mac153147236753 direct logs CTest12/12, OUTPUT_GEOMETRY_CODEC_TESTS_PASS80, PRESET_STORE_PASS55, READING_TIME_CORE_PASS, all distant seek checks, exact preview/output at start/later/return (three TXT_CAPTURE_COMPARE 1/1), LEAD_PIXEL_STABILITY_PASS, TXT_RENDER_MATCH, PRESET_MANAGER/APPLY/EXCHANGE_PASS, READING_TIME_UI_PASS, GUI734/744, PACKAGE_INTEGRATION_PASS. R4 resolves observed Mac lead-row mismatch in software CI; physical GPU/Retina quality not established. Automatic PHASE07 scope accepted, user gate pending.
+- Windows artifact 16962391202 outer SHA256 c9846abab7fe7b3554968e6366577b60116e8f3a3141a4db9a4ea4748816eead inner d10d8eb1e1a82de186cdd02a0525c8ff428b572f571b83f3974a81c818799265; Mac artifact16961988643 outer e538a03caed6ec0ab5dbe630161331b84c3af659b6438e2d196679da1ff4849c. Evidence artifacts 16962531039/16962228067, core logs16962345646/16962132334, source16961820828, notices16962170940, DOM16960164627; both package artifacts unexpired. Main verified unchanged 65b6b95e92f4c5094dcdb32f22959ffa83f81365.
+- User deferred Windows output and newer function checks until immediately before final UI. New [PRE_PHASE08_WINDOWS_TEST_PLAN.md](PRE_PHASE08_WINDOWS_TEST_PLAN.md) pins accepted artifact, 18 groups prioritizing fullscreen sharpness, actual monitor routing, geometry, markers, keys, presets, time, 100k performance. Prior PHASE05 physical 25/25 stands, compact regression only. No source/version/workflow change or new build. Mac physical PHASE09, remaining 8h/100 cycles/numeric/GPU goals not waived. PHASE08 redesign blocked pending user result review; no actual broadcast or release.
