@@ -1,4 +1,4 @@
-Studio Prompter PRO 2.0 — ENGINE LAB v0.5.71 (PHASE 08-03B-R1)
+Studio Prompter PRO 2.0 — ENGINE LAB v0.5.72 (PHASE 08-03B-R1)
 핵심 엔진 시험 전용. 실제 방송 및 업무 대본 사용 금지. 정식 배포 아님.
 Windows x64: ZIP 전체를 풀고 PrompterEngineLab.exe 실행. DLL과 platforms 폴더를 분리하지 마십시오. Qt/개발 환경 설치 불필요. Microsoft Visual C++ v14 x64 런타임이 없는 PC는 Microsoft 공식 재배포 패키지 설치 필요: https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist
 macOS: Apple Silicon, macOS 14.4 이상. ZIP 전체를 풀고 PrompterEngineLab.app 실행. ad-hoc 서명(Developer ID/공증 없음). Gatekeeper 경고가 발생할 수 있으며 시스템 보안 기능 전체 해제 금지.
@@ -165,3 +165,5 @@ PHASE08-03A: local history value/store and isolated core tests only. Live histor
 PHASE08-03B: actual local playback history, nonmodal history window, asynchronous single worker and confirmed selected/all deletion. Candidate CI and physical testing pending. Test documents only.
 
 PHASE08-03B-R1: correct C++ nested history task/result type declaration order; no change to behavior or tests.
+
+PHASE08-04: five settings categories with scrollable content and accessible fields; extracted package isolated Qt 1.25/1.5 scale probes. Actual monitor and OS accessibility testing remains pending.

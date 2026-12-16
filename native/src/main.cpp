@@ -54,6 +54,8 @@
 #include <QInputMethodEvent>
 #include <QScopedValueRollback>
 #include <QTabWidget>
+#include <QListWidget>
+#include <QStackedWidget>
 #include <QButtonGroup>
 #include <QStyleFactory>
 #include <QPalette>
@@ -473,6 +475,14 @@ public:
         end_=new QComboBox;end_->setObjectName("geometryEndMode");end_->addItem(QStringLiteral("마지막 줄이 리딩라인 통과"),"lead");end_->addItem(QStringLiteral("마지막 줄이 위 여백 통과"),"top");end_->setCurrentIndex(end_->findData(initial.endMode));
         right->addRow(QStringLiteral("재생 종료"),end_);
         status_=new QLabel;status_->setObjectName("geometryValidation");status_->setWordWrap(true);root->addWidget(status_);
+        const std::pair<QWidget*,QString> labels[]={
+            {ratio_,QStringLiteral("화면 비율")},{ratioW_,QStringLiteral("사용자 비율 가로")},{ratioH_,QStringLiteral("사용자 비율 세로")},
+            {ml_,QStringLiteral("왼쪽 여백")},{mr_,QStringLiteral("오른쪽 여백")},{mt_,QStringLiteral("위 여백")},{mb_,QStringLiteral("아래 여백")},
+            {pos_,QStringLiteral("리딩라인 위치")},{color_,QStringLiteral("리딩라인 색상 HEX")},{opacity_,QStringLiteral("리딩라인 불투명도")},
+            {thickness_,QStringLiteral("리딩라인 두께")},{start_,QStringLiteral("재생 시작 방식")},{startPos_,QStringLiteral("재생 시작 위치")},
+            {end_,QStringLiteral("재생 종료 방식")}
+        };
+        for(const auto &label:labels)label.first->setAccessibleName(label.second);
         auto *hint=new QLabel(QStringLiteral("유효한 설정만 즉시 반영됩니다. 위·아래 여백은 고정 텍스트 영역이며 리딩라인은 화면 전체를 기준으로 합니다."));
         hint->setWordWrap(true);root->addWidget(hint);root->addStretch();
         for(auto *s:{ml_,mr_,mt_,mb_,pos_,startPos_,thickness_})
@@ -680,7 +690,7 @@ class Lab final : public QWidget {
 public:
     explicit Lab(txt::OutputSchema schema=txt::OutputSchema::Geometry):storageSchema_(schema){
         if(schema==txt::OutputSchema::Geometry)outputGeometry_=output::Geometry{};
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.71"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.72"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *headerBar=new QWidget(this);headerBar->setObjectName("productHeader");
@@ -1010,6 +1020,16 @@ public:
             const auto base=QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
             if(!base.isEmpty())historyDirectory_=QDir(base).filePath("history-v1");
         }
+        // Explicit names for fields whose visible labels are not native buddies.
+        const std::pair<const char*,const char*> accessibleControls[]={
+            {"font","글꼴"},{"size","글자 크기"},{"spacing","자간"},{"row","행간"},{"blank","전체 빈 줄 간격"},
+            {"scriptEditor","대본 편집"},{"editorZoomView","대본 편집 확대 영역"},
+            {"findQuery","찾을 내용"},{"findReplacement","바꿀 내용"},{"followEditor","재생 중 편집창 따라가기"},
+            {"lead","리딩라인 표시"},{"enter","줄바꿈 표시"},{"mirror","좌우 반전"},{"mirrorY","상하 반전"},
+            {"productSettings","환경설정"},{"readingHistory","재생 기록"},{"diagnosticMetrics","성능 진단 정보"}
+        };
+        for(const auto &entry:accessibleControls)if(auto *w=findChild<QWidget*>(QString::fromLatin1(entry.first)))w->setAccessibleName(QString::fromUtf8(entry.second));
+        container->setAccessibleName(QStringLiteral("운영 프리뷰"));
         initializeScreenInventory();
         refreshToolbar();applyPromptBackground(Qt::black);markFileClean();
         connect(&recoveryTimer_,&QTimer::timeout,this,[this]{if(!QApplication::activeModalWidget()||geometrySettingsOpen_)checkpointRecovery();});
@@ -1022,6 +1042,53 @@ public:
     }
     // Integration uses real widget slots and isolated temporary files plus the explicit report.
     int integration(QTextStream &log);
+    int uiDpiProbe(QTextStream &log){
+        // Packaged process uses explicit QT_SCALE_FACTOR. Never touches
+        // normal preferences, recovery, presets or reading history.
+        bool ok=true;
+        auto verify=[&](bool condition,const char *name){log<<(condition?"PASS ":"FAIL ")<<name<<"\n";ok=ok&&condition;};
+        const auto before=editor_->toPlainText();const auto original=outputGeometry_;const auto speed=playback_.speed();
+        const double requested=qEnvironmentVariable("QT_SCALE_FACTOR").toDouble();
+        const double dpr=windowHandle()?windowHandle()->devicePixelRatio():0;
+        log<<"UI_DPI requested="<<requested<<" dpr="<<dpr<<"\n";
+        verify(requested>=1&&dpr+0.01>=requested,"requested Qt scale reaches actual window");
+        for(const auto target:{QSize(960,540),QSize(1280,760),QSize(1920,1080)}){
+            resize(target);QCoreApplication::processEvents(QEventLoop::AllEvents,50);
+            bool visible=true;
+            for(const auto *name:{"productSettings","output","color","shade","clearShade","background","transportPlay","readingHistory","timeline"}){
+                auto *w=findChild<QWidget*>(QString::fromLatin1(name));
+                visible=visible&&w&&w->isVisible()&&rect().contains(QRect(w->mapTo(this,QPoint()),w->size()));
+            }
+            log<<"UI_LOGICAL requested="<<target.width()<<"x"<<target.height()<<" actual="<<width()<<"x"<<height()<<"\n";
+            verify(visible,"essential chrome within actual logical window");
+        }
+        bool seen=false,allPages=false,names=false,marker=false;
+        QTimer::singleShot(0,this,[&]{
+            auto *d=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if(!d||d->objectName()!="productSettingsDialog"){if(d)d->reject();return;}
+            auto *nav=d->findChild<QListWidget*>("settingsNavigation");auto *pages=d->findChild<QStackedWidget*>("settingsPages");
+            seen=nav&&pages&&nav->count()==5&&pages->count()==5&&d->findChild<QLabel*>("settingsDpiInfo");
+            if(seen){
+                d->resize(600,420);allPages=true;
+                for(int i=0;i<5;++i){nav->setCurrentRow(i);QCoreApplication::processEvents(QEventLoop::AllEvents,20);
+                    auto *scroll=qobject_cast<QScrollArea*>(pages->currentWidget());
+                    allPages=allPages&&pages->currentIndex()==i&&scroll&&scroll->isVisible()&&scroll->widgetResizable();
+                }
+                nav->setCurrentRow(0);
+                auto *geo=d->findChild<QWidget*>("productGeometryControls");
+                auto *ratio=geo?geo->findChild<QComboBox*>("geometryRatio"):nullptr;
+                auto *opacity=geo?geo->findChild<QSpinBox*>("geometryLeadOpacity"):nullptr;
+                names=ratio&&opacity&&!ratio->accessibleName().isEmpty()&&!opacity->accessibleName().isEmpty()&&!nav->accessibleName().isEmpty();
+                auto *m=d->findChild<QCheckBox*>("showOutputMarkers");marker=m&&m->isVisible();
+            }
+            d->reject();
+        });
+        showProductSettings();
+        verify(seen&&allPages&&names&&marker,"five settings categories scroll and accessible controls");
+        verify(editor_->toPlainText()==before&&playback_.speed()==speed&&outputGeometry_&&original&&outputGeometry_->json()==original->json(),"UI navigation preserves document geometry and speed");
+        verify(!findChild<QWidget*>("font")->accessibleName().isEmpty()&&!findChild<QWidget*>("scriptEditor")->accessibleName().isEmpty(),"main input accessible names");
+        log<<(ok?"UI_DPI_PASS":"UI_DPI_FAIL")<<"\n";log.flush();return ok?0:1;
+    }
     // Normal launches only. CI and smoke never open the user's recovery directory.
     bool startUserRecovery(){
         const auto base=QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
@@ -2072,7 +2139,7 @@ private:
     }
     static bool isolatedRun(){
         const auto args=QCoreApplication::arguments();
-        return args.contains("--integration")||args.contains("--smoke")||args.contains("--recovery-probe");
+        return args.contains("--integration")||args.contains("--smoke")||args.contains("--recovery-probe")||args.contains("--ui-dpi-probe");
     }
     static output::Selection readMonitorChoice(QSettings &settings){
         return output::deserialize(settings.value("OutputMonitorV1/preference","auto").toString());
@@ -2539,40 +2606,63 @@ private:
     void showProductSettings(){
         QScopedValueRollback<bool> settingsGuard(geometrySettingsOpen_,storageSchema_==txt::OutputSchema::Geometry);
         QDialog dialog(this);dialog.setObjectName("productSettingsDialog");dialog.setWindowTitle(QStringLiteral("환경설정"));
-        dialog.resize(storageSchema_==txt::OutputSchema::Geometry?900:580,storageSchema_==txt::OutputSchema::Geometry?540:380);
-        auto *layout=new QVBoxLayout(&dialog);auto *tabs=new QTabWidget;layout->addWidget(tabs,1);
+        const auto *display=screen();
+        const QSize available=display?display->availableGeometry().size():QSize(900,600);
+        dialog.resize(std::min(900,std::max(460,available.width()-32)),std::min(620,std::max(320,available.height()-64)));
+        auto *layout=new QVBoxLayout(&dialog);
+        auto *title=new QLabel(QStringLiteral("환경설정"));QFont heading=title->font();heading.setBold(true);heading.setPointSizeF(std::max(12.0,heading.pointSizeF()+2));title->setFont(heading);layout->addWidget(title);
+        auto *body=new QHBoxLayout;layout->addLayout(body,1);
+        auto *nav=new QListWidget;nav->setObjectName("settingsNavigation");nav->setAccessibleName(QStringLiteral("환경설정 분류"));
+        nav->setSizePolicy(QSizePolicy::Fixed,QSizePolicy::Expanding);
+        nav->setFixedWidth(nav->fontMetrics().horizontalAdvance(QStringLiteral("재생 · 단축키"))+48);
+        nav->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);body->addWidget(nav);
+        auto *stack=new QStackedWidget;stack->setObjectName("settingsPages");body->addWidget(stack,1);
         auto page=[&](const QString &title,const QString &description){
-            auto *w=new QWidget;auto *v=new QVBoxLayout(w);auto *l=new QLabel(description);l->setWordWrap(true);v->addWidget(l);v->addStretch();tabs->addTab(w,title);return v;
+            auto *scroll=new QScrollArea;scroll->setWidgetResizable(true);scroll->setFrameShape(QFrame::NoFrame);
+            scroll->setAccessibleName(title);
+            auto *w=new QWidget;auto *v=new QVBoxLayout(w);
+            auto *h=new QLabel(title);QFont font=h->font();font.setBold(true);h->setFont(font);v->addWidget(h);
+            auto *l=new QLabel(description);l->setWordWrap(true);v->addWidget(l);v->addStretch();
+            scroll->setWidget(w);stack->addWidget(scroll);
+            auto *item=new QListWidgetItem(title,nav);item->setSizeHint(QSize(0,nav->fontMetrics().lineSpacing()+18));
+            return v;
         };
+        connect(nav,&QListWidget::currentRowChanged,stack,&QStackedWidget::setCurrentIndex);
         refreshScreenInventory();
-        auto *screensPage=page(QStringLiteral("화면·송출"),QStringLiteral("상단 모니터 메뉴에서 송출 대상을 선택합니다. 모니터가 한 대면 창모드, 여러 대면 전체화면으로 시작합니다. 송출 중 전체화면 버튼으로 전환할 수 있습니다."));
-        auto *screenDetail=new QLabel(monitorDescription());screenDetail->setTextFormat(Qt::PlainText);screenDetail->setWordWrap(true);screensPage->insertWidget(1,screenDetail);
+        auto *screensPage=page(QStringLiteral("화면 · 송출"),QStringLiteral("상단 모니터 메뉴에서 송출 대상을 선택합니다. 모니터가 한 대면 창모드, 여러 대면 전체화면으로 시작합니다. 송출 중 전체화면 버튼으로 전환할 수 있습니다."));
+        auto *screenDetail=new QLabel(monitorDescription());screenDetail->setTextFormat(Qt::PlainText);screenDetail->setWordWrap(true);screensPage->insertWidget(2,screenDetail);
+        auto *dpi=new QLabel;dpi->setObjectName("settingsDpiInfo");dpi->setTextFormat(Qt::PlainText);dpi->setWordWrap(true);
+        if(display)dpi->setText(QStringLiteral("운영 화면 · 논리 작업영역 %1 × %2 · DPR %3 · 논리 DPI %4")
+            .arg(available.width()).arg(available.height()).arg(display->devicePixelRatio(),0,'f',2).arg(display->logicalDotsPerInch(),0,'f',1));
+        else dpi->setText(QStringLiteral("운영 화면 배율 정보 없음"));
+        screensPage->insertWidget(3,dpi);
         if(storageSchema_==txt::OutputSchema::Geometry){
-            auto *scroll=new QScrollArea;scroll->setWidgetResizable(true);
             auto *controls=new GeometryControls(outputGeometry_.value_or(output::Geometry{}),
                 [this](const output::Geometry &value){return setOutputGeometry(value);},
                 [this]{return selectedMonitorRatio();});
-            controls->setObjectName("productGeometryControls");scroll->setWidget(controls);
-            screensPage->insertWidget(2,scroll,1);screensPage->setStretch(screensPage->count()-1,0);
+            controls->setObjectName("productGeometryControls");screensPage->insertWidget(4,controls);
         }
-        auto *markerPage=page(QStringLiteral("마커"),QStringLiteral("프리뷰에서는 마커를 항상 표시합니다. 실제 송출 표시 여부는 이 PC에 저장되며 대본 파일이나 줄바꿈에 영향을 주지 않습니다."));
+        auto *markerHint=new QLabel(QStringLiteral("프리뷰에서는 마커를 항상 표시합니다. 실제 송출 표시 여부는 이 PC에 저장됩니다."));
+        markerHint->setWordWrap(true);screensPage->insertWidget(screensPage->count()-1,markerHint);
         auto *showMarkers=new QCheckBox(QStringLiteral("실제 송출 화면 여백에 마커 표시"));showMarkers->setObjectName("showOutputMarkers");showMarkers->setChecked(showOutputMarkers_);
-        markerPage->insertWidget(1,showMarkers);
+        screensPage->insertWidget(screensPage->count()-1,showMarkers);
         connect(showMarkers,&QCheckBox::toggled,&dialog,[this,showMarkers](bool show){
             if(!setMarkerVisibility(show)){QSignalBlocker guard(showMarkers);showMarkers->setChecked(showOutputMarkers_);markerMessage(QStringLiteral("마커 표시 설정 저장 실패"));}
         });
-        auto *keys=page(QStringLiteral("재생·단축키"),QStringLiteral("운영 단축키와 파일·편집 단축키를 지정합니다. 두 설정의 충돌을 함께 검사합니다."));
+        auto *keys=page(QStringLiteral("재생 · 단축키"),QStringLiteral("운영 단축키와 파일·편집 단축키를 지정합니다. 두 설정의 충돌을 함께 검사합니다."));
         auto *line=new QPushButton(QStringLiteral("운영 단축키 설정"));line->setObjectName("lineSettings");keys->insertWidget(1,line);connect(line,&QPushButton::clicked,this,[this]{editLineKeys();});
         auto *edit=new QPushButton(QStringLiteral("파일·편집 단축키 설정"));edit->setObjectName("editKeySettings");keys->insertWidget(2,edit);connect(edit,&QPushButton::clicked,this,[this]{editFileKeys();});
         auto *presets=page(QStringLiteral("프리셋"),QStringLiteral("현재 설정 저장, 이름 변경, 복제, 삭제 및 시작 기본값을 관리합니다."));
         auto *manage=new QPushButton(QStringLiteral("사용자 프리셋 관리"));manage->setObjectName("presetManager");presets->insertWidget(1,manage);
         connect(manage,&QPushButton::clicked,&dialog,[this,&dialog]{if(showPresetManager())dialog.accept();});
-        page(QStringLiteral("파일·복구"),QStringLiteral("TXT 저장·불러오기와 10초 간격 별도 자동 복구를 지원합니다. 자동 복구는 일반 저장을 대신하지 않습니다."));
-        auto *advanced=page(QStringLiteral("고급·진단"),QStringLiteral("현재 엔진의 성능 진단을 확인할 수 있습니다."));
+        page(QStringLiteral("파일 · 복구"),QStringLiteral("TXT 저장·불러오기와 10초 간격 별도 자동 복구를 지원합니다. 자동 복구는 일반 저장을 대신하지 않습니다."));
+        auto *advanced=page(QStringLiteral("고급 · 진단"),QStringLiteral("현재 엔진의 성능 진단을 확인할 수 있습니다."));
         auto *open=new QPushButton(QStringLiteral("성능 진단 열기"));advanced->insertWidget(1,open);
         connect(open,&QPushButton::clicked,&dialog,&QDialog::accept);
         connect(open,&QPushButton::clicked,this,[this]{refreshMetrics();diagnostics_->show();diagnostics_->raise();});
-        auto *close=new QDialogButtonBox(QDialogButtonBox::Close);layout->addWidget(close);connect(close,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+        auto *notice=new QLabel(QStringLiteral("변경 가능한 설정은 기존 방식대로 즉시 반영됩니다. 닫기는 변경 취소가 아닙니다."));notice->setWordWrap(true);layout->addWidget(notice);
+        auto *close=new QDialogButtonBox(QDialogButtonBox::Close);close->button(QDialogButtonBox::Close)->setText(QStringLiteral("닫기"));layout->addWidget(close);connect(close,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+        nav->setCurrentRow(0);nav->setFocus(Qt::TabFocusReason);
         dialog.exec();setFocus();
     }
     void loadLineKeys(){
@@ -3244,7 +3334,7 @@ private:
             historyStatusFilter_=new QComboBox;historyStatusFilter_->setObjectName("historyStatusFilter");historyStatusFilter_->setAccessibleName(QStringLiteral("재생 상태 필터"));
             historyStatusFilter_->addItems({QStringLiteral("모든 상태"),QStringLiteral("완주"),QStringLiteral("부분 회차"),QStringLiteral("중도 종료")});filters->addWidget(historyStatusFilter_);
             historyReload_=new QPushButton(QStringLiteral("새로고침"));historyReload_->setObjectName("historyReload");filters->addWidget(historyReload_);
-            historyTable_=new QTableWidget(0,7);historyTable_->setObjectName("historyTable");historyTable_->setHorizontalHeaderLabels({QStringLiteral("선택"),QStringLiteral("대본명"),QStringLiteral("재생 시작"),QStringLiteral("전체 예상"),QStringLiteral("실제 재생"),QStringLiteral("전체 경과"),QStringLiteral("상태")});
+            historyTable_=new QTableWidget(0,7);historyTable_->setObjectName("historyTable");historyTable_->setAccessibleName(QStringLiteral("재생 기록 목록 · 첫 번째 열 선택"));historyTable_->setHorizontalHeaderLabels({QStringLiteral("선택"),QStringLiteral("대본명"),QStringLiteral("재생 시작"),QStringLiteral("전체 예상"),QStringLiteral("실제 재생"),QStringLiteral("전체 경과"),QStringLiteral("상태")});
             historyTable_->setEditTriggers(QAbstractItemView::NoEditTriggers);historyTable_->setAlternatingRowColors(true);historyTable_->verticalHeader()->hide();
             historyTable_->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);historyTable_->horizontalHeader()->setSectionResizeMode(1,QHeaderView::Stretch);layout->addWidget(historyTable_,1);
             historyInfo_=new QLabel;historyInfo_->setTextFormat(Qt::PlainText);historyInfo_->setWordWrap(true);layout->addWidget(historyInfo_);
@@ -5937,6 +6027,9 @@ QLabel#alignmentStatus { color:#bac7d8; }
 QLabel#mixedFormat { color:#bac7d8; background:#191c22; border:1px solid #343943; border-radius:4px; }
 QLineEdit,QComboBox,QSpinBox,QDoubleSpinBox { background:#252930; border:1px solid #414650; border-radius:4px; padding:4px; }
 QPushButton:focus,QLineEdit:focus,QComboBox:focus,QSpinBox:focus,QDoubleSpinBox:focus { border-color:#83b8ec; }
+QCheckBox:focus,QListWidget:focus,QTableWidget:focus { outline:1px solid #83b8ec; }
+QListWidget#settingsNavigation { background:#202329; border:1px solid #414650; border-radius:5px; }
+QListWidget#settingsNavigation::item:selected { background:#31465c; color:#e7f2ff; }
 QLabel#productBrand { color:#edf0f5; font-weight:700; }
 QLabel#fileStatus,QLabel#testNotice { color:#c4aa80; }
 QLabel#paneTitle { color:#e8e9ec; font-weight:600; }
@@ -5962,6 +6055,13 @@ int main(int argc,char **argv){QApplication app(argc,argv);applyProductTheme(app
         lab.show();
         QTimer::singleShot(0,&app,[&]{const int result=lab.recoveryProbe(args[probe+1],mode);if(result>=0)app.exit(result);});
         return app.exec();
+    }
+    const int dpiProbe=args.indexOf("--ui-dpi-probe");
+    if(dpiProbe>=0){
+        if(dpiProbe+1>=args.size())return 2;
+        QFile report(args[dpiProbe+1]);if(!report.open(QIODevice::WriteOnly|QIODevice::Text|QIODevice::Truncate))return 2;
+        QTextStream log(&report);lab.show();
+        QTimer::singleShot(0,&app,[&]{app.exit(lab.uiDpiProbe(log));});return app.exec();
     }
     if(test<0&&!args.contains("--smoke")&&!lab.startUserRecovery())return 0;
     lab.show();

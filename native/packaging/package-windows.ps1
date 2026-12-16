@@ -19,14 +19,14 @@ foreach ($dir in @('tls','networkinformation','sqldrivers','multimedia','positio
 Get-ChildItem $stage -Filter '*.dll' -File | ForEach-Object {
   if ($_.Name -notmatch '^Qt6[A-Za-z0-9]+\.dll$') { throw "Unexpected third-party runtime: $($_.Name)" }
 }
-if ((Get-Item $exe).VersionInfo.ProductVersion -ne '0.5.71') { throw "Windows version mismatch" }
+if ((Get-Item $exe).VersionInfo.ProductVersion -ne '0.5.72') { throw "Windows version mismatch" }
 Copy-Item 'native/packaging/README_TEST.txt' $stage
 Copy-Item 'native/packaging/THIRD_PARTY_NOTICES.txt' $stage
 Copy-Item 'qt-notices' (Join-Path $stage 'QT_NOTICES') -Recurse
 Set-Content -Path (Join-Path $stage 'qt.conf') -Encoding ascii -Value @('[Paths]','Prefix=.','Plugins=.')
 python native/packaging/package_checks.py manifest $stage windows-x64 $env:GITHUB_SHA; Check
 python native/packaging/package_checks.py verify $stage; Check
-$zip=Join-Path $out 'StudioPrompter-EngineLab-0.5.71-windows-x64.zip'
+$zip=Join-Path $out 'StudioPrompter-EngineLab-0.5.72-windows-x64.zip'
 Compress-Archive -Path "$stage\*" -DestinationPath $zip -CompressionLevel Optimal
 Expand-Archive -Path $zip -DestinationPath $verify
 python native/packaging/package_checks.py verify $verify; Check
@@ -43,3 +43,15 @@ if (Test-Path $report) { Get-Content $report }
 if ($p.ExitCode -ne 0) { throw "Package launch failed: $($p.ExitCode)" }
 if (!(Test-Path $report) -or !(Select-String -Path $report -Pattern "^INTEGRATION_PASS checks=" -Quiet)) { throw "Missing integration PASS" }
 Write-Host "PACKAGE_INTEGRATION_PASS"
+
+# Separate isolated packaged processes exercise Qt fractional scale.
+foreach ($scale in @('1.25','1.5')) {
+  $env:QT_SCALE_FACTOR=$scale
+  $dpiReport=Join-Path $out "dpi-$scale.txt"
+  $p=Start-Process -FilePath (Join-Path $verify 'PrompterEngineLab.exe') -ArgumentList @('--ui-dpi-probe', ('"'+$dpiReport+'"')) -WorkingDirectory $verify -PassThru
+  if (-not $p.WaitForExit(60000)) { $p.Kill(); throw 'UI DPI probe timeout' }
+  if (Test-Path $dpiReport) { Get-Content $dpiReport }
+  if ($p.ExitCode -ne 0 -or !(Test-Path $dpiReport) -or !(Select-String -Path $dpiReport -Pattern '^UI_DPI_PASS$' -Quiet)) { throw "UI DPI probe failed: $scale" }
+}
+Remove-Item Env:QT_SCALE_FACTOR -ErrorAction SilentlyContinue
+Write-Host 'PACKAGE_DPI_PASS'

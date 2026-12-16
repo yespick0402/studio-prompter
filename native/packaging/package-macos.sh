@@ -27,7 +27,7 @@ cp native/packaging/{README_TEST.txt,THIRD_PARTY_NOTICES.txt} "$STAGE/"
 ditto qt-notices "$STAGE/QT_NOTICES"
 python3 native/packaging/package_checks.py manifest "$STAGE" mac-arm64 "$GITHUB_SHA"
 python3 native/packaging/package_checks.py verify "$STAGE"
-ZIP="$OUT/StudioPrompter-EngineLab-0.5.71-mac-arm64.zip"
+ZIP="$OUT/StudioPrompter-EngineLab-0.5.72-mac-arm64.zip"
 ditto -c -k "$STAGE" "$ZIP"
 ditto -x -k "$ZIP" "$VERIFY"
 python3 native/packaging/package_checks.py verify "$VERIFY"
@@ -49,3 +49,20 @@ cat "$OUT/integration-report.txt"
 test "$rc" = 0
 grep -q "^INTEGRATION_PASS checks=" "$OUT/integration-report.txt"
 echo PACKAGE_INTEGRATION_PASS
+
+for scale in 1.25 1.5; do
+  env -i HOME="$HOME" PATH=/usr/bin:/bin TMPDIR="$TMPDIR" QT_QUICK_BACKEND=software QT_SCALE_FACTOR="$scale" ./PrompterEngineLab.app/Contents/MacOS/PrompterEngineLab --ui-dpi-probe "$OUT/dpi-$scale.txt" &
+  pid=$!
+  ( sleep 60; kill "$pid" 2>/dev/null || true ) &
+  watchdog=$!
+  set +e
+  wait "$pid"
+  rc=$?
+  kill "$watchdog" 2>/dev/null
+  wait "$watchdog" 2>/dev/null
+  set -e
+  cat "$OUT/dpi-$scale.txt"
+  test "$rc" = 0
+  grep -q '^UI_DPI_PASS$' "$OUT/dpi-$scale.txt"
+done
+echo PACKAGE_DPI_PASS
