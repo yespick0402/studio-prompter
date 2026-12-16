@@ -2,9 +2,9 @@
 2026-12-16 KST
 
 ## Current checkpoint — authoritative
-- Latest update: v0.5.53 PHASE07-03 Windows pass, repeated Mac exact capture failure; v0.5.54 PHASE07-03-R1 candidate, CI pending. See latest entry.
+- Latest update: v0.5.54 Windows pass, Mac preview-only exact capture failure; v0.5.55 PHASE07-03-R2 deterministic scene graph candidate, CI pending. See latest entry.
 - Last accepted executable v0.5.52 source cb2921659bb854eaf283155d174007e1e35eb0f2 run 49699951047 CTest12/12 doc86 preset55 GUI720/730 both OS. Physical tests pending.
-- Current candidate v0.5.54 PHASE07-03-R1 fixed reading row and exact capture stabilization; Windows integrated physical after both CI pass. Main unchanged.
+- Current candidate v0.5.55 PHASE07-03-R2 deterministic scene graph identity and layering; Windows integrated physical after both CI pass. Main unchanged.
 
 ## Previous checkpoint — historical; see latest 06-04D entry
 - v2-development only; main legacy v1.2.7 untouched. C++/Qt 6.12.1/CMake; Public and GitHub-hosted runners unchanged; no release.
@@ -408,3 +408,7 @@ Direct GitHub connector analysis, source changes, tests, docs, version consisten
 
 ## PHASE07-03-R1 — v0.5.54 CI checkpoint
 - Source c5d5cd631a6318ce73f3b2bbe45a33505bf0b97d, [run 49707980226](https://github.com/yespick0402/studio-prompter/actions/runs/49707980226) observed queued. Verify both OS VERSION_CHECK_PASS, CTest12/12 doc86 preset55, READING_TIME_CORE_PASS, TXT_CAPTURE and TXT_CAPTURE_COMPARE both surfaces exact at both positions, TXT_RENDER_MATCH, READING_TIME_UI_PASS and fixed row invariant, GUI >=730/740, PACKAGE_INTEGRATION_PASS. If failure inspect capture diagnostic dimensions, DPR, sharp readiness and per-surface comparison; do not relax exact equality. Main SHA verified unchanged. Physical tests still pending.
+
+## PHASE07-03-R2 — v0.5.55 deterministic scene graph identity and layering (2026-12-16 KST)
+- v0.5.54 source c5d5cd631a6318ce73f3b2bbe45a33505bf0b97d [run 49707980226](https://github.com/yespick0402/studio-prompter/actions/runs/49707980226) failed overall. Windows153121528423 direct CTest12/12, both exact captures, READING_TIME_UI_PASS, GUI730, PACKAGE_INTEGRATION_PASS. Mac153121528529 CTest12/12 READING_TIME_CORE_PASS, exact restored text/rows, stable captures at start preview592x298 output960x540 DPR1 sharp1; preview_exact=0 output_exact=1 both sizes equal. Rules out size/density change at that capture, not all other possible compositor causes. Mac UI test not reached.
+- v0.5.55 R2: fix identifiable Surface history dependencies: explicit clear increments document epoch; scene node rebuilt on epoch mismatch even if Qt coalesces clear/new updates. Normal incremental snapshot reuse remains enabled. Row texture reuse uses integer crop origin + absolute row y instead of accumulated fractional rect translations. Separate ordered text and Enter marker layers under same track, sorted by row index even when viewport/partial snapshot creates nodes in different order; marker layer above text, lead unchanged. Tests assert both new document epochs, exact Enter image/coordinates, preserve full actual pixel equality at both positions; mismatch diagnostics pixel count/bounding rectangle/max channel difference/image formats. No pixel tolerance, no test-only renderer or disabled sharp path. Identified nondeterministic scene history is a plausible cause, not yet established by CI. Version declarations bumped. Main unchanged; both OS CI pending. Next physical gate only after dual pass.

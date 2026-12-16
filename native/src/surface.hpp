@@ -27,6 +27,7 @@ public:
     QRectF canvasRect() const;
     quint64 renderedGeneration() const {return renderedGeneration_.load(std::memory_order_acquire);}
     quint64 renderSerial() const {return renderSerial_.load(std::memory_order_acquire);}
+    quint64 renderedDocumentEpoch() const {return renderedDocumentEpoch_.load(std::memory_order_acquire);}
     int renderedRows() const {return renderedRows_.load(std::memory_order_acquire);}
     int renderedMarks() const {return renderedMarks_.load(std::memory_order_acquire);}
     int reusedTextures() const {return reusedTextures_.load(std::memory_order_acquire);}
@@ -44,6 +45,10 @@ private:
     std::atomic<quint64> renderedGeneration_{0},renderSerial_{0},preparedUploads_{0},fallbackUploads_{0};
     std::atomic<int> renderedRows_{0},renderedMarks_{0},reusedTextures_{0};
     std::function<void(double)> navigate_;std::function<bool()> allowed_;bool dragging_=false;double lastY_=0;
+    // GUI writes, scene synchronization reads. A null submission must
+    // invalidate old scene identity even when Qt coalesces two updates.
+    quint64 documentEpoch_=0;
+    std::atomic<quint64> renderedDocumentEpoch_{0};
     SnapshotPtr snapshot_;
     SharpViewportPtr sharp_;
     std::atomic<int> sharpScale_{1},sharpRows_{0};

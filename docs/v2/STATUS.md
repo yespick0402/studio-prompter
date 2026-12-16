@@ -1,11 +1,11 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-16 KST
-현재 단계: PHASE 07-03-R1 — v0.5.54 시간 표시 레이아웃 고정 및 정확 픽셀 검사 / 양 OS CI 대기
+현재 단계: PHASE 07-03-R2 — v0.5.55 장면 초기화 및 렌더링 순서 고정 / 양 OS CI 대기
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
 정식 2.0 배포: 없음
-신규 C++/Qt: Qt 6.12.1; v0.5.52 양 OS CTest12/12 GUI720/730 통과; v0.5.53 Windows만 통과, v0.5.54 후보.
+신규 C++/Qt: Qt 6.12.1; v0.5.52 양 OS 통과; v0.5.54 Windows GUI730 통과, Mac 프리뷰 불일치; v0.5.55 후보.
 
 ## 확정된 사항
 - 기존 기능은 참고하고 UI/내부 엔진은 새로 설계한다. C++ + Qt 6 + CMake 방향, 웹 브라우저 엔진 미사용.
@@ -823,3 +823,7 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 
 ## PHASE07-03-R1 — v0.5.54 CI checkpoint
 - Source c5d5cd631a6318ce73f3b2bbe45a33505bf0b97d, [run 49707980226](https://github.com/yespick0402/studio-prompter/actions/runs/49707980226) observed queued. Verify both OS VERSION_CHECK_PASS, CTest12/12 doc86 preset55, READING_TIME_CORE_PASS, TXT_CAPTURE and TXT_CAPTURE_COMPARE both surfaces exact at both positions, TXT_RENDER_MATCH, READING_TIME_UI_PASS and fixed row invariant, GUI >=730/740, PACKAGE_INTEGRATION_PASS. If failure inspect capture diagnostic dimensions, DPR, sharp readiness and per-surface comparison; do not relax exact equality. Main SHA verified unchanged. Physical tests still pending.
+
+## PHASE07-03-R2 — v0.5.55 deterministic scene graph identity and layering (2026-12-16 KST)
+- v0.5.54 source c5d5cd631a6318ce73f3b2bbe45a33505bf0b97d [run 49707980226](https://github.com/yespick0402/studio-prompter/actions/runs/49707980226) failed overall. Windows153121528423 direct CTest12/12, both exact captures, READING_TIME_UI_PASS, GUI730, PACKAGE_INTEGRATION_PASS. Mac153121528529 CTest12/12 READING_TIME_CORE_PASS, exact restored text/rows, stable captures at start preview592x298 output960x540 DPR1 sharp1; preview_exact=0 output_exact=1 both sizes equal. Rules out size/density change at that capture, not all other possible compositor causes. Mac UI test not reached.
+- v0.5.55 R2: fix identifiable Surface history dependencies: explicit clear increments document epoch; scene node rebuilt on epoch mismatch even if Qt coalesces clear/new updates. Normal incremental snapshot reuse remains enabled. Row texture reuse uses integer crop origin + absolute row y instead of accumulated fractional rect translations. Separate ordered text and Enter marker layers under same track, sorted by row index even when viewport/partial snapshot creates nodes in different order; marker layer above text, lead unchanged. Tests assert both new document epochs, exact Enter image/coordinates, preserve full actual pixel equality at both positions; mismatch diagnostics pixel count/bounding rectangle/max channel difference/image formats. No pixel tolerance, no test-only renderer or disabled sharp path. Identified nondeterministic scene history is a plausible cause, not yet established by CI. Version declarations bumped. Main unchanged; both OS CI pending. Next physical gate only after dual pass.

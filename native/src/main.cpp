@@ -562,7 +562,7 @@ class Lab final : public QWidget {
 public:
     explicit Lab(txt::OutputSchema schema=txt::OutputSchema::Geometry):storageSchema_(schema){
         if(schema==txt::OutputSchema::Geometry)outputGeometry_=output::Geometry{};
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.54"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.55"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *header=new QHBoxLayout;header->setSpacing(7);main->addLayout(header);
@@ -3694,8 +3694,11 @@ int Lab::integration(QTextStream &log){
         const double samplePos=oldSnapshot->positionFor(oldSnapshot->input.blocks[2].offset);
         QImage p0,o0,p1,o1;
         check(capturePair(0,p0,o0)&&capturePair(samplePos,p1,o1),"reference preview and output images at two positions");
+        const auto oldPreviewEpoch=preview_->renderedDocumentEpoch(),oldOutputEpoch=outSurface_->renderedDocumentEpoch();
         auto pictureDecoded=txt::decode(savedPicture.bytes);
         check(pictureDecoded.kind==txt::Kind::Native&&installScript(pictureDecoded.script,why)&&waitLayout()&&renderReady()&&revision_>sourceGeneration&&snapshot_!=oldSnapshot,"fresh restored generation rendered");
+        check(preview_->renderedDocumentEpoch()>oldPreviewEpoch&&outSurface_->renderedDocumentEpoch()>oldOutputEpoch,
+            "explicit document replacement invalidates both scene identities even if updates coalesce");
         auto afterPicture=captureCurrentScript();
         check(afterPicture.ok()&&txt::encode(afterPicture.script,true).bytes==savedPicture.bytes,"actual editor canonical TXT bytes identical after restoration");
         check(snapshot_->rows.size()==oldSnapshot->rows.size()&&std::abs(snapshot_->end-oldSnapshot->end)<1e-7,"actual restored total geometry identical");
@@ -3705,6 +3708,12 @@ int Lab::integration(QTextStream &log){
             if(a.offset!=b.offset||a.length!=b.length||std::abs(a.y-b.y)>1e-7||std::abs(a.height-b.height)>1e-7||a.image(oldSnapshot->width)!=b.image(snapshot_->width)){rowsEqual=false;break;}
         }
         check(rowsEqual,"actual restored all row offsets heights and rasters identical");
+        bool marksEqual=snapshot_->enterImage==oldSnapshot->enterImage;
+        for(qsizetype i=0;i<snapshot_->rows.size()&&marksEqual;++i){
+            const auto &a=oldSnapshot->rows[i],&b=snapshot_->rows[i];
+            marksEqual=a.enter==b.enter&&a.enterX==b.enterX;
+        }
+        check(marksEqual,"restored Enter marker raster and coordinates exactly identical");
         const auto verifyPair=[&](double pos,const QImage &p,const QImage &o){
             QImage actualP,actualO;
             const bool captured=capturePair(pos,actualP,actualO);
@@ -3713,6 +3722,23 @@ int Lab::integration(QTextStream &log){
                <<" output_exact="<<(actualO==o)
                <<" preview_size_equal="<<(actualP.size()==p.size())
                <<" output_size_equal="<<(actualO.size()==o.size())<<"\n";log.flush();
+            const auto diff=[&](const char *which,const QImage &expected,const QImage &actual){
+                if(expected==actual||expected.isNull()||actual.isNull()||expected.size()!=actual.size())return;
+                const auto a=expected.convertToFormat(QImage::Format_ARGB32),b=actual.convertToFormat(QImage::Format_ARGB32);
+                int count=0,minX=a.width(),minY=a.height(),maxX=-1,maxY=-1,maxDelta=0;
+                for(int y=0;y<a.height();++y){
+                    const auto *pa=reinterpret_cast<const QRgb*>(a.constScanLine(y));
+                    const auto *pb=reinterpret_cast<const QRgb*>(b.constScanLine(y));
+                    for(int x=0;x<a.width();++x)if(pa[x]!=pb[x]){
+                        ++count;minX=std::min(minX,x);minY=std::min(minY,y);maxX=std::max(maxX,x);maxY=std::max(maxY,y);
+                        maxDelta=std::max({maxDelta,std::abs(qRed(pa[x])-qRed(pb[x])),std::abs(qGreen(pa[x])-qGreen(pb[x])),
+                            std::abs(qBlue(pa[x])-qBlue(pb[x])),std::abs(qAlpha(pa[x])-qAlpha(pb[x]))});
+                    }
+                }
+                log<<"TXT_CAPTURE_DIFF "<<which<<" pixels="<<count<<" bounds="<<minX<<","<<minY<<".."<<maxX<<","<<maxY
+                   <<" max_channel_delta="<<maxDelta<<" formats="<<int(expected.format())<<"/"<<int(actual.format())<<"\n";log.flush();
+            };
+            diff("preview",p,actualP);diff("output",o,actualO);
             return captured&&actualP==p&&actualO==o;
         };
         check(verifyPair(0,p0,o0),"actual preview and output exact pixels at start");

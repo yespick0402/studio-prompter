@@ -13,7 +13,7 @@
 namespace prompter {
 namespace {
 struct Root:QSGNode{
-    quint64 generation=0;
+    quint64 generation=0,documentEpoch=0;
     SnapshotPtr identity;
     int reused=0;bool hidden=false;
     SharpViewportPtr sharp;
@@ -23,8 +23,10 @@ struct Root:QSGNode{
     QSGSimpleRectNode *background=new QSGSimpleRectNode;
     QSGClipNode *textClip=new QSGClipNode;
     QSGTransformNode *track=new QSGTransformNode;
+    QSGNode *imageLayer=new QSGNode,*markLayer=new QSGNode;
     QSGSimpleRectNode *lead=new QSGSimpleRectNode;
     std::map<int,QSGSimpleTextureNode*> images,marks;
+    std::map<int,QPoint> baseOrigins;
     static void initClip(QSGClipNode *node){
         node->setIsRectangular(true);auto *geometry=new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(),4);
         geometry->setDrawingMode(QSGGeometry::DrawTriangleStrip);node->setGeometry(geometry);node->setFlag(QSGNode::OwnsGeometry,true);
@@ -34,7 +36,8 @@ struct Root:QSGNode{
     }
     Root(){
         appendChildNode(canvas);canvas->appendChildNode(clip);initClip(clip);initClip(textClip);
-        clip->appendChildNode(background);clip->appendChildNode(textClip);textClip->appendChildNode(track);clip->appendChildNode(lead);
+        clip->appendChildNode(background);clip->appendChildNode(textClip);textClip->appendChildNode(track);
+        track->appendChildNode(imageLayer);track->appendChildNode(markLayer);clip->appendChildNode(lead);
         background->setColor(Qt::black);
     }
     void updateSnapshot(const SnapshotPtr &next,bool hide){
@@ -47,19 +50,23 @@ struct Root:QSGNode{
             const bool same=identity&&identity->width==next->width&&i<identity->rows.size()&&i<next->rows.size()
                 &&identity->rows[i].rasterHeight==next->rows[i].rasterHeight
                 &&!next->rows[i].paintBytes(hide).isEmpty()&&identity->rows[i].paintBytes(hidden)==next->rows[i].paintBytes(hide);
-            if(same&&sharpIdentity.count(i)==0){
-                const auto &r=next->rows[i];auto rect=it->second->rect();rect.translate(0,r.y-identity->rows[i].y);it->second->setRect(rect);++reused;++it;
-            }else{track->removeChildNode(it->second);delete it->second;it=images.erase(it);}
+            const auto origin=baseOrigins.find(i);
+            if(same&&sharpIdentity.count(i)==0&&origin!=baseOrigins.end()){
+                const auto &r=next->rows[i];auto rect=it->second->rect();
+                // Use the original integer crop origin, not accumulated
+                // fractional translations across geometry publications.
+                rect.moveTo(origin->second.x(),r.y+origin->second.y());it->second->setRect(rect);++reused;++it;
+            }else{imageLayer->removeChildNode(it->second);delete it->second;baseOrigins.erase(i);it=images.erase(it);}
         }
         sharpIdentity.clear();sharp.reset();
-        for(auto &entry:marks){track->removeChildNode(entry.second);delete entry.second;}marks.clear();
+        for(auto &entry:marks){markLayer->removeChildNode(entry.second);delete entry.second;}marks.clear();
         generation=next->generation;identity=next;hidden=hide;
     }
 };
-QSGSimpleTextureNode *makeTexture(QQuickWindow *window,QSGNode *parent,const QImage &image,const QRectF &rect){
+QSGSimpleTextureNode *makeTexture(QQuickWindow *window,QSGNode *parent,const QImage &image,const QRectF &rect,QSGNode *before=nullptr){
     auto *texture=window->createTextureFromImage(image);
     if(!texture)return nullptr;
-    auto *n=new QSGSimpleTextureNode;n->setTexture(texture);n->setOwnsTexture(true);n->setFiltering(QSGTexture::Linear);n->setRect(rect);parent->appendChildNode(n);return n;
+    auto *n=new QSGSimpleTextureNode;n->setTexture(texture);n->setOwnsTexture(true);n->setFiltering(QSGTexture::Linear);n->setRect(rect);if(before)parent->insertChildNodeBefore(n,before);else parent->appendChildNode(n);return n;
 }
 template<typename Map>void discardOutside(Map &map,QSGNode *parent,int lo,int hi){
     for(auto it=map.begin();it!=map.end();){if(it->first<lo||it->first>=hi){parent->removeChildNode(it->second);delete it->second;it=map.erase(it);}else ++it;}
@@ -88,7 +95,7 @@ void Surface::wheelEvent(QWheelEvent *e){
     if(scale>0){const double delta=e->pixelDelta().isNull()?-e->angleDelta().y()/120.0*80:-e->pixelDelta().y()/scale;navigate_(delta);}
     e->accept();
 }
-void Surface::setSnapshot(SnapshotPtr s){snapshot_=std::move(s);update();}
+void Surface::setSnapshot(SnapshotPtr s){if(!s)++documentEpoch_;snapshot_=std::move(s);update();}
 void Surface::setPosition(double v){if(position_!=v){position_=v;update();}}
 void Surface::setOptions(bool e,bool l,bool x,bool y){enter_=e;lead_=l;flipX_=x;flipY_=y;update();}
 void Surface::setBackground(const QColor &color){if(background_!=color){background_=color;update();}}
@@ -106,7 +113,9 @@ void Surface::setLeadAppearance(const std::optional<output::Geometry> &geometry)
 }
 void Surface::geometryChange(const QRectF &now,const QRectF &before){QQuickItem::geometryChange(now,before);update();}
 QSGNode *Surface::updatePaintNode(QSGNode *old,UpdatePaintNodeData*){
-    auto *root=static_cast<Root*>(old);if(!root)root=new Root;
+    auto *root=static_cast<Root*>(old);
+    if(root&&root->documentEpoch!=documentEpoch_){delete root;root=nullptr;}
+    if(!root){root=new Root;root->documentEpoch=documentEpoch_;}
     if(!snapshot_){
         // Explicit document replacement is different from a temporarily
         // incomplete viewport: discard the old document's scene graph.
@@ -114,6 +123,7 @@ QSGNode *Surface::updatePaintNode(QSGNode *old,UpdatePaintNodeData*){
         renderedRows_.store(0,std::memory_order_release);
         renderedMarks_.store(0,std::memory_order_release);
         renderedGeneration_.store(0,std::memory_order_release);
+        renderedDocumentEpoch_.store(documentEpoch_,std::memory_order_release);
         sharpScale_.store(1,std::memory_order_release);sharpRows_.store(0,std::memory_order_release);
         if(frameMeter_)frameMeter_->scene(0);
         return nullptr;
@@ -152,7 +162,10 @@ QSGNode *Surface::updatePaintNode(QSGNode *old,UpdatePaintNodeData*){
     // Common viewport calculation used by worker, readiness and scene graph.
     const auto range=s.viewportRange(position_,150);
     const int lo=range.first,hi=range.second;
-    discardOutside(root->images,root->track,lo,hi);
+    discardOutside(root->images,root->imageLayer,lo,hi);
+    for(auto it=root->baseOrigins.begin();it!=root->baseOrigins.end();){
+        if(it->first<lo||it->first>=hi)it=root->baseOrigins.erase(it);else ++it;
+    }
     const auto activeSharp=sharp_&&sharp_->source==snapshot_&&sharp_->hide==hideMarkers_?sharp_:SharpViewportPtr{};
     // A texture's density and source image are part of its identity. Drop
     // only rows changing quality; no stale high-res pixels on edits/toggles.
@@ -164,13 +177,13 @@ QSGNode *Surface::updatePaintNode(QSGNode *old,UpdatePaintNodeData*){
         const auto found=root->sharpIdentity.find(it->first);
         const auto *oldImage=found==root->sharpIdentity.end()?nullptr:found->second;
         if(wanted!=oldImage){
-            root->track->removeChildNode(it->second);delete it->second;
-            root->sharpIdentity.erase(it->first);it=root->images.erase(it);
+            root->imageLayer->removeChildNode(it->second);delete it->second;
+            root->baseOrigins.erase(it->first);root->sharpIdentity.erase(it->first);it=root->images.erase(it);
         }else ++it;
     }
     root->sharp=activeSharp; // keep pointer identities alive until next update
 
-    discardOutside(root->marks,root->track,enter_?lo:0,enter_?hi:0);
+    discardOutside(root->marks,root->markLayer,enter_?lo:0,enter_?hi:0);
     for(int i=lo;i<hi;++i){const auto &r=s.rows[i];
         if(!r.paintBytes(hideMarkers_).isEmpty()&&!root->images.count(i)){
             QPoint origin;QImage image;const auto *hd=activeSharp?activeSharp->find(i):nullptr;
@@ -180,18 +193,26 @@ QSGNode *Surface::updatePaintNode(QSGNode *old,UpdatePaintNodeData*){
             else if(prepared){origin=prepared->origin;image=prepared->image;}
             else image=r.textureImage(s.width,origin,hideMarkers_);
             if(!image.isNull()){
-                auto *n=makeTexture(window(),root->track,image,QRectF(double(origin.x())/density,r.y+double(origin.y())/density,double(image.width())/density,double(image.height())/density));
+                const auto following=root->images.upper_bound(i);
+                auto *n=makeTexture(window(),root->imageLayer,image,QRectF(double(origin.x())/density,r.y+double(origin.y())/density,double(image.width())/density,double(image.height())/density),
+                    following==root->images.end()?nullptr:following->second);
                 if(n){root->images.emplace(i,n);if(hd)root->sharpIdentity.emplace(i,hd);
-                    else (prepared?preparedUploads_:fallbackUploads_).fetch_add(1,std::memory_order_release);}
+                    else{root->baseOrigins.emplace(i,origin);(prepared?preparedUploads_:fallbackUploads_).fetch_add(1,std::memory_order_release);}}
             }
         }
-        if(enter_&&r.enter&&!root->marks.count(i)){auto *n=makeTexture(window(),root->track,s.enterImage,QRectF(r.enterX,r.y,24,24));if(n)root->marks.emplace(i,n);}
+        if(enter_&&r.enter&&!root->marks.count(i)){
+            const auto following=root->marks.upper_bound(i);
+            auto *n=makeTexture(window(),root->markLayer,s.enterImage,QRectF(r.enterX,r.y,24,24),
+                following==root->marks.end()?nullptr:following->second);
+            if(n)root->marks.emplace(i,n);
+        }
     }
     reusedTextures_.store(root->reused,std::memory_order_release);
     sharpScale_.store(activeSharp?activeSharp->scale:1,std::memory_order_release);
     sharpRows_.store(int(root->sharpIdentity.size()),std::memory_order_release);
     renderedRows_.store(int(root->images.size()),std::memory_order_release);
     renderedMarks_.store(int(root->marks.size()),std::memory_order_release);
+    renderedDocumentEpoch_.store(documentEpoch_,std::memory_order_release);
     renderedGeneration_.store(s.generation,std::memory_order_release);
     renderSerial_.fetch_add(1,std::memory_order_release);
     if(frameMeter_)frameMeter_->scene(s.generation);
