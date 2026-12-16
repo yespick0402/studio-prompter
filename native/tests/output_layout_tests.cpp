@@ -145,6 +145,40 @@ int main(int argc,char **argv){
         const auto beforeMask=buildLayout(one,22),afterMask=buildLayout(masked,23);
         check(markers::sameRowGeometry(*beforeMask,*afterMask)&&anyInk(afterMask->rows.front().image(960))&&beforeMask->rows.front().raster!=afterMask->rows.front().raster,"inline multiple markers retain ordinary text and shared geometry");
         check(markers::hiddenBlock(cueInput.blocks.back()).sameContent(cueInput.blocks.back()),"marker-free block exact no-op");
+        {
+            QTextDocument projectedDoc,referenceDoc;projectedDoc.setDefaultFont(mono);referenceDoc.setDefaultFont(mono);
+            const auto markedText=QStringLiteral("😀 ABC #12 DEF #003 끝");
+            const auto spoken=QStringLiteral("😀 ABC DEF 끝");
+            projectedDoc.setPlainText(markedText);referenceDoc.setPlainText(spoken);
+            const auto stylePart=[](QTextDocument &d,const QString &word){
+                QTextCursor c(&d);const int at=int(d.toPlainText().indexOf(word));
+                c.setPosition(at);c.setPosition(at+int(word.size()),QTextCursor::KeepAnchor);
+                QTextCharFormat f;f.setForeground(QColor("#FF2288CC"));f.setFontWeight(700);c.mergeCharFormat(f);
+            };
+            stylePart(projectedDoc,"DEF");stylePart(referenceDoc,"DEF");
+            auto original=captureLayout(projectedDoc),reference=captureLayout(referenceDoc);
+            auto projection=markers::projectReadingBlock(original.blocks[0]);
+            check(projection.block.text==spoken&&projectedDoc.toPlainText()==markedText,"zero width marker projection preserves authoritative editor text");
+            check(projection.projectedBoundary(markedText.indexOf("#12"))==spoken.indexOf("DEF")&&
+                projection.projectedBoundary(markedText.indexOf("DEF"))==spoken.indexOf("DEF")&&
+                projection.sourceBoundary(spoken.indexOf("DEF"))==markedText.indexOf("#12"),"UTF16 boundary mapping keeps marker anchor with following spoken text");
+            check(projection.projectedBoundary(markedText.size())==spoken.size()&&projection.sourceBoundary(spoken.size())==markedText.size(),"source and projection end mapping exact");
+            auto p=original;p.blocks[0]=projection.block;
+            for(const auto alignment:{Qt::AlignLeft,Qt::AlignHCenter,Qt::AlignRight}){
+                p.blocks[0].alignment=alignment;reference.blocks[0].alignment=alignment;
+                auto projected=buildLayout(p,101,320,540,30);
+                auto expected=buildLayout(reference,102,320,540,30);
+                check(sameRows(*projected,*expected),"zero width projection exact marker-free wraps and styled pixels for alignment");
+            }
+            BlockInput edge;edge.text=QStringLiteral("#1 ABC #2");
+            check(markers::projectReadingBlock(edge).block.text=="ABC","edge marker delimiter removal");
+            edge.text=QStringLiteral("#12");const auto only=markers::projectReadingBlock(edge);
+            check(only.block.text.isEmpty()&&only.sourceLength==3&&only.projectedBoundary(2)==0,"marker-only source retained in mapping");
+            edge.text=QStringLiteral("A#1#2B");
+            check(markers::projectReadingBlock(edge).block.text=="AB","adjacent inline marker tokens consume no width");
+            check(markers::projectReadingBlock(cueInput.blocks.back()).block.sameContent(cueInput.blocks.back()),"projection leaves marker-free block unchanged");
+            std::cout<<"MARKER_ZERO_WIDTH_CORE_PASS source=1 utf16=1 alignment=1 wrap=1 style=1 live=pending\n";
+        }
         std::cout<<"MARKER_LAYOUT_CORE_PASS hidden_geometry=1 source_unchanged=1 activation=gated\n";
         auto dualInput=cueInput;dualInput.markerRasters=true;
         auto dual=buildLayout(dualInput,24);

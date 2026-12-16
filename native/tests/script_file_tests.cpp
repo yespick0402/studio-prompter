@@ -18,6 +18,12 @@ int main(int argc,char **argv){
     QCoreApplication app(argc,argv);
     try{
         QTemporaryDir dir;check(dir.isValid(),"isolated temp directory");
+        const QDateTime stamp(QDate(2026,12,16),QTime(13,59,8));
+        check(suggestedScriptName(QStringLiteral("안녕하십니까\n두 번째 줄"),stamp)==QStringLiteral("20261216_135908_안녕하십니까.txt"),"dated first-line TXT suggestion");
+        check(suggestedScriptName(QStringLiteral("  A/B:C?*  \nignored"),stamp)=="20261216_135908_A_B_C__.txt","unsafe filename separators replaced");
+        check(suggestedScriptName(QStringLiteral("\nsecond"),stamp)==QStringLiteral("20261216_135908_대본.txt"),"empty first line fallback");
+        const auto bounded=suggestedScriptName(QString(79,u'A')+QStringLiteral("😀Z"),stamp);
+        check(bounded=="20261216_135908_"+QString(79,u'A')+".txt","filename cap never splits surrogate pair");
         auto path=dir.filePath(QStringLiteral("한글 대본.txt"));
         auto missing=readFile(path);check(missing.stamp.state==FileState::Missing&&missing.diagnostic.isEmpty(),"missing target snapshot");
         Script s;s.text=QStringLiteral("한글 ABC 😀\n\n끝\n");s.settings=defaultSettings();

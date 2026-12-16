@@ -27,6 +27,20 @@ QString cleanTarget(const QString &input){
 }
 QByteArray hash(const QByteArray &b){return QCryptographicHash::hash(b,QCryptographicHash::Sha256);}
 }
+QString suggestedScriptName(const QString &body,const QDateTime &localTime){
+    QString title=body.section(u'\n',0,0).trimmed();
+    const QString forbidden=QStringLiteral("<>:\"/\\|?*");
+    for(qsizetype i=0;i<title.size();++i)
+        if(title.at(i).unicode()<32||title.at(i).unicode()==127||forbidden.contains(title.at(i)))title[i]=u'_';
+    if(title.size()>80){
+        int count=80;if(title.at(count-1).isHighSurrogate()&&title.at(count).isLowSurrogate())--count;
+        title.truncate(count);
+    }
+    while(!title.isEmpty()&&(title.endsWith(u'.')||title.endsWith(u' ')))title.chop(1);
+    if(title.isEmpty())title=QStringLiteral("대본");
+    const auto time=localTime.isValid()?localTime:QDateTime::currentDateTime();
+    return time.toString(QStringLiteral("yyyyMMdd_HHmmss_"))+title+QStringLiteral(".txt");
+}
 FileRead readFile(const QString &input){
     const auto path=cleanTarget(input);
     if(path.isEmpty())return readError(input,QStringLiteral("invalid path or missing parent directory"));

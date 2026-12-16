@@ -2,6 +2,7 @@
 #include <QBrush>
 #include <QPen>
 #include <stdexcept>
+#include <algorithm>
 
 namespace prompter::markers {
 BlockInput hiddenBlock(const BlockInput &source){
@@ -49,6 +50,49 @@ BlockInput hiddenBlock(const BlockInput &source){
         }
         pos=next;
     }
+    return result;
+}
+int ReadingProjection::sourceBoundary(int projected)const{
+    if(projected<0||projected>sourceUnits.size())throw std::out_of_range("projected boundary");
+    return projected==0?0:projected==sourceUnits.size()?sourceLength:sourceUnits[projected-1]+1;
+}
+int ReadingProjection::projectedBoundary(int source)const{
+    if(source<0||source>sourceLength)throw std::out_of_range("source boundary");
+    return int(std::lower_bound(sourceUnits.cbegin(),sourceUnits.cend(),source)-sourceUnits.cbegin());
+}
+ReadingProjection projectReadingBlock(const BlockInput &source){
+    ReadingProjection result;result.block=source;result.sourceLength=int(source.text.size());
+    const int n=result.sourceLength;
+    const auto index=source.text.contains(u'#')?Index::scan(source.text):Index{};
+    QVector<bool> omit(n,false);
+    for(const auto &m:index.entries())
+        for(int i=m.offset;i<m.offset+m.length;++i)omit[i]=true;
+    // Keep one separating space between spoken words; drop one delimiter
+    // at an edge. Do not normalize unrelated whitespace.
+    for(const auto &m:index.entries()){
+        const int left=m.offset-1,right=m.offset+m.length;
+        if(left>=0&&right<n&&source.text[left]==u' '&&source.text[right]==u' ')omit[right]=true;
+        else if(left<0&&right<n&&source.text[right]==u' ')omit[right]=true;
+        else if(right==n&&left>=0&&source.text[left]==u' ')omit[left]=true;
+    }
+    result.block.text.clear();result.block.formats.clear();result.sourceUnits.reserve(n);
+    for(int i=0;i<n;++i)if(!omit[i]){result.sourceUnits.append(i);result.block.text.append(source.text[i]);}
+    int end=0;
+    for(const auto &f:source.formats){
+        if(f.start<end||f.length<=0||qint64(f.start)+f.length>n)throw std::runtime_error("invalid projected format ranges");
+        end=f.start+f.length;
+        const int first=result.projectedBoundary(f.start),last=result.projectedBoundary(end);
+        if(last<=first)continue;
+        auto mapped=f;mapped.start=first;mapped.length=last-first;
+        if(!result.block.formats.isEmpty()){
+            auto &previous=result.block.formats.last();
+            if(previous.start+previous.length==mapped.start&&previous.format==mapped.format){
+                previous.length+=mapped.length;continue;
+            }
+        }
+        result.block.formats.append(std::move(mapped));
+    }
+    if(index.entries().isEmpty())result.block=source;
     return result;
 }
 bool sameRowGeometry(const Snapshot &a,const Snapshot &b){

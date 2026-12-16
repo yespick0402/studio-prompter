@@ -562,7 +562,7 @@ class Lab final : public QWidget {
 public:
     explicit Lab(txt::OutputSchema schema=txt::OutputSchema::Geometry):storageSchema_(schema){
         if(schema==txt::OutputSchema::Geometry)outputGeometry_=output::Geometry{};
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.57"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.58"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *header=new QHBoxLayout;header->setSpacing(7);main->addLayout(header);
@@ -1329,10 +1329,8 @@ private:
     }
     bool saveFileAs(bool plain){
         if(plain&&QMessageBox::question(this,QStringLiteral("순수 TXT 내보내기"),QStringLiteral("텍스트만 저장합니다. 서식과 설정은 제외되며 현재 대본과 저장 상태는 유지됩니다."))!=QMessageBox::Yes)return false;
-        QString suggested=activeFile_?activeFile_->path:recoveredDraft_?QStringLiteral("복구된 대본.txt"):QStringLiteral("대본.txt");
-        if(activeFile_&&(plain||sourceProtected_)){
-            QFileInfo info(activeFile_->path);suggested=info.absolutePath()+"/"+info.completeBaseName()+(plain?"-plain.txt":"-v2.txt");
-        }
+        const auto filename=txt::suggestedScriptName(editor_->toPlainText(),QDateTime::currentDateTime());
+        const QString suggested=activeFile_?QDir(QFileInfo(activeFile_->path).absolutePath()).filePath(filename):filename;
         QString path=QFileDialog::getSaveFileName(this,plain?QStringLiteral("순수 TXT 내보내기"):QStringLiteral("다른 이름으로 저장"),suggested,QStringLiteral("텍스트 파일 (*.txt)"),nullptr,QFileDialog::DontConfirmOverwrite);
         if(path.isEmpty())return false;
         if(QFileInfo(path).suffix().isEmpty())path+=".txt";
