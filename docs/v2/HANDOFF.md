@@ -2,9 +2,9 @@
 2026-12-16 KST
 
 ## Current checkpoint — authoritative
-- Latest update: v0.5.54 Windows pass, Mac preview-only exact capture failure; v0.5.55 PHASE07-03-R2 deterministic scene graph candidate, CI pending. See latest entry.
+- Latest update: v0.5.55 both OS distant seek regression; v0.5.56 PHASE07-03-R3 restores prior viewport engine and isolates document reset; CI pending. See latest entry.
 - Last accepted executable v0.5.52 source cb2921659bb854eaf283155d174007e1e35eb0f2 run 49699951047 CTest12/12 doc86 preset55 GUI720/730 both OS. Physical tests pending.
-- Current candidate v0.5.55 PHASE07-03-R2 deterministic scene graph identity and layering; Windows integrated physical after both CI pass. Main unchanged.
+- Current candidate v0.5.56 PHASE07-03-R3 isolated document reset and restored viewport renderer; Windows integrated physical after both CI pass. Main unchanged.
 
 ## Previous checkpoint — historical; see latest 06-04D entry
 - v2-development only; main legacy v1.2.7 untouched. C++/Qt 6.12.1/CMake; Public and GitHub-hosted runners unchanged; no release.
@@ -415,3 +415,7 @@ Direct GitHub connector analysis, source changes, tests, docs, version consisten
 
 ## PHASE07-03-R2 — v0.5.55 CI checkpoint
 - Source f3c7cab2d35256edbab3982ee6e831720887c415, [run 49710094407](https://github.com/yespick0402/studio-prompter/actions/runs/49710094407) observed in progress. Verify both OS version gate, CTest12/12 doc86 preset55, READING_TIME_CORE_PASS, scene document epochs, exact Enter raster/coordinates, TXT_CAPTURE_COMPARE both surfaces exact at both positions, TXT_RENDER_MATCH, READING_TIME_UI_PASS, GUI732/742 and PACKAGE_INTEGRATION_PASS. Inspect TXT_CAPTURE_DIFF if mismatch; maintain full exact comparison. Normal texture reuse regressions must still pass. Main unchanged; last dual-platform accepted v0.5.52. Windows physical gate after full pass only.
+
+## PHASE07-03-R3 — v0.5.56 restore prior viewport engine, isolate explicit document reset (2026-12-16 KST)
+- v0.5.55 source f3c7cab2d35256edbab3982ee6e831720887c415 [run 49710094407](https://github.com/yespick0402/studio-prompter/actions/runs/49710094407) both OS failed. Windows153128566860/Mac153128566793 direct logs CTest12/12 READING_TIME_CORE_PASS, earlier 100k geometry/texture reuse and foreground viewport pixel checks passed, then INTEGRATION_FAIL distant seek reaches latest coherent pixels after extent and missing-viewport safety assertions passed. D3 original capture test not reached, no new pixel-diff evidence. R2 combined renderer modifications caused a new regression; individual culprit not proven. Do not accept R2.
+- v0.5.56 R3 restores Surface.cpp from v0.5.54 c5d5cd631a6318ce73f3b2bbe45a33505bf0b97d except isolated explicit document epoch reset: increment on null snapshot, rebuild scene if epoch mismatch, publish epoch diagnostics. Remove R2 nested image/marker layers, sorted insertion and baseOrigins changes entirely; previous viewport/texture reuse algorithms restored. Epoch only affects explicit replacement, not ordinary viewport moves or incremental edits. Retain R1 fixed timer row and stable capture gate, R2 exact marker and pixel-diff diagnostics, add exact cropped texture origin/pixels, capture both positions before asserting, log enter/marks/lead/background/canvas/epoch. No relaxed assertion, no skipped large-document test; prior failure may recur and root cause is not proven. All versions bumped; main unchanged; both OS CI pending. Last accepted both OS v0.5.52.

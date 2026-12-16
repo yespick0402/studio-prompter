@@ -1,11 +1,11 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-16 KST
-현재 단계: PHASE 07-03-R2 — v0.5.55 장면 초기화 및 렌더링 순서 고정 / 양 OS CI 대기
+현재 단계: PHASE 07-03-R3 — v0.5.56 기존 뷰포트 렌더러 복원 및 초기화 분리 / 양 OS CI 대기
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
 정식 2.0 배포: 없음
-신규 C++/Qt: Qt 6.12.1; v0.5.52 양 OS 통과; v0.5.54 Windows GUI730 통과, Mac 프리뷰 불일치; v0.5.55 후보.
+신규 C++/Qt: Qt 6.12.1; v0.5.52 양 OS 통과; v0.5.55 양 OS 먼 위치 이동 실패; v0.5.56 후보.
 
 ## 확정된 사항
 - 기존 기능은 참고하고 UI/내부 엔진은 새로 설계한다. C++ + Qt 6 + CMake 방향, 웹 브라우저 엔진 미사용.
@@ -830,3 +830,7 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 
 ## PHASE07-03-R2 — v0.5.55 CI checkpoint
 - Source f3c7cab2d35256edbab3982ee6e831720887c415, [run 49710094407](https://github.com/yespick0402/studio-prompter/actions/runs/49710094407) observed in progress. Verify both OS version gate, CTest12/12 doc86 preset55, READING_TIME_CORE_PASS, scene document epochs, exact Enter raster/coordinates, TXT_CAPTURE_COMPARE both surfaces exact at both positions, TXT_RENDER_MATCH, READING_TIME_UI_PASS, GUI732/742 and PACKAGE_INTEGRATION_PASS. Inspect TXT_CAPTURE_DIFF if mismatch; maintain full exact comparison. Normal texture reuse regressions must still pass. Main unchanged; last dual-platform accepted v0.5.52. Windows physical gate after full pass only.
+
+## PHASE07-03-R3 — v0.5.56 restore prior viewport engine, isolate explicit document reset (2026-12-16 KST)
+- v0.5.55 source f3c7cab2d35256edbab3982ee6e831720887c415 [run 49710094407](https://github.com/yespick0402/studio-prompter/actions/runs/49710094407) both OS failed. Windows153128566860/Mac153128566793 direct logs CTest12/12 READING_TIME_CORE_PASS, earlier 100k geometry/texture reuse and foreground viewport pixel checks passed, then INTEGRATION_FAIL distant seek reaches latest coherent pixels after extent and missing-viewport safety assertions passed. D3 original capture test not reached, no new pixel-diff evidence. R2 combined renderer modifications caused a new regression; individual culprit not proven. Do not accept R2.
+- v0.5.56 R3 restores Surface.cpp from v0.5.54 c5d5cd631a6318ce73f3b2bbe45a33505bf0b97d except isolated explicit document epoch reset: increment on null snapshot, rebuild scene if epoch mismatch, publish epoch diagnostics. Remove R2 nested image/marker layers, sorted insertion and baseOrigins changes entirely; previous viewport/texture reuse algorithms restored. Epoch only affects explicit replacement, not ordinary viewport moves or incremental edits. Retain R1 fixed timer row and stable capture gate, R2 exact marker and pixel-diff diagnostics, add exact cropped texture origin/pixels, capture both positions before asserting, log enter/marks/lead/background/canvas/epoch. No relaxed assertion, no skipped large-document test; prior failure may recur and root cause is not proven. All versions bumped; main unchanged; both OS CI pending. Last accepted both OS v0.5.52.

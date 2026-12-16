@@ -562,7 +562,7 @@ class Lab final : public QWidget {
 public:
     explicit Lab(txt::OutputSchema schema=txt::OutputSchema::Geometry):storageSchema_(schema){
         if(schema==txt::OutputSchema::Geometry)outputGeometry_=output::Geometry{};
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.55"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.56"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *header=new QHBoxLayout;header->setSpacing(7);main->addLayout(header);
@@ -3675,7 +3675,11 @@ int Lab::integration(QTextStream &log){
                <<" preview_item="<<preview_->width()<<"x"<<preview_->height()
                <<" output_item="<<outSurface_->width()<<"x"<<outSurface_->height()
                <<" sharp="<<outSurface_->sharpScale()<<" sharp_rows="<<outSurface_->sharpRows()
-               <<" serial="<<preview_->renderSerial()<<"/"<<outSurface_->renderSerial()<<"\n";log.flush();
+               <<" serial="<<preview_->renderSerial()<<"/"<<outSurface_->renderSerial()
+               <<" enter="<<enter_<<" marks="<<preview_->renderedMarks()
+               <<" lead="<<lead_<<" background="<<background_.name(QColor::HexArgb)
+               <<" preview_canvas="<<preview_->canvasRect().x()<<","<<preview_->canvasRect().y()<<","<<preview_->canvasRect().width()<<","<<preview_->canvasRect().height()
+               <<" epoch="<<preview_->renderedDocumentEpoch()<<"/"<<outSurface_->renderedDocumentEpoch()<<"\n";log.flush();
         };
         const auto capturePair=[&](double pos,QImage &p,QImage &o){
             playback_.seek(pos);refreshDisplay();refreshReadingTimes();refreshSharpOutput();
@@ -3714,6 +3718,19 @@ int Lab::integration(QTextStream &log){
             marksEqual=a.enter==b.enter&&a.enterX==b.enterX;
         }
         check(marksEqual,"restored Enter marker raster and coordinates exactly identical");
+        bool texturesEqual=true;
+        for(qsizetype i=0;i<snapshot_->rows.size();++i){
+            QPoint aOrigin,bOrigin;
+            const auto a=oldSnapshot->rows[i].textureImage(oldSnapshot->width,aOrigin);
+            const auto b=snapshot_->rows[i].textureImage(snapshot_->width,bOrigin);
+            if(a!=b||aOrigin!=bOrigin){
+                texturesEqual=false;log<<"TXT_TEXTURE_DIFF row="<<i<<" old_origin="<<aOrigin.x()<<","<<aOrigin.y()
+                    <<" new_origin="<<bOrigin.x()<<","<<bOrigin.y()<<" old_size="<<a.width()<<"x"<<a.height()
+                    <<" new_size="<<b.width()<<"x"<<b.height()<<"\n";
+            }
+        }
+        log<<"TXT_TEXTURE_COMPARE exact="<<texturesEqual<<"\n";log.flush();
+        check(texturesEqual,"restored cropped texture pixels and origins exactly identical");
         const auto verifyPair=[&](double pos,const QImage &p,const QImage &o){
             QImage actualP,actualO;
             const bool captured=capturePair(pos,actualP,actualO);
@@ -3741,8 +3758,12 @@ int Lab::integration(QTextStream &log){
             diff("preview",p,actualP);diff("output",o,actualO);
             return captured&&actualP==p&&actualO==o;
         };
-        check(verifyPair(0,p0,o0),"actual preview and output exact pixels at start");
-        check(verifyPair(samplePos,p1,o1),"actual preview and output exact pixels at later paragraph");
+        // Collect both positions before failing so a first-position
+        // mismatch cannot suppress the second diagnostic.
+        const bool startExact=verifyPair(0,p0,o0);
+        const bool laterExact=verifyPair(samplePos,p1,o1);
+        check(startExact,"actual preview and output exact pixels at start");
+        check(laterExact,"actual preview and output exact pixels at later paragraph");
         log<<"TXT_RENDER_MATCH rows="<<snapshot_->rows.size()<<" samples=2 surfaces=2 exact=1\n";log.flush();
 
 
