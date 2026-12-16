@@ -2,7 +2,7 @@
 2026-12-16 KST
 
 ## Current checkpoint — authoritative
-- Latest update: v0.5.48 PHASE07-02B1-R1 both OS build/core39 PASS, new GUI fixture fails before manager because prior tests restore Classic. R2 explicit production Geometry and stronger file/history fixture; both OS CI pending. See latest entry.
+- Latest update: v0.5.48 PHASE07-02B1-R2 Windows CTest12/12 preset39 GUI693 and package PASS; Mac cancelled with no logs, targeted rerun requested, same source. Both OS acceptance pending. See latest entry.
 - Last accepted executable v0.5.47 PHASE07-02A source 56e9350e6dc8b6fb4581afa67d0b995e226bb248 run 49655999861 attempt 2 both OS PASS CTest12/12 preset34 GUI679/689. Windows integrated physical before PHASE08, Mac PHASE09.
 - Current candidate v0.5.48 PHASE07-02B1 preset management/capture; next B2 safe live apply/startup/reset after CI, then C portable import/export, 07-03 timing. Main unchanged.
 
@@ -352,3 +352,7 @@ Direct GitHub connector analysis, source changes, tests, docs, version consisten
 
 ## PHASE07-02B1-R2 — CI checkpoint
 - Source 957fa71e7a7d84a21224083da21b0a5d3e897502, [run 49686069496](https://github.com/yespick0402/studio-prompter/actions/runs/49686069496) in progress on direct observation. Verify VERSION_CHECK_PASS, CTest12/12 PRESET_STORE_PASS39, prior GUI679/689 plus all preset GUI assertions, PRESET_MANAGER_PASS and PACKAGE_INTEGRATION_PASS both OS. No physical or live apply/reset acceptance. Main checked unchanged. Next B2 after actual pass only.
+
+## PHASE07-02B1-R2 — Windows accepted evidence / Mac-only retry (2026-12-16 KST)
+- Source 957fa71e7a7d84a21224083da21b0a5d3e897502, [run 49686069496](https://github.com/yespick0402/studio-prompter/actions/runs/49686069496) attempt 1 overall failure: Windows job153047937670 success, direct logs CTest12/12 PRESET_STORE_PASS39, package manifest/structure PASS, PRESET_MANAGER_PASS capture=1 local_keys=1 dialog=1 persistence=1 live_preservation=1 apply=pending, INTEGRATION_PASS693, PACKAGE_INTEGRATION_PASS. Actual new fixture confirms geometry, local red vs global style, dirty bound file, Undo, both key tables, preserved original bytes and live state. Notices/legacy DOM jobs success; Mac job153047937639 cancelled without steps, log endpoint 404 BlobNotFound, cause unknown.
+- Targeted rerun of Mac job153047937639 requested through GitHub API, success response, same run/source observed queued immediately afterwards. No full rerun requested; no source/test/workflow/version changes. Verify actual Mac core and GUI/package logs before B1 acceptance; Windows evidence retained. Last dual-OS accepted v0.5.47. B2 live apply/startup/reset pending, physical tests pending, main unchanged, no release.

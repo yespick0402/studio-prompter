@@ -1,6 +1,6 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-16 KST
-현재 단계: PHASE 07-02B1-R2 — v0.5.48 실제 제품 모드 GUI 검사 초기화 수정 / 양 OS CI 대기
+현재 단계: PHASE 07-02B1-R2 — v0.5.48 Windows 통과 / macOS 단독 재검사 대기
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
@@ -767,3 +767,7 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 
 ## PHASE07-02B1-R2 — CI checkpoint
 - Source 957fa71e7a7d84a21224083da21b0a5d3e897502, [run 49686069496](https://github.com/yespick0402/studio-prompter/actions/runs/49686069496) in progress on direct observation. Verify VERSION_CHECK_PASS, CTest12/12 PRESET_STORE_PASS39, prior GUI679/689 plus all preset GUI assertions, PRESET_MANAGER_PASS and PACKAGE_INTEGRATION_PASS both OS. No physical or live apply/reset acceptance. Main checked unchanged. Next B2 after actual pass only.
+
+## PHASE07-02B1-R2 — Windows accepted evidence / Mac-only retry (2026-12-16 KST)
+- Source 957fa71e7a7d84a21224083da21b0a5d3e897502, [run 49686069496](https://github.com/yespick0402/studio-prompter/actions/runs/49686069496) attempt 1 overall failure: Windows job153047937670 success, direct logs CTest12/12 PRESET_STORE_PASS39, package manifest/structure PASS, PRESET_MANAGER_PASS capture=1 local_keys=1 dialog=1 persistence=1 live_preservation=1 apply=pending, INTEGRATION_PASS693, PACKAGE_INTEGRATION_PASS. Actual new fixture confirms geometry, local red vs global style, dirty bound file, Undo, both key tables, preserved original bytes and live state. Notices/legacy DOM jobs success; Mac job153047937639 cancelled without steps, log endpoint 404 BlobNotFound, cause unknown.
+- Targeted rerun of Mac job153047937639 requested through GitHub API, success response, same run/source observed queued immediately afterwards. No full rerun requested; no source/test/workflow/version changes. Verify actual Mac core and GUI/package logs before B1 acceptance; Windows evidence retained. Last dual-OS accepted v0.5.47. B2 live apply/startup/reset pending, physical tests pending, main unchanged, no release.
