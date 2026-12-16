@@ -34,7 +34,10 @@ struct Root:QSGNode{
     }
     Root(){
         appendChildNode(canvas);canvas->appendChildNode(clip);initClip(clip);initClip(textClip);
-        clip->appendChildNode(background);clip->appendChildNode(textClip);textClip->appendChildNode(track);clip->appendChildNode(lead);
+        clip->appendChildNode(background);clip->appendChildNode(textClip);textClip->appendChildNode(track);
+        // Lead alone is drawn in item coordinates, after the transformed
+        // canvas. Text/marker clip, transforms and texture order are unchanged.
+        appendChildNode(lead);
         background->setColor(Qt::black);
     }
     void updateSnapshot(const SnapshotPtr &next,bool hide){
@@ -148,10 +151,11 @@ QSGNode *Surface::updatePaintNode(QSGNode *old,UpdatePaintNodeData*){
     }
     if(leadAppearance_)appearance=*leadAppearance_;
     root->lead->setColor(lead_&&appearance.visible?appearance.color:QColor(Qt::transparent));
-    // The historical default line starts at its reading coordinate. Retain
-    // that exact 50%/1.5px placement; other lines center on the coordinate.
-    const double leadTop=s.leadY()==s.height/2.0&&appearance.thickness==1.5?s.leadY():s.leadY()-appearance.thickness/2.0;
-    root->lead->setRect(QRectF(0,leadTop,s.width,appearance.thickness));
+    // Align only the painted lead to the physical pixel grid. In
+    // particular, a 0.83-pixel Mac preview line must not depend on
+    // fractional QPainter coverage or previously composited pixels.
+    root->lead->setRect(output::deviceAlignedLead(canvasRect(),s.height,s.leadY(),
+        appearance.thickness,window()->devicePixelRatio(),flipY_));
     // Common viewport calculation used by worker, readiness and scene graph.
     const auto range=s.viewportRange(position_,150);
     const int lo=range.first,hi=range.second;

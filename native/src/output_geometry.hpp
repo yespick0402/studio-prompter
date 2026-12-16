@@ -1,9 +1,14 @@
 #pragma once
 #include <QJsonObject>
 #include <QString>
+#include <QRectF>
 #include <optional>
 
 namespace prompter::output {
+// Paint-only device-pixel alignment. Does not modify reference layout,
+// reading coordinates, stored thickness, opacity or playback geometry.
+QRectF deviceAlignedLead(const QRectF &canvas,double referenceHeight,double referenceY,
+    double referenceThickness,double dpr,bool flipY);
 // Reference coordinates only. Percentages are integer basis points;
 // thickness is integer half-pixels. No monitor or transient state.
 struct Geometry {

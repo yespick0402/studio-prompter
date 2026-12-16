@@ -28,6 +28,21 @@ int main(int argc,char **argv){
     QCoreApplication app(argc,argv);
     try{
         const Geometry defaults;
+        const QRectF macCanvas((592.0-960.0*298.0/540.0)/2.0,0,960.0*298.0/540.0,298);
+        const auto macLead=prompter::output::deviceAlignedLead(macCanvas,540,270,1.5,1,false);
+        check(macLead==QRectF(32,149,528,1),"fractional Mac preview lead occupies exactly one physical row");
+        const QRectF full(0,0,960,540);
+        check(prompter::output::deviceAlignedLead(full,540,270,1.5,1,false)==QRectF(0,270,960,2),"default output lead whole physical pixels");
+        check(prompter::output::deviceAlignedLead(full,540,270,1.5,2,false)==QRectF(0,270,960,1.5),"Retina preserves exact half-unit thickness");
+        const QRectF custom(0,0,800,600);
+        const auto normal=prompter::output::deviceAlignedLead(custom,720,252,20,1,false);
+        const auto mirrored=prompter::output::deviceAlignedLead(custom,720,252,20,1,true);
+        check(normal.height()==mirrored.height()&&normal.top()+mirrored.bottom()==600&&normal.center().y()==210,"mirrored lead stays centered on reflected reference coordinate");
+        const auto top=prompter::output::deviceAlignedLead(full,540,0,1,1,false);
+        const auto bottom=prompter::output::deviceAlignedLead(full,540,540,1,1,false);
+        check(top==QRectF(0,0,960,1)&&bottom==QRectF(0,539,960,1),"edge lead stays visible inside canvas");
+        check(prompter::output::deviceAlignedLead(full,540,270,1.5,0,false).isEmpty()&&
+              prompter::output::deviceAlignedLead(QRectF(),540,270,1.5,1,false).isEmpty(),"invalid device geometry rejected");
         check(defaults.valid()&&defaults.canvasHeight==540&&Geometry::marginPixels(960,defaults.marginLeft)==60&&Geometry::marginPixels(960,defaults.marginRight)==60,"native defaults match historical canvas margins");
         check(defaults.leadPosition==5000&&defaults.leadColor=="#FFD94841"&&defaults.leadThicknessHalfPx==3&&defaults.leadVisible&&defaults.leadOpacity==100&&defaults.startMode=="lead"&&defaults.endMode=="lead","historical lead and start end defaults");
         check(Geometry::fromJson(defaults.json()).has_value()&&Geometry::fromJson(defaults.json())->json()==defaults.json(),"geometry value roundtrip");

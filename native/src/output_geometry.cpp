@@ -1,5 +1,6 @@
 #include "output_geometry.hpp"
 #include <cmath>
+#include <algorithm>
 #include <numeric>
 
 namespace prompter::output {
@@ -19,6 +20,34 @@ bool integer(const QJsonObject &o,const char *key,int &out,int lo,int hi){
     if(!std::isfinite(n)||n<lo||n>hi||std::floor(n)!=n)return false;
     out=int(n);return true;
 }
+}
+QRectF deviceAlignedLead(const QRectF &canvas,double referenceHeight,double referenceY,
+    double referenceThickness,double dpr,bool flipY){
+    if(!std::isfinite(canvas.x())||!std::isfinite(canvas.y())||
+       !std::isfinite(canvas.width())||!std::isfinite(canvas.height())||
+       !std::isfinite(referenceHeight)||!std::isfinite(referenceY)||
+       !std::isfinite(referenceThickness)||!std::isfinite(dpr)||
+       canvas.isEmpty()||referenceHeight<=0||referenceThickness<=0||dpr<=0)return {};
+    const double scale=canvas.height()/referenceHeight;
+    // Retain historical default anchor at the top of the 1.5-unit line.
+    const double top=referenceY==referenceHeight/2.0&&referenceThickness==1.5?
+        referenceY:referenceY-referenceThickness/2.0;
+    const double clippedTop=std::clamp(top,0.0,referenceHeight);
+    const double clippedBottom=std::clamp(top+referenceThickness,0.0,referenceHeight);
+    if(clippedBottom<=clippedTop)return {};
+    const double localTop=flipY?referenceHeight-clippedBottom:clippedTop;
+    const double localBottom=flipY?referenceHeight-clippedTop:clippedBottom;
+    // Keep paint inside the letterboxed canvas and use whole physical
+    // pixels. Avoid fractional antialias coverage on the software backend.
+    const double left=std::ceil(canvas.left()*dpr-1e-7);
+    const double right=std::floor(canvas.right()*dpr+1e-7);
+    const double minY=std::ceil(canvas.top()*dpr-1e-7);
+    const double maxY=std::floor(canvas.bottom()*dpr+1e-7);
+    if(right<=left||maxY<=minY)return {};
+    double y0=std::clamp(std::round((canvas.top()+localTop*scale)*dpr),minY,maxY);
+    double y1=std::clamp(std::round((canvas.top()+localBottom*scale)*dpr),minY,maxY);
+    if(y1<=y0){y0=std::min(y0,maxY-1);y1=y0+1;}
+    return QRectF(left/dpr,y0/dpr,(right-left)/dpr,(y1-y0)/dpr);
 }
 bool Geometry::valid()const{
     return between(canvasHeight,180,2160)&&

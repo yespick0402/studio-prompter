@@ -562,7 +562,7 @@ class Lab final : public QWidget {
 public:
     explicit Lab(txt::OutputSchema schema=txt::OutputSchema::Geometry):storageSchema_(schema){
         if(schema==txt::OutputSchema::Geometry)outputGeometry_=output::Geometry{};
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.56"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.57"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *header=new QHBoxLayout;header->setSpacing(7);main->addLayout(header);
@@ -3764,6 +3764,10 @@ int Lab::integration(QTextStream &log){
         const bool laterExact=verifyPair(samplePos,p1,o1);
         check(startExact,"actual preview and output exact pixels at start");
         check(laterExact,"actual preview and output exact pixels at later paragraph");
+        // Repeat the start capture after moving to another paragraph. The
+        // device-aligned lead must not depend on previous frame composition.
+        check(verifyPair(0,p0,o0),"return to start preserves exact lead and glyph pixels");
+        log<<"LEAD_PIXEL_STABILITY_PASS exact=1 positions=2 return=1\n";log.flush();
         log<<"TXT_RENDER_MATCH rows="<<snapshot_->rows.size()<<" samples=2 surfaces=2 exact=1\n";log.flush();
 
 

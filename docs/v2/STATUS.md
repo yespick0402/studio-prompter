@@ -1,11 +1,11 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-16 KST
-현재 단계: PHASE 07-03-R3 — v0.5.56 기존 뷰포트 렌더러 복원 및 초기화 분리 / 양 OS CI 대기
+현재 단계: PHASE 07-03-R4 — v0.5.57 리드선 물리 픽셀 정렬 / 양 OS CI 대기
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
 정식 2.0 배포: 없음
-신규 C++/Qt: Qt 6.12.1; v0.5.52 양 OS 통과; v0.5.55 양 OS 먼 위치 이동 실패; v0.5.56 후보.
+신규 C++/Qt: Qt 6.12.1; v0.5.52 양 OS 통과; v0.5.56 Windows GUI733 통과, Mac 리드선 한 행 불일치; v0.5.57 후보.
 
 ## 확정된 사항
 - 기존 기능은 참고하고 UI/내부 엔진은 새로 설계한다. C++ + Qt 6 + CMake 방향, 웹 브라우저 엔진 미사용.
@@ -837,3 +837,7 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 
 ## PHASE07-03-R3 — v0.5.56 CI checkpoint
 - Source 80b133f47ac8765f430ea61ad2c26ae9cd6c237a, [run 49714682542](https://github.com/yespick0402/studio-prompter/actions/runs/49714682542) observed queued. Both OS gate: version consistency, CTest12/12, READING_TIME_CORE_PASS, distant seek reaches latest coherent pixels and all earlier 100k checks, scene epoch, marker/texture equality, TXT_CAPTURE_COMPARE exact at both positions, TXT_RENDER_MATCH, READING_TIME_UI_PASS, GUI733/743, PACKAGE_INTEGRATION_PASS. If seek still fails revert remaining epoch change; if D3 fails inspect TXT_CAPTURE_DIFF and texture/state logs before proposing further targeted change. No relaxations. Main SHA verified unchanged; physical gate pending.
+
+## PHASE07-03-R4 — v0.5.57 device-pixel-aligned lead (2026-12-16 KST)
+- v0.5.56 source 80b133f47ac8765f430ea61ad2c26ae9cd6c237a [run 49714682542](https://github.com/yespick0402/studio-prompter/actions/runs/49714682542) Windows153143638626 success CTest12/12 READING_TIME_CORE_PASS READING_TIME_UI_PASS exact TXT captures GUI733 PACKAGE_INTEGRATION_PASS. Mac153143638633 CTest12/12 READING_TIME_CORE_PASS and distant seek all pass, document epochs, canonical bytes, all rows, exact Enter bitmap/coordinates, exact cropped texture origins and pixels. Both capture sizes equal, enter=0 marks=0 lead=1 sharp=1 DPR1. Mac only start preview mismatch: TXT_CAPTURE_DIFF pixels=528 bounds=32,149..559,149 max_channel_delta=4 formats=6/6; output exact at start, both exact later. Canvas x31.1111 y~0 w529.778 h298. Pixel row149 precisely coincides with default 1.5-reference-unit lead (0.828 physical pixel). This strongly localizes mismatch to fractional lead coverage/composition, not script glyphs, Enter markers or large-document engine. Actual backend-level mechanism remains unproven.
+- v0.5.57 R4: only lead paint path changed in Surface: draw lead as final root child in item coordinates; snap edges to physical device pixel grid within canvas using deviceAlignedLead, min one physical pixel for clipped visible subpixel line. Preserve legacy default top anchor, custom centered position, flipY, color/opacity/visibility and stored half-unit value; no change to logical coordinates, text/texture/cache/clip/viewport engine, time calculations or file format. At subpixel scale the displayed line thickness is rounded to whole physical pixels (intentional paint-only choice); DPR2 default remains exact 1.5 logical px. Core tests actual failing Mac geometry, default output, Retina, mirror, boundaries, invalid geometry; add exact return-to-start capture and LEAD_PIXEL_STABILITY_PASS. All prior tests retained, no pixel tolerance or masking. Verify both OS; if mismatch persists inspect diagnostic evidence, no broad renderer rewrite. Main unchanged; last accepted both OS v0.5.52. Physical gate after CI.
