@@ -177,6 +177,14 @@ int main(int argc,char **argv){
             edge.text=QStringLiteral("A#1#2B");
             check(markers::projectReadingBlock(edge).block.text=="AB","adjacent inline marker tokens consume no width");
             check(markers::projectReadingBlock(cueInput.blocks.back()).block.sameContent(cueInput.blocks.back()),"projection leaves marker-free block unchanged");
+            const auto insertion=[](const QString &source,int at){
+                const auto token=markers::readingInsertion(source,at,"007");
+                if(!token)return false;
+                BlockInput a,b;a.text=source;b.text=source;b.text.insert(at,*token);
+                return markers::projectReadingBlock(a).block.text==markers::projectReadingBlock(b).block.text;
+            };
+            check(insertion("ABC DEF",3)&&insertion("ABC DEF",4)&&insertion("ABC  DEF",4)&&insertion(" ABC",0)&&insertion("ABC ",4),"marker insert preserves exact surrounding body whitespace");
+            check(!markers::readingInsertion("ABC123",4,"007")&&!markers::readingInsertion("#123",2,"007"),"unsafe numeric boundary insertion refused");
             std::cout<<"MARKER_ZERO_WIDTH_CORE_PASS source=1 utf16=1 alignment=1 wrap=1 style=1 live=pending\n";
         }
         std::cout<<"MARKER_LAYOUT_CORE_PASS hidden_geometry=1 source_unchanged=1 activation=gated\n";

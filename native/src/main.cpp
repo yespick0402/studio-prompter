@@ -11,6 +11,7 @@
 #include "output_fullscreen_mac.hpp"
 #endif
 #include "layout.hpp"
+#include "marker_layout.hpp"
 #include "playback.hpp"
 #include "surface.hpp"
 #include "async_layout.hpp"
@@ -562,7 +563,7 @@ class Lab final : public QWidget {
 public:
     explicit Lab(txt::OutputSchema schema=txt::OutputSchema::Geometry):storageSchema_(schema){
         if(schema==txt::OutputSchema::Geometry)outputGeometry_=output::Geometry{};
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.59"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.60"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *header=new QHBoxLayout;header->setSpacing(7);main->addLayout(header);
@@ -1087,13 +1088,15 @@ private:
             markerMessage(QStringLiteral("마커 번호는 숫자만 입력하세요"));return false;
         }
         auto *doc=editor_->document();
-        const QString token=QStringLiteral(" #%1 ").arg(number);
         if(expectedRevision!=revision_||editor_->isReadOnly()||offset<0||offset>=doc->characterCount()||
-            qint64(doc->characterCount())-1+token.size()>txt::MaxTextUnits){
+            qint64(doc->characterCount())-1+number.size()+3>txt::MaxTextUnits){
             markerMessage(QStringLiteral("대본 변경 또는 문서 한도 · 마커 삽입 취소"));return false;
         }
+        const auto block=doc->findBlock(offset);
+        const auto token=block.isValid()?markers::readingInsertion(block.text(),offset-block.position(),number):std::optional<QString>{};
+        if(!token){markerMessage(QStringLiteral("본문을 바꾸지 않고 마커를 넣을 수 없는 위치입니다. 숫자 또는 기존 마커 밖으로 커서를 이동하세요."));return false;}
         if(workspaceMode_==2)setWorkspaceMode(0);
-        QTextCursor c(doc);c.setPosition(offset);c.beginEditBlock();c.insertText(token);c.endEditBlock();
+        QTextCursor c(doc);c.setPosition(offset);c.beginEditBlock();c.insertText(*token);c.endEditBlock();
         editor_->setTextCursor(c);editor_->ensureCursorVisible();editorView_->focusEditor();queueToolbarRefresh();
         markerMessage(QStringLiteral("마커 #%1 삽입").arg(number));return true;
     }
@@ -2336,7 +2339,7 @@ private:
             screensPage->insertWidget(2,scroll,1);screensPage->setStretch(screensPage->count()-1,0);
         }
         auto *markerPage=page(QStringLiteral("마커"),QStringLiteral("프리뷰에서는 마커를 항상 표시합니다. 실제 송출 표시 여부는 이 PC에 저장되며 대본 파일이나 줄바꿈에 영향을 주지 않습니다."));
-        auto *showMarkers=new QCheckBox(QStringLiteral("실제 송출 화면에 마커 표시"));showMarkers->setObjectName("showOutputMarkers");showMarkers->setChecked(showOutputMarkers_);
+        auto *showMarkers=new QCheckBox(QStringLiteral("실제 송출 화면 여백에 마커 표시"));showMarkers->setObjectName("showOutputMarkers");showMarkers->setChecked(showOutputMarkers_);
         markerPage->insertWidget(1,showMarkers);
         connect(showMarkers,&QCheckBox::toggled,&dialog,[this,showMarkers](bool show){
             if(!setMarkerVisibility(show)){QSignalBlocker guard(showMarkers);showMarkers->setChecked(showOutputMarkers_);markerMessage(QStringLiteral("마커 표시 설정 저장 실패"));}
@@ -2645,7 +2648,10 @@ private:
     void startLayout(){
         if(worker_.busy()||!layoutDirty_)return;
         layoutDirty_=false;
-        try{QElapsedTimer capture;capture.start();auto input=captureLayout(*editor_->document());input.outputGeometry=outputGeometry_;input.markerRasters=true;captureMs_=capture.nsecsElapsed()/1e6;timing_.observeCapture(captureMs_);worker_.start(std::move(input),revision_,snapshot_,true,priorityAnchor());}
+        try{QElapsedTimer capture;capture.start();auto input=captureLayout(*editor_->document());input.outputGeometry=outputGeometry_;input.zeroWidthMarkers=true;
+            for(auto &b:input.blocks)if(b.text.contains(u'#')&&markers::projectReadingBlock(b).block.text.trimmed().isEmpty())
+                b.blankFactor=blankFactor(*editor_->document());
+            captureMs_=capture.nsecsElapsed()/1e6;timing_.observeCapture(captureMs_);worker_.start(std::move(input),revision_,snapshot_,true,priorityAnchor());}
         catch(const std::exception &e){layoutError_=QString::fromUtf8(e.what());}
     }
     int priorityAnchor() const{
@@ -4494,22 +4500,23 @@ int Lab::integration(QTextStream &log){
             playback_.pause();playback_.seek(0);refreshDisplay();
             const auto shared=snapshot_;const auto digest=scriptDigest();const auto pos=playback_.position();
             const auto row=shared->spans.front().first;
-            check(shared->rows[row].markerPaint&&!shared->rows[row].hiddenRaster.isEmpty()&&shared->markerBytes>0&&shared->input.markerRasters,"shared snapshot contains sparse hidden raster");
+            check(shared->rows[row].blank&&shared->rows[row].markerLabels=="#123"&&shared->input.zeroWidthMarkers&&shared->markerBytes==0,
+                "shared zero-width snapshot contains marker annotation without body raster");
             const auto brightInRow=[&](QQuickWindow *w,Surface *surface,int index){
                 const auto image=w->grabWindow().convertToFormat(QImage::Format_RGB32);
                 const auto rect=surface->canvasRect();if(image.isNull()||rect.isEmpty())return -1;
                 const auto &r=shared->rows[index];const double scale=rect.height()/shared->height;
                 const double sy=image.height()/surface->height(),sx=image.width()/surface->width();
                 const int top=std::max(0,int(std::ceil((rect.top()+(r.y+shared->shiftAt(pos))*scale)*sy)));
-                const int bottom=std::min(image.height(),int(std::floor((rect.top()+(r.y+shared->shiftAt(pos)+r.rasterHeight)*scale)*sy)));
+                const int bottom=std::min(image.height(),int(std::floor((rect.top()+(r.y+shared->shiftAt(pos)+r.height)*scale)*sy)));
                 const int left=std::max(0,int(std::ceil(rect.left()*sx))),right=std::min(image.width(),int(std::floor(rect.right()*sx)));
                 int count=0;for(int y=top;y<bottom;++y){const auto *p=reinterpret_cast<const QRgb*>(image.constScanLine(y));for(int x=left;x<right;++x)if(std::max({qRed(p[x]),qGreen(p[x]),qBlue(p[x])})>100)++count;}
                 return count;
             };
-            check(until([&]{return brightInRow(previewWindow_,preview_,row)>30&&brightInRow(output_.get(),outSurface_,row)==0;}),"actual preview marker-only glyphs visible and output pixels absent");
+            check(until([&]{return preview_->renderedCues()>0&&outSurface_->renderedCues()==0&&brightInRow(previewWindow_,preview_,row)>0&&brightInRow(output_.get(),outSurface_,row)==0;}),"actual preview marker-only glyphs visible and output pixels absent");
             const auto beforeToggle=outSurface_->renderSerial();
             outSurface_->setHideMarkers(false);
-            check(until([&]{return outSurface_->renderSerial()>beforeToggle&&brightInRow(output_.get(),outSurface_,row)>30;}),"same output scene can show marker paint without rebuilding");
+            check(until([&]{return outSurface_->renderSerial()>beforeToggle&&outSurface_->renderedCues()>0&&brightInRow(output_.get(),outSurface_,row)>0;}),"same output scene can show marker paint without rebuilding");
             const auto shownSerial=outSurface_->renderSerial();outSurface_->setHideMarkers(true);
             check(until([&]{return outSurface_->renderSerial()>shownSerial&&brightInRow(output_.get(),outSurface_,row)==0;})&&snapshot_==shared&&playback_.position()==pos&&!worker_.busy(),"return to hidden paint retains geometry and marker-free pixels");
             const auto inlineRow=shared->spans[1].first;
@@ -4517,10 +4524,49 @@ int Lab::integration(QTextStream &log){
             // existing expected-pixel probe for the respective paint variant.
             playback_.seek(shared->markerPositionFor(shared->input.blocks[1].offset).value());refreshDisplay();
             check(until([&]{return probe(previewWindow_,preview_,displayPosition_).ok()&&probe(output_.get(),outSurface_,displayPosition_).ok();}),"inline marker output retains actual ordinary glyph pixels");
-            check(shared->rows[inlineRow].markerPaint&&snapshot_==shared&&scriptDigest()==digest&&editor_->toPlainText()==fixture.text,"marker visibility never reflows or changes stored source");
+            check(shared->rows[inlineRow].markerLabels.contains("#42")&&snapshot_==shared&&scriptDigest()==digest&&editor_->toPlainText()==fixture.text,"marker visibility never reflows or changes stored source");
             stopOutput();check(startOutput()&&renderReady()&&snapshot_==shared,"reopened output uses same hidden snapshot");
             log<<"MARKER_SURFACE_PASS sparse_bytes="<<shared->markerBytes<<" total_cache="<<shared->compressedBytes<<" source_unchanged=1 shared_geometry=1\n";log.flush();
             stopOutput();
+        }
+
+        // Compare actual full native images before/after inserting a marker.
+        // Hide annotations on both for the equality check, then show them
+        // separately in the already-existing gutter.
+        {
+            txt::Script fixture;fixture.text=QStringLiteral("ABC DEF 한글\n")+QString(100,u'가')+QStringLiteral(" 끝");
+            check(replaceDraft(fixture,false,allow,why)&&waitLayout()&&startOutput()&&renderReady(),"zero-width live pixel fixture");
+            toggle("lead")->setChecked(false);toggle("enter")->setChecked(false);toggle("mirror")->setChecked(false);toggle("mirrorY")->setChecked(false);
+            preview_->setHideMarkers(true);applyMarkerVisibility(false);
+            for(const auto align:{Qt::AlignLeft,Qt::AlignHCenter,Qt::AlignRight}){
+                QTextCursor cursor(editor_->document());cursor.select(QTextCursor::Document);QTextBlockFormat block;block.setAlignment(align);cursor.mergeBlockFormat(block);
+                check(waitLayout(),"zero-width reference alignment ready");
+                playback_.pause();playback_.seek(0);refreshDisplay();
+                auto captureStable=[&](QImage &p,QImage &o){
+                    QImage a,b;int stable=0;
+                    return until([&]{
+                        if(!snapshot_||displaySnapshot_!=snapshot_||preview_->renderedGeneration()!=snapshot_->generation||outSurface_->renderedGeneration()!=snapshot_->generation||
+                           !probe(previewWindow_,preview_,0).ok()||!probe(output_.get(),outSurface_,0).ok())return false;
+                        p=previewWindow_->grabWindow();o=output_->grabWindow();
+                        if(p.isNull()||o.isNull())return false;
+                        stable=(p==a&&o==b)?stable+1:1;a=p;b=o;return stable>=3;
+                    },10000);
+                };
+                QImage p0,o0,p1,o1;check(captureStable(p0,o0),"marker-free reference actual pixels");
+                const auto old=snapshot_;const auto source=editor_->toPlainText();
+                check(insertMarkerAt("42",3,revision_)&&waitLayout(),"live marker insertion and layout");
+                playback_.seek(0);refreshDisplay();
+                check(captureStable(p1,o1)&&p0==p1&&o0==o1&&old->end==snapshot_->end,
+                    "inserted hidden marker preserves exact actual preview and output pixels and scroll extent");
+                check(editor_->toPlainText()!=source&&editor_->toPlainText().contains("#42")&&snapshot_->markerPositionFor(3).has_value(),
+                    "live marker retains source and jump anchor");
+                editor_->undo();check(waitLayout()&&editor_->toPlainText()==source,"live marker undo restores reference text");
+            }
+            check(insertMarkerAt("42",3,revision_)&&waitLayout(),"annotation fixture inserted");
+            preview_->setHideMarkers(false);applyMarkerVisibility(true);playback_.seek(0);refreshDisplay();
+            check(until([&]{return preview_->renderedCues()>0&&outSurface_->renderedCues()>0;}),"visible annotations render separately on both native surfaces");
+            applyMarkerVisibility(false);check(until([&]{return outSurface_->renderedCues()==0&&preview_->renderedCues()>0;}),"hidden output removes only annotation");
+            stopOutput();log<<"MARKER_ZERO_WIDTH_LIVE_PASS exact=1 alignments=3 source=1 jump=1 undo=1 visibility=1\n";log.flush();
         }
 
         // Operator keyboard cues: real dispatch, exact shared geometry,
@@ -4603,7 +4649,7 @@ int Lab::integration(QTextStream &log){
                 else if(auto *other=qobject_cast<QDialog*>(QApplication::activeModalWidget()))other->reject();
             });
             button("insertMarker")->click();
-            check(insertSeen&&editor_->toPlainText()==original.left(3)+" #007 "+original.mid(3)&&waitLayout(),"actual insert button preserves selected text and leading zeros");
+            check(insertSeen&&editor_->toPlainText()==original.left(3)+"#007"+original.mid(3)&&waitLayout(),"actual insert button preserves selected text and leading zeros");
             editor_->undo();check(waitLayout()&&scriptDigest()==base&&editor_->toPlainText()==original,"marker insertion single native undo preserves exact source");
             editor_->redo();check(waitLayout()&&editor_->toPlainText().contains("#007"),"marker insertion native redo");
             editor_->undo();check(waitLayout()&&scriptDigest()==base,"marker insertion restored baseline");
@@ -4657,11 +4703,11 @@ int Lab::integration(QTextStream &log){
                 const auto rect=outSurface_->canvasRect();if(image.isNull()||rect.isEmpty())return -1;
                 const double sy=image.height()/outSurface_->height(),sx=image.width()/outSurface_->width(),scale=rect.height()/singleSnapshot->height;
                 const int top=std::max(0,int(std::ceil((rect.top()+singleSnapshot->shiftAt(0)*scale)*sy)));
-                const int bottom=std::min(image.height(),int(std::floor((rect.top()+(singleSnapshot->shiftAt(0)+singleSnapshot->rows.front().rasterHeight)*scale)*sy)));
+                const int bottom=std::min(image.height(),int(std::floor((rect.top()+(singleSnapshot->shiftAt(0)+singleSnapshot->rows.front().height)*scale)*sy)));
                 const int left=std::max(0,int(std::ceil(rect.left()*sx))),right=std::min(image.width(),int(std::floor(rect.right()*sx)));
                 int count=0;for(int y=top;y<bottom;++y){const auto *p=reinterpret_cast<const QRgb*>(image.constScanLine(y));for(int x=left;x<right;++x)if(std::max({qRed(p[x]),qGreen(p[x]),qBlue(p[x])})>100)++count;}return count;
             };
-            check(until([&]{return bright()>30;}),"persisted shown marker actual output pixels");
+            check(until([&]{return outSurface_->renderedCues()>0&&bright()>0;}),"persisted shown marker actual output pixels");
             {QSettings settings(ini,QSettings::IniFormat);check(writeMarkerVisibility(settings,false),"persist hidden preference");}
             {QSettings settings(ini,QSettings::IniFormat);check(!readMarkerVisibility(settings),"hidden preference restored");applyMarkerVisibility(readMarkerVisibility(settings));settings.setValue("OutputMarkersV1/visibility","invalid");settings.sync();check(!readMarkerVisibility(settings),"invalid preference defaults hidden");}
             check(until([&]{return bright()==0;})&&snapshot_==singleSnapshot&&scriptDigest()==singleDigest,"hidden restored actual pixels without reflow or source change");

@@ -95,6 +95,31 @@ ReadingProjection projectReadingBlock(const BlockInput &source){
     if(index.entries().isEmpty())result.block=source;
     return result;
 }
+std::optional<QString> readingInsertion(const QString &paragraph,int at,const QString &number){
+    if(at<0||at>paragraph.size()||number.isEmpty()||number.size()>64)return {};
+    for(auto ch:number)if(ch<u'0'||ch>u'9')return {};
+    if(at>0&&at<paragraph.size()&&paragraph.at(at-1).isHighSurrogate()&&paragraph.at(at).isLowSurrogate())return {};
+    BlockInput before;before.text=paragraph;
+    const auto original=Index::scan(paragraph);
+    const auto clean=projectReadingBlock(before).block.text;
+    const QString cue=QStringLiteral("#")+number;
+    const QStringList candidates{cue,cue+u' ',u' '+cue,u' '+cue+u' '};
+    for(const auto &token:candidates){
+        BlockInput after;after.text=paragraph;after.text.insert(at,token);
+        const auto updated=Index::scan(after.text);
+        if(updated.entries().size()!=original.entries().size()+1||projectReadingBlock(after).block.text!=clean)continue;
+        const int cueOffset=at+int(token.indexOf(u'#'));
+        bool added=false,valid=true;qsizetype old=0;
+        for(const auto &m:updated.entries()){
+            if(!added&&m.offset==cueOffset&&m.number==number){added=true;continue;}
+            if(old>=original.entries().size()){valid=false;break;}
+            const auto &prev=original.entries()[old++];
+            if(m.number!=prev.number||m.offset!=prev.offset+(prev.offset>=at?token.size():0)){valid=false;break;}
+        }
+        if(valid&&added&&old==original.entries().size())return token;
+    }
+    return {};
+}
 bool sameRowGeometry(const Snapshot &a,const Snapshot &b){
     if(a.width!=b.width||a.height!=b.height||a.margin!=b.margin||a.marginRight!=b.marginRight||
        a.end!=b.end||a.contentEnd!=b.contentEnd||a.rows.size()!=b.rows.size()||a.spans.size()!=b.spans.size())return false;

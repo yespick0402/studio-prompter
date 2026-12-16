@@ -7,6 +7,8 @@
 #include <QSGGeometry>
 #include <QSGTexture>
 #include <QMatrix4x4>
+#include <QPainter>
+#include <QFontMetrics>
 #include <map>
 #include <algorithm>
 
@@ -24,7 +26,9 @@ struct Root:QSGNode{
     QSGClipNode *textClip=new QSGClipNode;
     QSGTransformNode *track=new QSGTransformNode;
     QSGSimpleRectNode *lead=new QSGSimpleRectNode;
-    std::map<int,QSGSimpleTextureNode*> images,marks;
+    std::map<int,QSGSimpleTextureNode*> images,marks,cues;
+    QSGClipNode *cueClip=nullptr;
+    QSGTransformNode *cueTrack=nullptr;
     static void initClip(QSGClipNode *node){
         node->setIsRectangular(true);auto *geometry=new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(),4);
         geometry->setDrawingMode(QSGGeometry::DrawTriangleStrip);node->setGeometry(geometry);node->setFlag(QSGNode::OwnsGeometry,true);
@@ -56,6 +60,7 @@ struct Root:QSGNode{
         }
         sharpIdentity.clear();sharp.reset();
         for(auto &entry:marks){track->removeChildNode(entry.second);delete entry.second;}marks.clear();
+        for(auto &entry:cues){cueTrack->removeChildNode(entry.second);delete entry.second;}cues.clear();
         generation=next->generation;identity=next;hidden=hide;
     }
 };
@@ -118,6 +123,7 @@ QSGNode *Surface::updatePaintNode(QSGNode *old,UpdatePaintNodeData*){
         delete root;
         renderedRows_.store(0,std::memory_order_release);
         renderedMarks_.store(0,std::memory_order_release);
+        renderedCues_.store(0,std::memory_order_release);
         renderedGeneration_.store(0,std::memory_order_release);
         renderedDocumentEpoch_.store(documentEpoch_,std::memory_order_release);
         sharpScale_.store(1,std::memory_order_release);sharpRows_.store(0,std::memory_order_release);
@@ -194,6 +200,40 @@ QSGNode *Surface::updatePaintNode(QSGNode *old,UpdatePaintNodeData*){
         }
         if(enter_&&r.enter&&!root->marks.count(i)){auto *n=makeTexture(window(),root->track,s.enterImage,QRectF(r.enterX,r.y,24,24));if(n)root->marks.emplace(i,n);}
     }
+    // Optional number labels live in an existing horizontal gutter, never
+    // in the body text track. Keep normal scene structure untouched when
+    // no cues are visible. Clip to the same vertical safe area.
+    if(s.input.zeroWidthMarkers&&!hideMarkers_){
+        const bool left=s.margin>=s.marginRight;
+        const int gutter=std::min(120,std::max(s.margin,s.marginRight)-4);
+        if(gutter>=22){
+            if(!root->cueTrack){
+                root->cueClip=new QSGClipNode;Root::initClip(root->cueClip);
+                root->cueTrack=new QSGTransformNode;root->clip->appendChildNode(root->cueClip);
+                root->cueClip->appendChildNode(root->cueTrack);
+            }
+            Root::setClipBounds(root->cueClip,QRectF(0,s.clipTop(),s.width,s.clipBottom()-s.clipTop()));
+            root->cueTrack->setMatrix(track);
+            discardOutside(root->cues,root->cueTrack,lo,hi);
+            for(int i=lo;i<hi;++i){
+                const auto &r=s.rows[i];if(r.markerLabels.isEmpty()||root->cues.count(i))continue;
+                const int h=std::min(24,int(std::floor(r.height)));
+                if(h<8)continue;
+                QImage image(gutter*2,h*2,QImage::Format_ARGB32_Premultiplied);image.fill(Qt::transparent);
+                QPainter painter(&image);painter.scale(2,2);painter.setRenderHint(QPainter::TextAntialiasing);
+                QFont font=s.input.font;font.setPixelSize(std::max(8,std::min(16,h-3)));font.setBold(true);painter.setFont(font);
+                painter.fillRect(QRectF(0,0,gutter,h),QColor("#293a50"));painter.setPen(QColor("#c9e5ff"));
+                const auto text=QFontMetrics(font).elidedText(r.markerLabels,Qt::ElideRight,gutter-4);
+                painter.drawText(QRectF(2,0,gutter-4,h),Qt::AlignCenter,text);painter.end();
+                const double x=left?s.margin-gutter-2:s.width-s.marginRight+2;
+                auto *node=makeTexture(window(),root->cueTrack,image,QRectF(x,r.y,gutter,h));
+                if(node)root->cues.emplace(i,node);
+            }
+        }
+    }
+    if(root->cueTrack&&(!s.input.zeroWidthMarkers||hideMarkers_||std::max(s.margin,s.marginRight)<26))
+        discardOutside(root->cues,root->cueTrack,0,0);
+    renderedCues_.store(int(root->cues.size()),std::memory_order_release);
     reusedTextures_.store(root->reused,std::memory_order_release);
     sharpScale_.store(activeSharp?activeSharp->scale:1,std::memory_order_release);
     sharpRows_.store(int(root->sharpIdentity.size()),std::memory_order_release);
