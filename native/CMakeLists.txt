@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(StudioPrompterEngineLab VERSION 0.5.67 LANGUAGES CXX)
+project(StudioPrompterEngineLab VERSION 0.5.68 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)

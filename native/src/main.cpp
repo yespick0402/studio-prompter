@@ -668,7 +668,7 @@ class Lab final : public QWidget {
 public:
     explicit Lab(txt::OutputSchema schema=txt::OutputSchema::Geometry):storageSchema_(schema){
         if(schema==txt::OutputSchema::Geometry)outputGeometry_=output::Geometry{};
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.67"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.68"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *headerBar=new QWidget(this);headerBar->setObjectName("productHeader");
@@ -740,6 +740,7 @@ public:
         leftAlign->setAccessibleName(QStringLiteral("왼쪽 정렬"));leftAlign->setToolTip(leftAlign->accessibleName());
         center->setAccessibleName(QStringLiteral("가운데 정렬"));center->setToolTip(center->accessibleName());
         rightAlign->setAccessibleName(QStringLiteral("오른쪽 정렬"));rightAlign->setToolTip(rightAlign->accessibleName());
+        for(auto *b:{leftAlign,center,rightAlign}){b->setCheckable(true);b->setAutoExclusive(false);}
         background->setAccessibleName(QStringLiteral("프롬프터 배경색"));background->setToolTip(background->accessibleName());background->setText(QStringLiteral("배경"));
         clearShade->setToolTip(QStringLiteral("선택 글자 또는 전체 대본의 글자 음영만 제거합니다."));
         // Favorites stay immediately beside their color tool, never in a separate strip.
@@ -749,6 +750,8 @@ public:
         auto *editActions=new QHBoxLayout;editActions->setSpacing(5);actionRows->addLayout(editActions);
         for(auto *b:{pastePlain,pasteRich,insertMarker,markerList}){extra->removeWidget(b);editActions->addWidget(b);}
         extra->addStretch();editActions->addStretch();
+        auto *alignmentStatus=new QLabel;alignmentStatus->setObjectName("alignmentStatus");alignmentStatus->setTextFormat(Qt::PlainText);
+        alignmentStatus->setAlignment(Qt::AlignRight|Qt::AlignVCenter);editActions->addWidget(alignmentStatus);
         // Dedicated full-width status row; no competition with color buttons.
         auto *mixed=new QLabel;mixed->setObjectName("mixedFormat");mixed->setTextFormat(Qt::PlainText);
         mixed->setWordWrap(true);mixed->setMargin(6);
@@ -954,9 +957,9 @@ public:
         refreshFavoriteButtons();
         connect(spacing,qOverload<double>(&QDoubleSpinBox::valueChanged),this,[fmt](double v){QTextCharFormat c;c.setFontLetterSpacingType(QFont::AbsoluteSpacing);c.setFontLetterSpacing(v);fmt(c);});
         connect(row,qOverload<double>(&QDoubleSpinBox::valueChanged),this,[this](double v){applyRowFactor(*editor_->document(),editor_->textCursor(),v);});
-        connect(center,&QPushButton::clicked,this,[this]{applyAlignment(*editor_->document(),editor_->textCursor(),Qt::AlignHCenter);});
-        connect(leftAlign,&QPushButton::clicked,this,[this]{applyAlignment(*editor_->document(),editor_->textCursor(),Qt::AlignLeft);});
-        connect(rightAlign,&QPushButton::clicked,this,[this]{applyAlignment(*editor_->document(),editor_->textCursor(),Qt::AlignRight);});
+        connect(center,&QPushButton::clicked,this,[this]{applyToolbarAlignment(Qt::AlignHCenter);});
+        connect(leftAlign,&QPushButton::clicked,this,[this]{applyToolbarAlignment(Qt::AlignLeft);});
+        connect(rightAlign,&QPushButton::clicked,this,[this]{applyToolbarAlignment(Qt::AlignRight);});
         connect(blank,qOverload<double>(&QDoubleSpinBox::valueChanged),this,[this](double v){setBlankFactor(*editor_->document(),v);});
         connect(editor_,&QTextEdit::cursorPositionChanged,this,[this]{queueToolbarRefresh();if(!syncing_&&!visualHistorySignal_&&editorView_->editingFocus())followEditor(editor_->textCursor().position());});
         connect(editor_,&QTextEdit::selectionChanged,this,[this]{queueToolbarRefresh();});
@@ -2722,6 +2725,46 @@ private:
         toolbarRefreshQueued_=true;
         QTimer::singleShot(0,this,[this]{toolbarRefreshQueued_=false;refreshToolbar();});
     }
+    // Match document.cpp eachBlock: no selection or exact whole selection
+    // includes every paragraph (including a trailing empty block).
+    // A partial selection ending at the next paragraph start excludes it.
+    void refreshAlignmentToolbar(){
+        const auto *doc=editor_->document();const auto cursor=editor_->textCursor();
+        const int lo=cursor.hasSelection()?cursor.selectionStart():0;
+        const int hi=cursor.hasSelection()?cursor.selectionEnd():doc->characterCount();
+        const bool all=!cursor.hasSelection()||(lo==0&&hi==doc->characterCount()-1);
+        auto horizontal=[](const QTextBlock &b){
+            const auto a=b.blockFormat().alignment();
+            if(a.testFlag(Qt::AlignHCenter))return Qt::AlignHCenter;
+            if(a.testFlag(Qt::AlignRight))return Qt::AlignRight;
+            if(a.testFlag(Qt::AlignJustify))return Qt::AlignJustify;
+            return Qt::AlignLeft;
+        };
+        const auto first=doc->findBlock(lo);const auto active=first.isValid()?horizontal(first):Qt::AlignLeft;
+        bool mixed=false;
+        for(auto b=first;b.isValid()&&(all||b.position()<hi);b=b.next()){
+            if(horizontal(b)!=active){mixed=true;break;}
+        }
+        const std::array<const char*,3> names{"alignLeft","alignCenter","alignRight"};
+        const std::array<Qt::AlignmentFlag,3> values{Qt::AlignLeft,Qt::AlignHCenter,Qt::AlignRight};
+        for(size_t i=0;i<names.size();++i){
+            auto *button=findChild<QPushButton*>(names[i]);const QSignalBlocker blocker(button);
+            button->setChecked(!mixed&&active==values[i]);
+        }
+        const QString scope=all?QStringLiteral("전체 대본"):QStringLiteral("선택 문단");
+        const QString value=mixed?QStringLiteral("혼합 정렬"):active==Qt::AlignLeft?QStringLiteral("왼쪽"):active==Qt::AlignHCenter?QStringLiteral("가운데"):active==Qt::AlignRight?QStringLiteral("오른쪽"):QStringLiteral("기타 정렬");
+        auto *label=findChild<QLabel*>("alignmentStatus");
+        const QString message=scope+QStringLiteral(" · ")+value;
+        if(label->text()!=message){label->setText(message);label->setAccessibleName(message);
+            label->setToolTip(message+QStringLiteral("\n글자 일부만 선택해도 해당 문단 전체에 적용됩니다. 선택이 없으면 전체 대본에 적용됩니다."));}
+        if(label->property("mixedAlignment").toBool()!=mixed){
+            label->setProperty("mixedAlignment",mixed);label->setStyleSheet(mixed?QStringLiteral("color:#ffce81;"):QString());
+        }
+    }
+    void applyToolbarAlignment(Qt::Alignment alignment){
+        applyAlignment(*editor_->document(),editor_->textCursor(),alignment);
+        refreshAlignmentToolbar();queueToolbarRefresh();
+    }
     void refreshToolbar(){
         if(!editor_)return;
         QElapsedTimer measureToolbar;measureToolbar.start();
@@ -2737,6 +2780,7 @@ private:
         size->setValue(f.size);spacing->setValue(f.spacing);row->setValue(f.row);bold->setChecked(f.bold);italic->setChecked(f.italic);underline->setChecked(f.underline);strike->setChecked(f.strike);
         showSwatch(findChild<QPushButton*>("color"),QStringLiteral("글자색"),f.foreground);
         showSwatch(findChild<QPushButton*>("shade"),QStringLiteral("글자 음영"),f.background);
+        refreshAlignmentToolbar();
         const auto cursor=editor_->textCursor();
         MixedFields mixed{};
         if(cursor.hasSelection()){
@@ -3858,6 +3902,35 @@ int Lab::integration(QTextStream &log){
         check(editor_->toPlainText()==QStringLiteral("앞한글뒤")&&playback_.mode()==imeMode&&waitLayout(),"zoomed editor Backspace edits text not prompter reset");
         zoomControl->setCurrentIndex(zoomControl->findData(100));editorView_->clearFocus();setFocus();
 
+        // Actual alignment toolbar: selection contract, mixed feedback and undo.
+        {
+            const QString sample=QStringLiteral("첫 문단\n\n둘 문단\n");
+            editor_->setPlainText(sample);select(0,0);
+            auto *left=button("alignLeft");auto *middle=button("alignCenter");auto *right=button("alignRight");
+            auto *notice=findChild<QLabel*>("alignmentStatus");
+            auto allChecked=[&](QPushButton *expected){return left->isChecked()==(expected==left)&&middle->isChecked()==(expected==middle)&&right->isChecked()==(expected==right);};
+            auto alignAt=[&](int n){return editor_->document()->findBlockByNumber(n).blockFormat().alignment();};
+            auto selectAll=[&]{select(0,editor_->document()->characterCount()-1);};
+            left->click();
+            check(allChecked(left)&&notice->text()==QStringLiteral("전체 대본 · 왼쪽")&&alignAt(3)==Qt::AlignLeft&&globalAlignment(*editor_->document())==Qt::AlignLeft,"alignment no selection applies entire document including trailing empty paragraph");
+            const int third=editor_->document()->findBlockByNumber(2).position();
+            select(1,third);middle->click();
+            check(alignAt(0)==Qt::AlignHCenter&&alignAt(1)==Qt::AlignHCenter&&alignAt(2)==Qt::AlignLeft&&alignAt(3)==Qt::AlignLeft&&globalAlignment(*editor_->document())==Qt::AlignLeft&&allChecked(middle),"alignment partial and empty paragraphs included, next block boundary excluded");
+            select(third,1);check(allChecked(middle)&&notice->text()==QStringLiteral("선택 문단 · 가운데"),"alignment reverse selection same active state");
+            const int thirdInterior=third+1;
+            select(1,thirdInterior);check(allChecked(nullptr)&&notice->text()==QStringLiteral("선택 문단 · 혼합 정렬"),"mixed selected paragraph alignment clears all active buttons");
+            select(1,1);check(allChecked(nullptr)&&notice->text()==QStringLiteral("전체 대본 · 혼합 정렬"),"no selection shows actual whole-document mixed alignment");
+            select(thirdInterior,1);right->click();
+            check(alignAt(0)==Qt::AlignRight&&alignAt(1)==Qt::AlignRight&&alignAt(2)==Qt::AlignRight&&alignAt(3)==Qt::AlignLeft&&globalAlignment(*editor_->document())==Qt::AlignLeft&&allChecked(right),"reverse partial selection aligns exactly affected paragraphs");
+            button("undoEdit")->click();select(1,thirdInterior);
+            check(alignAt(0)==Qt::AlignHCenter&&alignAt(1)==Qt::AlignHCenter&&alignAt(2)==Qt::AlignLeft&&allChecked(nullptr),"alignment toolbar undo restores mixed state");
+            button("redoEdit")->click();select(1,thirdInterior);
+            check(alignAt(0)==Qt::AlignRight&&alignAt(2)==Qt::AlignRight&&allChecked(right),"alignment toolbar redo restores uniform selection");
+            selectAll();middle->click();
+            check(alignAt(0)==Qt::AlignHCenter&&alignAt(1)==Qt::AlignHCenter&&alignAt(2)==Qt::AlignHCenter&&alignAt(3)==Qt::AlignHCenter&&globalAlignment(*editor_->document())==Qt::AlignHCenter&&allChecked(middle)&&notice->text()==QStringLiteral("전체 대본 · 가운데"),"exact whole selection updates all paragraphs and default");
+            select(0,0);middle->click();check(allChecked(middle)&&editor_->toPlainText()==sample,"click active alignment remains active and never changes text");
+            log<<"UI_ALIGNMENT_PASS whole=1 partial=1 empty=1 boundary=1 reverse=1 mixed=1 undo_redo=1\\n";log.flush();
+        }
         // Real editor import/export controller, before any file lifecycle UI.
         // Preserve the existing 225 checks and finish with a fresh live worker.
         editor_->setPlainText(QStringLiteral("전체 기본\n부분 서식\n\n끝"));
@@ -3922,6 +3995,9 @@ int Lab::integration(QTextStream &log){
             {3,3,QJsonObject{{"highlight","#FF204080"},{"underline",true},{"strike",true},{"spacing",2},{"spacingType","absolute"}}}};
         picture.paragraphs={{0,QJsonObject{{"rowFactor",1.7},{"alignment","right"}}},{1,QJsonObject{{"rowFactor",2.5}}}};
         check(installScript(picture,why)&&waitLayout()&&renderReady(),"render roundtrip mixed fixture installed");
+        const int alignmentSample=editor_->document()->findBlockByNumber(2).position();
+        select(alignmentSample,alignmentSample+1);button("alignCenter")->click();
+        check(waitLayout()&&renderReady()&&snapshot_->input.blocks[2].alignment==Qt::AlignHCenter&&snapshot_->input.blocks[0].alignment==Qt::AlignRight,"actual alignment button publishes selected paragraph to both surfaces");
         const auto sourceGeneration=revision_;
         auto beforePicture=captureCurrentScript();auto savedPicture=txt::encode(beforePicture.script,true);
         check(beforePicture.ok()&&savedPicture.ok(),"render roundtrip actual editor captured");
@@ -3989,6 +4065,7 @@ int Lab::integration(QTextStream &log){
             "explicit document replacement invalidates both scene identities even if updates coalesce");
         auto afterPicture=captureCurrentScript();
         check(afterPicture.ok()&&txt::encode(afterPicture.script,true).bytes==savedPicture.bytes,"actual editor canonical TXT bytes identical after restoration");
+        check(editor_->document()->findBlockByNumber(2).blockFormat().alignment()==Qt::AlignHCenter&&editor_->document()->begin().blockFormat().alignment()==Qt::AlignRight,"selected toolbar alignment survives native TXT reopen");
         check(snapshot_->rows.size()==oldSnapshot->rows.size()&&std::abs(snapshot_->end-oldSnapshot->end)<1e-7,"actual restored total geometry identical");
         bool rowsEqual=true;
         for(qsizetype i=0;i<snapshot_->rows.size();++i){
@@ -5591,6 +5668,7 @@ QPushButton#output:disabled { background:#34313a; color:#b9b2bf; border-color:#6
 QWidget#productHeader { background:#1b1e24; border:1px solid #343943; border-radius:5px; }
 QWidget#formatToolbar,QWidget#colorActionToolbar { background:#22252c; border:1px solid #343943; border-radius:5px; }
 QWidget#formatToolbar QCheckBox { spacing:4px; font-weight:600; }
+QLabel#alignmentStatus { color:#bac7d8; }
 QLabel#mixedFormat { color:#bac7d8; background:#191c22; border:1px solid #343943; border-radius:4px; }
 QLineEdit,QComboBox,QSpinBox,QDoubleSpinBox { background:#252930; border:1px solid #414650; border-radius:4px; padding:4px; }
 QPushButton:focus,QLineEdit:focus,QComboBox:focus,QSpinBox:focus,QDoubleSpinBox:focus { border-color:#83b8ec; }

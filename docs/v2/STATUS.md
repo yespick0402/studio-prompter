@@ -1,11 +1,11 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-16 KST
-현재 단계: PHASE08-02A — v0.5.67 Qt 변수명 충돌 수정 / CI 대기
+현재 단계: PHASE08-02B — v0.5.68 선택 문단 정렬 UI 후보 CI 대기
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
 정식 2.0 배포: 없음
-신규 C++/Qt: v0.5.65 양 OS CI 통과; v0.5.66 컴파일 실패; v0.5.67 후보.
+신규 C++/Qt: v0.5.67 양 OS CI 통과; v0.5.68 후보.
 
 ## 확정된 사항
 - 기존 기능은 참고하고 UI/내부 엔진은 새로 설계한다. C++ + Qt 6 + CMake 방향, 웹 브라우저 엔진 미사용.
@@ -943,3 +943,9 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 - Root cause: newly introduced local variable `slots` in ProductColorDialog is expanded by Qt's slots macro. Rename declaration and all three references to `favoriteRow`; no change to palette, HSV, settings, layout, runtime semantics or regression assertions. Scan for remaining equivalent keyword misuse. Bump synchronized candidate package/application version to v0.5.67. Both hosted OS builds and all tests remain required. No main/release changes. Last accepted v0.5.65, both OS run49908144297. PHASE08-02B blocked until actual 08-02A dual-OS success.
 
 - Corrected source `9ba3a8dc54d741a7eab40d47863e39c3db4df832`, [CI run 49918714293](https://github.com/yespick0402/studio-prompter/actions/runs/49918714293) in progress. Source diff is three local identifier lines and one window version line; synchronized packaging version declarations only, no test removal. Verify both OS, UI_COLOR_PICKER_PASS and package before 08-02B.
+
+
+## PHASE08-02A accepted / PHASE08-02B v0.5.68 candidate (2026-12-17 KST)
+- User Success independently verified: [run 49918714293](https://github.com/yespick0402/studio-prompter/actions/runs/49918714293), source 9ba3a8dc54d741a7eab40d47863e39c3db4df832, Windows job153851654202 core12/12 GUI800, Mac153851654228 core12/12 GUI810, UI_COLOR_PICKER_PASS and PACKAGE_INTEGRATION_PASS both. Source/legacy jobs success. v0.5.66 compiler collision resolved. Physical visual/monitor/DPI gates remain open.
+- 08-02B reuses applyAlignment/eachBlock without changing document engine; actual three buttons now checkable, reflect uniform target paragraphs and no checked button for mixed alignment, with textual whole/selected scope and mixed indicator. No selection and exact whole selection include every paragraph including trailing blank; partial selection excludes next paragraph at end boundary, reverse selection same scope. Global default only changes on whole scope. Toolbar refresh reads only, stops alignment scan as soon as mixed detected. Separate short alignment status on existing edit action row keeps character mixed-format text contract intact. Undo/redo through existing edit history.
+- Add real button/selection regression for whole, partial, empty, boundary, reverse, mixed and active state, undo/redo and full selection; extend existing exact render/TXT roundtrip fixture with actual toolbar alignment, verify snapshot and restored paragraphs. Existing tests retained. Candidate v0.5.68 pending both hosted OS CI; next 08-03A history store only after dual pass. No main/release changes.

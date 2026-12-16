@@ -2,9 +2,9 @@
 2026-12-16 KST
 
 ## Current checkpoint — authoritative
-- Latest update: PHASE08-02A v0.5.66 failed compile both OS; Qt slots macro collision corrected in v0.5.67 candidate.
-- Last accepted executable v0.5.65 source 66ffb0b893f9ab2b77cd2d4e7e1c78f07eeab14f run 49908144297 success; CTest12/12 both, GUI787/797.
-- Current task: validate v0.5.67 dual OS and actual UI_COLOR_PICKER_PASS before 08-02B. A-R3 approved; main unchanged.
+- Latest update: PHASE08-02A v0.5.67 accepted both OS; 08-02B v0.5.68 candidate CI pending.
+- Last accepted executable v0.5.67 source 9ba3a8dc54d741a7eab40d47863e39c3db4df832 run 49918714293 success; CTest12/12 both, GUI800/810.
+- Current task: validate 08-02B v0.5.68 dual OS, then 08-03A. A-R3 approved; main unchanged.
 
 ## Previous checkpoint — historical; see latest 06-04D entry
 - v2-development only; main legacy v1.2.7 untouched. C++/Qt 6.12.1/CMake; Public and GitHub-hosted runners unchanged; no release.
@@ -528,3 +528,9 @@ Direct GitHub connector analysis, source changes, tests, docs, version consisten
 - Root cause: newly introduced local variable `slots` in ProductColorDialog is expanded by Qt's slots macro. Rename declaration and all three references to `favoriteRow`; no change to palette, HSV, settings, layout, runtime semantics or regression assertions. Scan for remaining equivalent keyword misuse. Bump synchronized candidate package/application version to v0.5.67. Both hosted OS builds and all tests remain required. No main/release changes. Last accepted v0.5.65, both OS run49908144297. PHASE08-02B blocked until actual 08-02A dual-OS success.
 
 - Corrected source `9ba3a8dc54d741a7eab40d47863e39c3db4df832`, [CI run 49918714293](https://github.com/yespick0402/studio-prompter/actions/runs/49918714293) in progress. Source diff is three local identifier lines and one window version line; synchronized packaging version declarations only, no test removal. Verify both OS, UI_COLOR_PICKER_PASS and package before 08-02B.
+
+
+## PHASE08-02A accepted / PHASE08-02B v0.5.68 candidate (2026-12-17 KST)
+- User Success independently verified: [run 49918714293](https://github.com/yespick0402/studio-prompter/actions/runs/49918714293), source 9ba3a8dc54d741a7eab40d47863e39c3db4df832, Windows job153851654202 core12/12 GUI800, Mac153851654228 core12/12 GUI810, UI_COLOR_PICKER_PASS and PACKAGE_INTEGRATION_PASS both. Source/legacy jobs success. v0.5.66 compiler collision resolved. Physical visual/monitor/DPI gates remain open.
+- 08-02B reuses applyAlignment/eachBlock without changing document engine; actual three buttons now checkable, reflect uniform target paragraphs and no checked button for mixed alignment, with textual whole/selected scope and mixed indicator. No selection and exact whole selection include every paragraph including trailing blank; partial selection excludes next paragraph at end boundary, reverse selection same scope. Global default only changes on whole scope. Toolbar refresh reads only, stops alignment scan as soon as mixed detected. Separate short alignment status on existing edit action row keeps character mixed-format text contract intact. Undo/redo through existing edit history.
+- Add real button/selection regression for whole, partial, empty, boundary, reverse, mixed and active state, undo/redo and full selection; extend existing exact render/TXT roundtrip fixture with actual toolbar alignment, verify snapshot and restored paragraphs. Existing tests retained. Candidate v0.5.68 pending both hosted OS CI; next 08-03A history store only after dual pass. No main/release changes.
