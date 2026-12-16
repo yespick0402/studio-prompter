@@ -5044,6 +5044,12 @@ int Lab::integration(QTextStream &log){
         }
         // Actual control and display integration, deterministic tick input.
         {
+            // Preset startup regression intentionally finishes with an empty
+            // document; reading measurement needs a nonempty independent fixture.
+            txt::Script readingFixture;
+            readingFixture.text=QStringLiteral("낭독 시간 측정 테스트\n").repeated(20);
+            QString readingWhy;
+            check(replaceDraft(readingFixture,false,allow,readingWhy)&&waitLayout(),"reading time independent nonempty fixture");
             playback_.pause();playback_.setSpeed(10);goStart();
             check(waitLayout()&&snapshot_&&playback_.end()>0,"reading time real layout fixture");
             refreshReadingTimes();
