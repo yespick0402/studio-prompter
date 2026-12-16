@@ -1,11 +1,11 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-16 KST
-현재 단계: PHASE 07-02C2 — v0.5.52 프리셋 파일 입출력 연동 / 양 OS CI 대기
+현재 단계: PHASE 07-03 — v0.5.53 낭독 시간 측정 / 양 OS CI 대기
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
 정식 2.0 배포: 없음
-신규 C++/Qt: Qt 6.12.1; v0.5.51 양 OS CTest12/12 GUI710/720 통과; v0.5.52 후보.
+신규 C++/Qt: Qt 6.12.1; v0.5.52 양 OS CTest12/12 GUI720/730 통과; v0.5.53 후보.
 
 ## 확정된 사항
 - 기존 기능은 참고하고 UI/내부 엔진은 새로 설계한다. C++ + Qt 6 + CMake 방향, 웹 브라우저 엔진 미사용.
@@ -799,3 +799,7 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 
 ## PHASE07-02C2 — v0.5.52 CI checkpoint
 - Source cb2921659bb854eaf283155d174007e1e35eb0f2, [run 49699951047](https://github.com/yespick0402/studio-prompter/actions/runs/49699951047) observed in progress. Verify VERSION_CHECK_PASS, CTest12/12 doc86 preset55, PRESET_PORTABLE_PASS, PRESET_REBASE_PASS, PRESET_MANAGER_PASS, PRESET_APPLY_PASS, PRESET_EXCHANGE_PASS, prior GUI710/720 plus new assertions, PACKAGE_INTEGRATION_PASS both OS. Native picker and old Electron actual export physical pending. Next 07-03 after actual dual OS pass only. Main SHA checked unchanged.
+
+## PHASE07-02C2 accepted / PHASE07-03 candidate (2026-12-16 KST)
+- v0.5.52 source cb2921659bb854eaf283155d174007e1e35eb0f2 [run 49699951047](https://github.com/yespick0402/studio-prompter/actions/runs/49699951047) success, direct Windows153094906968/Mac153094906943 CTest12/12 doc86 preset55 PRESET_PORTABLE_PASS PRESET_REBASE_PASS PRESET_MANAGER_PASS PRESET_APPLY_PASS PRESET_EXCHANGE_PASS GUI720/730 PACKAGE_INTEGRATION_PASS both. Native file pickers/real legacy export physical pending.
+- v0.5.53 PHASE07-03: approved R06/R07 and PHASE02 bottom time row. Estimate from authoritative native extent/current speed (9 reference px/s per speed unit), total/remaining for positive speed even paused, reverse remaining to start and no total, zero/pending/empty unknown. Steady-speed approximation excludes ramp and future pauses. Playback session counts monotonic tick intervals, forward/reverse actual, excludes pause/zero/drag/stall, elapsed includes pauses and stalls; final eased boundary tick clipped using existing displacement formula. Natural forward completion freezes record; full run only forward start at zero without manual seek or document/layout extent change; partial label otherwise. Explicit timeline/marker/line/editor/preview seeks mark manual; internal layout remap does not. Go Start/new document/replay reset session. UI label at bottom updates through throttled status, no renderer/persistence changes. Core deterministic tests and GUI actual control/label tests added. Time is playback, not speech recognition; tick interval precision and physical stopwatch pending. Main unchanged, no release. After dual OS CI pass, integrated Windows user test before PHASE08; Mac physical PHASE09. Both OS CI pending.

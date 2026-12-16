@@ -2,9 +2,9 @@
 2026-12-16 KST
 
 ## Current checkpoint — authoritative
-- Latest update: v0.5.51 PHASE07-02C1 accepted both OS; v0.5.52 PHASE07-02C2 file exchange candidate, CI pending. See latest entry.
-- Last accepted executable v0.5.51 source a1b80f8324a783eed3b16482cf861ee3712a86a3 run 49696152652 CTest12/12 doc86 preset55 GUI710/720 both OS. Physical tests pending.
-- Current candidate v0.5.52 PHASE07-02C2 file exchange; 07-03 reading time after CI, then Windows integrated physical before PHASE08. Main unchanged.
+- Latest update: v0.5.52 PHASE07-02C2 accepted both OS; v0.5.53 PHASE07-03 reading time candidate, CI pending. See latest entry.
+- Last accepted executable v0.5.52 source cb2921659bb854eaf283155d174007e1e35eb0f2 run 49699951047 CTest12/12 doc86 preset55 GUI720/730 both OS. Physical tests pending.
+- Current candidate v0.5.53 PHASE07-03 reading time; Windows integrated physical test after CI, before PHASE08. Main unchanged.
 
 ## Previous checkpoint — historical; see latest 06-04D entry
 - v2-development only; main legacy v1.2.7 untouched. C++/Qt 6.12.1/CMake; Public and GitHub-hosted runners unchanged; no release.
@@ -384,3 +384,7 @@ Direct GitHub connector analysis, source changes, tests, docs, version consisten
 
 ## PHASE07-02C2 — v0.5.52 CI checkpoint
 - Source cb2921659bb854eaf283155d174007e1e35eb0f2, [run 49699951047](https://github.com/yespick0402/studio-prompter/actions/runs/49699951047) observed in progress. Verify VERSION_CHECK_PASS, CTest12/12 doc86 preset55, PRESET_PORTABLE_PASS, PRESET_REBASE_PASS, PRESET_MANAGER_PASS, PRESET_APPLY_PASS, PRESET_EXCHANGE_PASS, prior GUI710/720 plus new assertions, PACKAGE_INTEGRATION_PASS both OS. Native picker and old Electron actual export physical pending. Next 07-03 after actual dual OS pass only. Main SHA checked unchanged.
+
+## PHASE07-02C2 accepted / PHASE07-03 candidate (2026-12-16 KST)
+- v0.5.52 source cb2921659bb854eaf283155d174007e1e35eb0f2 [run 49699951047](https://github.com/yespick0402/studio-prompter/actions/runs/49699951047) success, direct Windows153094906968/Mac153094906943 CTest12/12 doc86 preset55 PRESET_PORTABLE_PASS PRESET_REBASE_PASS PRESET_MANAGER_PASS PRESET_APPLY_PASS PRESET_EXCHANGE_PASS GUI720/730 PACKAGE_INTEGRATION_PASS both. Native file pickers/real legacy export physical pending.
+- v0.5.53 PHASE07-03: approved R06/R07 and PHASE02 bottom time row. Estimate from authoritative native extent/current speed (9 reference px/s per speed unit), total/remaining for positive speed even paused, reverse remaining to start and no total, zero/pending/empty unknown. Steady-speed approximation excludes ramp and future pauses. Playback session counts monotonic tick intervals, forward/reverse actual, excludes pause/zero/drag/stall, elapsed includes pauses and stalls; final eased boundary tick clipped using existing displacement formula. Natural forward completion freezes record; full run only forward start at zero without manual seek or document/layout extent change; partial label otherwise. Explicit timeline/marker/line/editor/preview seeks mark manual; internal layout remap does not. Go Start/new document/replay reset session. UI label at bottom updates through throttled status, no renderer/persistence changes. Core deterministic tests and GUI actual control/label tests added. Time is playback, not speech recognition; tick interval precision and physical stopwatch pending. Main unchanged, no release. After dual OS CI pass, integrated Windows user test before PHASE08; Mac physical PHASE09. Both OS CI pending.

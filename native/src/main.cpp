@@ -562,7 +562,7 @@ class Lab final : public QWidget {
 public:
     explicit Lab(txt::OutputSchema schema=txt::OutputSchema::Geometry):storageSchema_(schema){
         if(schema==txt::OutputSchema::Geometry)outputGeometry_=output::Geometry{};
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.52"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.53"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *header=new QHBoxLayout;header->setSpacing(7);main->addLayout(header);
@@ -724,6 +724,10 @@ public:
         for(int i=0;i<3;++i){auto *b=new QPushButton(viewNames[i]);b->setObjectName(QString("viewMode%1").arg(i));b->setCheckable(true);viewModes_->addButton(b,i);controls->addWidget(b);}
         viewModes_->button(0)->setChecked(true);
         connect(viewModes_,&QButtonGroup::idClicked,this,[this](int mode){setWorkspaceMode(mode);});
+        readingTimes_=new QLabel;readingTimes_->setObjectName("readingTimes");readingTimes_->setTextFormat(Qt::PlainText);
+        readingTimes_->setWordWrap(true);
+        readingTimes_->setToolTip(QStringLiteral("예상 시간: 현재 속도로 일정하게 이동한다고 가정한 값입니다. 0은 계산하지 않고 역방향은 처음까지 남은 시간을 표시합니다. 실제 재생은 정·역방향 재생 시간이며 정지·드래그·긴 멈춤은 제외합니다. 전체 경과에는 정지가 포함됩니다. 음성 측정이 아닙니다. 처음에서 시작해 수동 이동·대본 변경 없이 끝에 도달한 회차만 완주입니다."));
+        main->addWidget(readingTimes_);
         auto *statusRow=new QHBoxLayout;main->addLayout(statusRow);
         status_=new QLabel;status_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);statusRow->addWidget(status_,1);
         recoveryStatus_=new QLabel(QStringLiteral("자동 복구 대기"));recoveryStatus_->setObjectName("recoveryStatus");recoveryStatus_->setTextFormat(Qt::PlainText);statusRow->addWidget(recoveryStatus_);
@@ -808,7 +812,8 @@ public:
         connect(mirrorY,&QCheckBox::toggled,this,[this](bool v){mirrorY_=v;options();});
         output->setToolTip(QStringLiteral("F5 송출 시작/종료 · Esc 송출 종료"));
         connect(output,&QPushButton::clicked,this,[this]{toggleOutput();});
-        connect(timeline_,&QSlider::valueChanged,this,[this](int v){pendingFollow_=-1;playback_.seek(playback_.end()*v/10000.0);syncEditorFromPreview();refreshDisplay();});
+        connect(timeline_,&QSlider::sliderPressed,this,[this]{playback_.noteManualMove();});
+        connect(timeline_,&QSlider::valueChanged,this,[this](int v){pendingFollow_=-1;playback_.manualSeek(playback_.end()*v/10000.0);syncEditorFromPreview();refreshDisplay();refreshReadingTimes();});
         initializeScreenInventory();
         refreshToolbar();applyPromptBackground(Qt::black);markFileClean();
         connect(&recoveryTimer_,&QTimer::timeout,this,[this]{if(!QApplication::activeModalWidget()||geometrySettingsOpen_)checkpointRecovery();});
@@ -1141,7 +1146,7 @@ private:
             if(!position||!snapshot_->viewportReady(*position)){
                 markerMessage(QStringLiteral("마커 이동 영역 확인 필요"));return false;
             }
-            pendingFollow_=-1;playback_.pause();playback_.seek(*position);
+            pendingFollow_=-1;playback_.pause();playback_.manualSeek(*position);
             // Explicit marker navigation selects its exact UTF-16 source
             // offset, even if a custom startY differs from the reading lead.
             {
@@ -1202,8 +1207,11 @@ private:
     void bindDocumentSignals(){
         auto *doc=editor_->document();
         connect(doc,&QTextDocument::modificationChanged,this,[this](bool){refreshFileStatus();});
-        connect(doc,&QTextDocument::contentsChange,this,[this](int at,int removed,int added){if(snapshot_&&removed!=added)edits_.append(TextEdit{at,removed,added});});
+        connect(doc,&QTextDocument::contentsChange,this,[this](int at,int removed,int added){
+            if(snapshot_&&removed!=added)edits_.append(TextEdit{at,removed,added});
+        });
         connect(doc,&QTextDocument::contentsChanged,this,[this]{
+            playback_.noteDocumentChange();
             ++recoveryRevision_;
             if(visualHistorySignal_)visualHistorySignal_=false;
             else invalidateLayout();
@@ -2436,16 +2444,16 @@ private:
             operatorKeys_=o;lineKeys_=c;updateKeyHint();dialog.accept();
         });dialog.exec();setFocus();
     }
-    void goStart(){pendingFollow_=-1;playback_.reset();syncEditorFromPreview();refreshControls();}
+    void goStart(){pendingFollow_=-1;playback_.reset();syncEditorFromPreview();refreshControls();refreshReadingTimes();}
     void moveLines(int n){
         if(!snapshot_)return;pendingFollow_=-1;
         double p=playback_.position();for(int i=0;i<std::abs(n);++i)p=snapshot_->step(p,n>0?1:-1);
-        playback_.seek(p);syncEditorFromPreview();
+        playback_.manualSeek(p);syncEditorFromPreview();
     }
     void followEditor(int offset){
         if(syncing_||playback_.mode()!=Playback::Mode::Paused)return;
-        if(!snapshot_||snapshot_->generation!=revision_){pendingFollow_=offset;return;}
-        pendingFollow_=-1;playback_.seek(snapshot_->positionFor(offset));
+        if(!snapshot_||snapshot_->generation!=revision_){playback_.noteManualMove();pendingFollow_=offset;return;}
+        pendingFollow_=-1;playback_.manualSeek(snapshot_->positionFor(offset));
     }
     void followEditorScroll(){
         if(syncing_||playback_.mode()!=Playback::Mode::Paused)return;
@@ -2469,7 +2477,7 @@ private:
     }
     void previewNavigate(double delta){
         if(playback_.mode()!=Playback::Mode::Paused)return;
-        pendingFollow_=-1;playback_.seek(playback_.position()+delta);syncEditorFromPreview();
+        pendingFollow_=-1;playback_.manualSeek(playback_.position()+delta);syncEditorFromPreview();
     }
     Surface *makeSurface(QQuickWindow *w){
         auto *s=new Surface(w->contentItem());auto resize=[s,w]{s->setSize(QSizeF(w->width(),w->height()));};
@@ -2780,7 +2788,35 @@ private:
         const auto t=meter->timing(revision_);
         return QStringLiteral("장면 %1 / 프레임 콜백 %2").arg(timingValue(t.scene),timingValue(t.callback));
     }
+    static QString readingDuration(const std::optional<double> &seconds,bool roundUp=false){
+        if(!seconds||!std::isfinite(*seconds)||*seconds<0)return QStringLiteral("--:--:--");
+        const double bounded=std::min(*seconds,359999999.0);
+        const qint64 n=qint64(roundUp?std::ceil(bounded):std::floor(bounded));
+        return QStringLiteral("%1:%2:%3").arg(n/3600,2,10,QLatin1Char('0')).arg((n/60)%60,2,10,QLatin1Char('0')).arg(n%60,2,10,QLatin1Char('0'));
+    }
+    void refreshReadingTimes(){
+        if(!readingTimes_)return;
+        const bool ready=snapshot_&&snapshot_->generation==revision_&&layoutError_.isEmpty()&&!editor_->document()->isEmpty();
+        const auto estimates=ready?playback_.estimate():Playback::Estimate{};
+        const auto &session=playback_.reading();
+        QString state;
+        if(!session.started)state=QStringLiteral("측정 대기");
+        else if(session.finished)state=session.fullRun()?QStringLiteral("완주"):QStringLiteral("부분 회차 종료");
+        else if(playback_.mode()==Playback::Mode::Reverse)state=QStringLiteral("역재생");
+        else if(playback_.mode()==Playback::Mode::Forward)state=QStringLiteral("정방향");
+        else if(playback_.speed()==0)state=QStringLiteral("속도 0");
+        else state=QStringLiteral("일시정지");
+        if(session.started&&!session.fromStart)state+=QStringLiteral(" · 중간 시작");
+        if(session.manual)state+=QStringLiteral(" · 수동 이동");
+        if(session.changed)state+=QStringLiteral(" · 대본 변경");
+        if(!ready)state+=QStringLiteral(" · 레이아웃 준비");
+        const auto line=QStringLiteral("전체 예상 %1   |   %2 %3   |   실제 재생 %4   |   전체 경과 %5   ·   %6")
+            .arg(readingDuration(estimates.total,true),estimates.reverse?QStringLiteral("처음까지"):QStringLiteral("남은 예상"),
+                 readingDuration(estimates.remaining,true),readingDuration(session.movingSeconds),readingDuration(session.elapsedSeconds),state);
+        if(readingTimes_->text()!=line)readingTimes_->setText(line);
+    }
     void refreshStatus(){
+        refreshReadingTimes();
         const auto label=!layoutError_.isEmpty()
             ?QStringLiteral("레이아웃 오류(기존 화면 유지): ")+layoutError_
             :QStringLiteral("레이아웃 %1/%2 %3 · 위치 %4/%5 · 긴 정지 %6").arg(snapshot_?snapshot_->generation:0).arg(revision_).arg(holdingViewport_?QStringLiteral("이동 영역 준비 중 · 정상 화면 유지"):(worker_.busy()?QStringLiteral("계산 중"):QStringLiteral("반영됨"))).arg(playback_.position(),0,'f',1).arg(playback_.end(),0,'f',1).arg(playback_.stalls());
@@ -2834,7 +2870,7 @@ private:
             screenAuditElapsed_+=dt;
             if(screenAuditElapsed_>=1.0){screenAuditElapsed_=0;refreshScreenInventory();}
         }else screenAuditElapsed_=0;
-        playback_.advance(dt);measure(0);
+        playback_.advance(dt,!timeline_->isSliderDown());measure(0);
         updateMeterContext(previewWindow_,previewMeter_);updateMeterContext(output_.get(),outputMeter_);
         pollLayout();finishRecovery(false);measure(1);
         if(followEditorToggle_->isChecked()&&(wasPlaying||playback_.mode()!=Playback::Mode::Paused)){
@@ -2854,7 +2890,7 @@ private:
         measure(4);timing_.observeStages(stages);
     }
     TickTiming timing_;double statusElapsed_=.10,metricsElapsed_=.25;
-    QLabel *fileStatus_=nullptr,*recoveryStatus_=nullptr;std::optional<txt::FileStamp> activeFile_;QByteArray cleanDigest_;bool sourceProtected_=false;
+    QLabel *readingTimes_=nullptr,*fileStatus_=nullptr,*recoveryStatus_=nullptr;std::optional<txt::FileStamp> activeFile_;QByteArray cleanDigest_;bool sourceProtected_=false;
     std::unique_ptr<txt::RecoveryStore> recovery_;QTimer recoveryTimer_;QString recoveryRoot_,recoveredHint_;
     quint64 recoveryRevision_=1,recoveryHandled_=0,recoveryWrites_=0;bool recoveryHasDraft_=false,recoveryCleanupPending_=false,recoveredDraft_=false;
     std::future<RecoveryJobResult> recoveryJob_;
@@ -5005,6 +5041,26 @@ int Lab::integration(QTextStream &log){
                 txt::sameStamp(localBefore.stamp,txt::readFile(presetSettingsOverride_).stamp),"startup named default clean no autoplay no preference rewrite");
             presetPathOverride_.clear();presetSettingsOverride_.clear();
             log<<"PRESET_APPLY_PASS document=1 environment=1 local_keys=1 safety=1 undo_redo=1 factory=1 startup=1 catalog_preserved=1\n";log.flush();
+        }
+        // Actual control and display integration, deterministic tick input.
+        {
+            playback_.pause();playback_.setSpeed(10);goStart();
+            check(waitLayout()&&snapshot_&&playback_.end()>0,"reading time real layout fixture");
+            refreshReadingTimes();
+            check(readingTimes_&&readingTimes_->text().contains(QStringLiteral("전체 예상"))&&
+                readingTimes_->text().contains(QStringLiteral("측정 대기"))&&!readingTimes_->text().contains("--:--:--"),"reading time label current geometry estimate");
+            play_->click();playback_.advance(.1);play_->click();playback_.advance(.1);
+            refreshReadingTimes();
+            check(playback_.reading().started&&playback_.reading().fromStart&&playback_.reading().movingSeconds>=.09&&
+                playback_.reading().elapsedSeconds>playback_.reading().movingSeconds&&readingTimes_->text().contains(QStringLiteral("일시정지")),"actual play/pause controls and elapsed label");
+            speed_->setValue(0);refreshReadingTimes();
+            check(readingTimes_->text().contains(QStringLiteral("속도 0"))&&readingTimes_->text().contains("--:--:--"),"zero speed label unavailable");
+            timeline_->setValue(5000);refreshReadingTimes();
+            check(playback_.reading().manual&&readingTimes_->text().contains(QStringLiteral("수동 이동")),"actual timeline movement marks partial session");
+            playback_.protectedDecrease(2);refreshReadingTimes();
+            check(readingTimes_->text().contains(QStringLiteral("처음까지"))&&readingTimes_->text().contains(QStringLiteral("역재생")),"reverse estimate label");
+            goStart();check(!playback_.reading().started&&readingTimes_->text().contains(QStringLiteral("측정 대기")),"start control resets reading record");
+            log<<"READING_TIME_UI_PASS estimate=1 play_pause=1 zero=1 manual=1 reverse=1 reset=1\n";log.flush();
         }
         // Destructor cancels and joins in-flight worker; CI process exit is the final check.
         editor_->setPlainText(text+" FINAL");startLayout();
