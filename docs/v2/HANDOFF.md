@@ -2,9 +2,9 @@
 2026-12-16 KST
 
 ## Current checkpoint — authoritative
-- Latest update: v0.5.49 PHASE07-02B2A accepted both OS; v0.5.50 PHASE07-02B2B live apply/startup/reset candidate, CI pending. See latest entry.
-- Last accepted executable v0.5.49 source 635e7f963ae863f3be0eec2eb27765bdf7bc989b run 49689921198 CTest12/12 doc86 preset39 GUI693/703 both OS. Physical tests pending.
-- Current candidate v0.5.50 PHASE07-02B2B live apply/startup/reset; C portable import/export next after CI, then 07-03. Main unchanged.
+- Latest update: v0.5.50 PHASE07-02B2B accepted both OS; v0.5.51 PHASE07-02C1 portable/legacy codec candidate, CI pending. See latest entry.
+- Last accepted executable v0.5.50 source a57af3b8fcbb1f2934d33da48d3e57f618db4c56 run 49694842227 CTest12/12 doc86 preset39 GUI710/720 both OS. Physical tests pending.
+- Current candidate v0.5.51 PHASE07-02C1 portable/legacy preset codec; C2 UI import/export next after CI, then 07-03. Main unchanged.
 
 ## Previous checkpoint — historical; see latest 06-04D entry
 - v2-development only; main legacy v1.2.7 untouched. C++/Qt 6.12.1/CMake; Public and GitHub-hosted runners unchanged; no release.
@@ -370,3 +370,7 @@ Direct GitHub connector analysis, source changes, tests, docs, version consisten
 
 ## PHASE07-02B2B — v0.5.50 CI checkpoint
 - Source a57af3b8fcbb1f2934d33da48d3e57f618db4c56, [run 49694842227](https://github.com/yespick0402/studio-prompter/actions/runs/49694842227) observed in progress. Verify VERSION_CHECK_PASS, CTest12/12 doc86 preset39, PRESET_REBASE_PASS, PRESET_MANAGER_PASS, PRESET_APPLY_PASS, all prior GUI regression assertions and PACKAGE_INTEGRATION_PASS both OS. Next C only after dual-platform actual pass; physical gate remains pending. Main SHA checked unchanged.
+
+## PHASE07-02B2B accepted / PHASE07-02C1 candidate (2026-12-16 KST)
+- v0.5.50 source a57af3b8fcbb1f2934d33da48d3e57f618db4c56 [run 49694842227](https://github.com/yespick0402/studio-prompter/actions/runs/49694842227) success, direct Windows153077706810/Mac153077706782 logs CTest12/12 doc86 preset39 PRESET_REBASE_PASS PRESET_MANAGER_PASS PRESET_APPLY_PASS GUI710/720 and PACKAGE_INTEGRATION_PASS both OS. Physical pending.
+- v0.5.51 C1: source-reviewed pinned main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 index.html defaultConfig, sanitizePresetSettings, serializeSelectedPreset lines 819–866, 1634–1670, 1818–1821. Native single preset TXT ASCII header + UTF-8 indented version1 JSON, 64KiB limit, BOM/CRLF accepted, strict existing JsonGuard duplicate decoded-key/depth/type validation; portable export strips local shortcuts, import refuses injected local data, text/runs/paths/default/catalog excluded. Legacy actual four-key single-export envelope maps reference-width styles/geometry via existing tested script converter, positive speed rounded, negative reset to zero, flipX/Y, inverse hideCueOnOutput, Enter mapped. Unsupported legacy hotkeys, sync semantics, fullscreen policy, speed step/damping/jump/mouse/paste produce warnings, not applied; excluded or unknown keys refused. Legacy vertical padding is not fixed clipping margin and is not mapped, geometry approximate; warnings shown in C2. Tests source-derived fixture (not live Electron execution yet), native edits, BOM/CRLF, strict rejection and legacy conversion. No UI import/export yet, C2 adds explicit import review, duplicate name handling, catalog commit and protected atomic export, no automatic apply/default change. Split for validation. No main/release changes. CI pending.

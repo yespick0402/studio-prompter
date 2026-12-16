@@ -4,6 +4,8 @@
 #include <QLockFile>
 #include <QFileInfo>
 #include <cmath>
+#include <QSet>
+#include <utility>
 
 namespace prompter::preset {
 namespace {
@@ -146,6 +148,82 @@ bool decodeCatalog(const QByteArray &bytes,Catalog &out,QString &why){
     }
     if(!c.valid())return fail(QStringLiteral("invalid default preset reference"));
     out=std::move(c);why.clear();return true;
+}
+namespace {
+constexpr char PortableHeader[]="STUDIO PROMPTER PRO 2.0 PRESET";
+PortableRead portableFailure(const QString &why){PortableRead result;result.diagnostic=why;return result;}
+PortableRead decodeLegacyPreset(const QJsonObject &root){
+    if(root.size()!=4||root.value("format")!="studio-prompter-preset"||
+        !integer(root.value("version"),1,1)||!root.value("name").isString()||!root.value("settings").isObject())
+        return portableFailure(QStringLiteral("unsupported v1.2.7 preset envelope"));
+    const auto name=normalizeName(root.value("name").toString());
+    if(!validName(name))return portableFailure(QStringLiteral("invalid legacy preset name"));
+    auto config=root.value("settings").toObject();
+    // Only keys actually emitted by serializeSelectedPreset/sanitizePresetSettings
+    // at main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 are recognized.
+    static const QSet<QString> documentKeys{"fontFamily","fontWeight","fontSize","letterSpacing","lineHeight","paraGap","textColor","bgColor","textAlign",
+        "padLeft","padRight","padTop","padBottom","startOffsetPct","endMode","canvasWidth","canvasHeight","leadEnabled","leadPos","leadThickness","leadColor","leadOpacity"};
+    static const QSet<QString> environmentKeys{"flipX","flipY","hideCueOnOutput","showEnterInPreview","targetSpeed"};
+    static const QSet<QString> unsupportedKeys{"startBroadcastFullscreen","syncEditorCaretToPreview","speedStep","dampingSec","jumpLines",
+        "allowMouseControlWhilePlaying","pastePlainText","hotkeys"};
+    QJsonObject document;PortableRead out;out.legacy=true;out.entry.name=name;
+    auto &v=out.entry.value;
+    for(auto it=config.cbegin();it!=config.cend();++it){
+        const auto k=it.key();const auto value=it.value();
+        if(documentKeys.contains(k))document.insert(k,value);
+        else if(environmentKeys.contains(k)){
+            if(k=="targetSpeed"){
+                if(!value.isDouble()||!std::isfinite(value.toDouble())||value.toDouble()<-100||value.toDouble()>100)
+                    return portableFailure(QStringLiteral("invalid legacy speed"));
+                if(value.toDouble()<0){v.environment.speed=0;out.warnings.append(QStringLiteral("legacy reverse speed reset to zero for safety"));}
+                else {v.environment.speed=int(std::round(value.toDouble()));
+                    out.warnings.append(QStringLiteral("legacy speed converted to native scale; physical scrolling speed may differ"));}
+            }else{
+                if(!value.isBool())return portableFailure(QStringLiteral("invalid legacy boolean: ")+k);
+                if(k=="flipX")v.environment.mirrorX=value.toBool();
+                else if(k=="flipY")v.environment.mirrorY=value.toBool();
+                else if(k=="hideCueOnOutput")v.environment.showMarkers=!value.toBool();
+                else if(k=="showEnterInPreview")v.environment.enter=value.toBool();
+            }
+        }else if(unsupportedKeys.contains(k)){
+            out.warnings.append(QStringLiteral("legacy preference not imported: ")+k);
+        }else return portableFailure(QStringLiteral("unexpected legacy preset key: ")+k);
+    }
+    if(document.isEmpty()&&config.isEmpty())return portableFailure(QStringLiteral("empty legacy preset settings"));
+    if(!txt::convertLegacyPresetSettings(document,v.settings,out.warnings)||!v.valid())
+        return portableFailure(QStringLiteral("legacy settings cannot be represented safely"));
+    return out;
+}
+}
+txt::EncodeResult encodePortable(const Entry &entry){
+    if(!validName(entry.name)||!entry.value.valid())return {{},QStringLiteral("invalid preset entry")};
+    Value portable=entry.value;portable.localShortcuts={};
+    const auto json=QJsonDocument(QJsonObject{{"format","studio-prompter-portable-preset"},{"version",1},
+        {"name",entry.name},{"value",portable.json()}}).toJson(QJsonDocument::Indented);
+    const auto bytes=QByteArray(PortableHeader)+"\n"+json;
+    if(bytes.size()>MaxPortableBytes)return {{},QStringLiteral("portable preset exceeds size limit")};
+    return {bytes,{}};
+}
+PortableRead decodePortable(const QByteArray &input){
+    if(input.isEmpty()||input.size()>MaxPortableBytes)return portableFailure(QStringLiteral("invalid portable preset size"));
+    QByteArray bytes=input;
+    if(bytes.startsWith("\xEF\xBB\xBF"))bytes.remove(0,3);
+    // Header is intentionally UTF-8/ASCII; support editor CRLF and BOM.
+    const auto newline=bytes.indexOf('\n');
+    QByteArray first=newline>=0?bytes.left(newline):bytes;
+    if(first.endsWith('\r'))first.chop(1);
+    const bool native=first==PortableHeader;
+    QJsonObject root;QString why;
+    if(!txt::readStrictJsonObject(native?bytes.mid(newline+1):bytes,root,why))return portableFailure(why);
+    if(!native)return decodeLegacyPreset(root);
+    if(root.size()!=4||root.value("format")!="studio-prompter-portable-preset"||!integer(root.value("version"),1,1)||
+        !root.value("name").isString()||!validName(root.value("name").toString())||!root.value("value").isObject())
+        return portableFailure(QStringLiteral("unsupported portable preset envelope"));
+    PortableRead result;result.entry.name=root.value("name").toString();
+    const auto value=root.value("value").toObject();
+    if(value.contains("localShortcuts")||!Value::fromJson(value,result.entry.value))
+        return portableFailure(QStringLiteral("invalid portable settings or device-local data"));
+    return result;
 }
 Read readCatalog(const QString &path){
     Read r;const auto file=txt::readFile(path);r.stamp=file.stamp;r.diagnostic=file.diagnostic;

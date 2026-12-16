@@ -1,6 +1,7 @@
 #pragma once
 #include <QByteArray>
 #include <QString>
+#include <QStringList>
 #include <QJsonObject>
 #include <QVector>
 #include <optional>
@@ -34,6 +35,11 @@ struct EncodeResult {
     QString diagnostic;
     bool ok() const{return diagnostic.isEmpty();}
 };
+// Shared inert JSON parser with duplicate decoded-key and depth guards.
+// Unicode encoding only; callers enforce their narrower file size bound.
+bool readStrictJsonObject(const QByteArray &bytes,QJsonObject &out,QString &diagnostic);
+// Reuse the pinned v1.2.7 document settings migration for legacy presets.
+bool convertLegacyPresetSettings(const QJsonObject &config,QJsonObject &out,QStringList &warnings);
 QString header();
 QString footer();
 QJsonObject defaultSettings(OutputSchema schema=OutputSchema::Classic);

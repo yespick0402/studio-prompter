@@ -35,6 +35,58 @@ int main(int argc,char **argv){
         check(!malformed.valid(),"incomplete shortcut table refused");
         auto raw=v.json();raw.insert("localShortcuts",QJsonObject{});
         check(!Value::fromJson(raw,parsed),"explicit empty shortcut object refused");
+        // Native TXT is editable JSON, but strict on decoded duplicate keys,
+        // unknown fields, schema, local shortcuts, and version.
+        const Entry portableEntry{QStringLiteral("방송용 😀"),withKeys};
+        const auto portable=encodePortable(portableEntry);
+        check(portable.ok()&&portable.bytes.startsWith("STUDIO PROMPTER PRO 2.0 PRESET\n")&&
+            !portable.bytes.contains("localShortcuts"),"portable TXT excludes local shortcut data");
+        const auto imported=decodePortable(portable.bytes);
+        check(imported.ok()&&!imported.legacy&&imported.entry.name==portableEntry.name&&imported.entry.value.json()==v.json(),"portable TXT roundtrip exact portable value");
+        auto windows=portable.bytes;windows.replace("\n","\r\n");windows.prepend("\xEF\xBB\xBF");
+        check(decodePortable(windows).ok(),"portable UTF8 BOM and CRLF");
+        auto edited=portable.bytes;edited.replace("\"speed\": 23","\"speed\": 42");
+        check(decodePortable(edited).ok()&&decodePortable(edited).entry.value.environment.speed==42,"human edited portable setting");
+        auto dup=portable.bytes;dup.replace("\"version\": 1","\"version\": 1, \"version\": 1");
+        check(!decodePortable(dup).ok(),"portable duplicate JSON key rejected");
+        auto wrongVersion=portable.bytes;wrongVersion.replace("\"version\": 1","\"version\": 2");
+        check(!decodePortable(wrongVersion).ok(),"unknown portable version rejected");
+        auto extra=portable.bytes;extra.replace("\"speed\": 23","\"speed\": 23, \"scriptText\": \"secret\"");
+        check(!decodePortable(extra).ok(),"portable unknown script field rejected");
+        auto invalidSpeed=portable.bytes;invalidSpeed.replace("\"speed\": 23","\"speed\": -5");
+        check(!decodePortable(invalidSpeed).ok()&&!decodePortable(QByteArray(MaxPortableBytes+1,'x')).ok(),"portable bounds and negative speed refused");
+        const auto localEnvelope=QByteArray("STUDIO PROMPTER PRO 2.0 PRESET\n")+QJsonDocument(QJsonObject{
+            {"format","studio-prompter-portable-preset"},{"version",1},{"name","local"},{"value",withKeys.json()}}).toJson();
+        check(!decodePortable(localEnvelope).ok(),"portable import refuses injected local keys");
+        // Source-derived fixture: actual v1.2.7 serializer envelope and
+        // defaultConfig values (main 65b6b95e92f4c5094dcdb32f22959ffa83f81365).
+        QJsonObject legacyConfig{{"fontFamily","'Pretendard', 'Malgun Gothic', sans-serif"},{"fontWeight","700"},
+            {"fontSize",90},{"letterSpacing",4},{"lineHeight",1.5},{"paraGap",.3},{"textColor","#ffffff"},{"bgColor","#000000"},{"textAlign","center"},
+            {"padLeft",150},{"padRight",150},{"padTop",0},{"padBottom",200},{"startOffsetPct",65},{"endMode","leadLine"},
+            {"canvasWidth",1920},{"canvasHeight",1080},{"leadEnabled",true},{"leadPos",50},{"leadThickness",4},{"leadColor","#ff2222"},{"leadOpacity",85},
+            {"flipX",true},{"flipY",false},{"hideCueOnOutput",false},{"showEnterInPreview",true},{"targetSpeed",24},
+            {"startBroadcastFullscreen",true},{"syncEditorCaretToPreview",true},{"speedStep",2},{"dampingSec",.3},{"jumpLines",1},
+            {"allowMouseControlWhilePlaying",false},{"pastePlainText",true},{"hotkeys",QJsonObject{{"playPause","Space"}}}};
+        const auto legacyBytes=[&](const QJsonObject &settings){return QJsonDocument(QJsonObject{
+            {"format","studio-prompter-preset"},{"version",1},{"name",QStringLiteral("기존 방송용")},{"settings",settings}}).toJson(QJsonDocument::Indented);};
+        auto legacy=decodePortable(legacyBytes(legacyConfig));
+        check(legacy.ok()&&legacy.legacy&&legacy.entry.value.localShortcuts.isEmpty()&&!legacy.warnings.isEmpty(),"legacy real export envelope converts with warnings and no keys");
+        const auto oldStyle=legacy.entry.value.settings.value("defaultStyle").toObject();
+        const auto oldOutput=legacy.entry.value.settings.value("output").toObject();
+        check(oldStyle.value("fontSize").toInt()==45&&oldStyle.value("spacing").toDouble()==2&&oldStyle.value("weight").toInt()==700&&
+            oldOutput.value("canvasHeight").toInt()==540&&oldOutput.value("marginLeft").toInt()==781&&oldOutput.value("startPosition").toInt()==6500&&
+            oldOutput.value("leadThicknessHalfPx").toInt()==4,"legacy width scaling and output geometry");
+        check(legacy.entry.value.environment.speed==24&&legacy.entry.value.environment.mirrorX&&legacy.entry.value.environment.enter&&
+            legacy.entry.value.environment.showMarkers,"legacy supported environment mapping");
+        legacyConfig.insert("targetSpeed",-24);
+        auto reverse=decodePortable(legacyBytes(legacyConfig));
+        check(reverse.ok()&&reverse.entry.value.environment.speed==0,"legacy negative speed never starts reverse");
+        legacyConfig.insert("selectedScreenIdx",1);
+        check(!decodePortable(legacyBytes(legacyConfig)).ok(),"legacy excluded device identity rejected");
+        legacyConfig.remove("selectedScreenIdx");legacyConfig.insert("flipX","true");
+        check(!decodePortable(legacyBytes(legacyConfig)).ok(),"legacy malformed mapped field refused");
+        check(!decodePortable("{\"format\":\"studio-prompter-preset\",\"format\":\"studio-prompter-preset\",\"version\":1,\"name\":\"x\",\"settings\":{}}").ok(),"legacy duplicate keys refused");
+        std::cout<<"PRESET_PORTABLE_PASS native=1 editable=1 legacy=1 duplicate_guard=1 local_excluded=1 reverse_guard=1\n";
         Catalog c;
         check(c.add(QStringLiteral("  방송용  "),v)&&c.entries[0].name==QStringLiteral("방송용"),"normalized Korean preset name");
         check(c.add("Studio",Value{})&&!c.add("studio",v)&&!c.add(" \n ",v),"casefold collision and empty name rejected");

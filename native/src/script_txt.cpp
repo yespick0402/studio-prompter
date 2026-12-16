@@ -633,6 +633,23 @@ public:
 };
 
 }
+bool readStrictJsonObject(const QByteArray &bytes,QJsonObject &out,QString &why){
+    QString json;
+    if(!readUnicode(bytes,json,TextEncoding::Unicode)||!JsonGuard(json).run()){
+        why=QStringLiteral("invalid Unicode JSON, duplicate keys or metadata limit");return false;
+    }
+    QJsonParseError error;const auto doc=QJsonDocument::fromJson(json.toUtf8(),&error);
+    if(error.error!=QJsonParseError::NoError||!doc.isObject()){
+        why=QStringLiteral("invalid JSON object");return false;
+    }
+    out=doc.object();why.clear();return true;
+}
+bool convertLegacyPresetSettings(const QJsonObject &config,QJsonObject &out,QStringList &warnings){
+    QStringList notices;
+    auto value=convertLegacySettings(config,notices,OutputSchema::Geometry);
+    if(!settingsValidV2(value))return false;
+    out=std::move(value);warnings.append(notices);return true;
+}
 QString header(){return Marker;}
 QString footer(){return End;}
 QJsonObject defaultSettings(OutputSchema schema){

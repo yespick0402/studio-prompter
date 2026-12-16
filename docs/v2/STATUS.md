@@ -1,11 +1,11 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-16 KST
-현재 단계: PHASE 07-02B2B — v0.5.50 실제 프리셋 적용 및 초기화 / 양 OS CI 대기
+현재 단계: PHASE 07-02C1 — v0.5.51 프리셋 TXT·레거시 JSON 변환 엔진 / 양 OS CI 대기
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
 정식 2.0 배포: 없음
-신규 C++/Qt: Qt 6.12.1; v0.5.49 양 OS CTest12/12 GUI693/703 통과; v0.5.50 후보.
+신규 C++/Qt: Qt 6.12.1; v0.5.50 양 OS CTest12/12 GUI710/720 통과; v0.5.51 후보.
 
 ## 확정된 사항
 - 기존 기능은 참고하고 UI/내부 엔진은 새로 설계한다. C++ + Qt 6 + CMake 방향, 웹 브라우저 엔진 미사용.
@@ -785,3 +785,7 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 
 ## PHASE07-02B2B — v0.5.50 CI checkpoint
 - Source a57af3b8fcbb1f2934d33da48d3e57f618db4c56, [run 49694842227](https://github.com/yespick0402/studio-prompter/actions/runs/49694842227) observed in progress. Verify VERSION_CHECK_PASS, CTest12/12 doc86 preset39, PRESET_REBASE_PASS, PRESET_MANAGER_PASS, PRESET_APPLY_PASS, all prior GUI regression assertions and PACKAGE_INTEGRATION_PASS both OS. Next C only after dual-platform actual pass; physical gate remains pending. Main SHA checked unchanged.
+
+## PHASE07-02B2B accepted / PHASE07-02C1 candidate (2026-12-16 KST)
+- v0.5.50 source a57af3b8fcbb1f2934d33da48d3e57f618db4c56 [run 49694842227](https://github.com/yespick0402/studio-prompter/actions/runs/49694842227) success, direct Windows153077706810/Mac153077706782 logs CTest12/12 doc86 preset39 PRESET_REBASE_PASS PRESET_MANAGER_PASS PRESET_APPLY_PASS GUI710/720 and PACKAGE_INTEGRATION_PASS both OS. Physical pending.
+- v0.5.51 C1: source-reviewed pinned main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 index.html defaultConfig, sanitizePresetSettings, serializeSelectedPreset lines 819–866, 1634–1670, 1818–1821. Native single preset TXT ASCII header + UTF-8 indented version1 JSON, 64KiB limit, BOM/CRLF accepted, strict existing JsonGuard duplicate decoded-key/depth/type validation; portable export strips local shortcuts, import refuses injected local data, text/runs/paths/default/catalog excluded. Legacy actual four-key single-export envelope maps reference-width styles/geometry via existing tested script converter, positive speed rounded, negative reset to zero, flipX/Y, inverse hideCueOnOutput, Enter mapped. Unsupported legacy hotkeys, sync semantics, fullscreen policy, speed step/damping/jump/mouse/paste produce warnings, not applied; excluded or unknown keys refused. Legacy vertical padding is not fixed clipping margin and is not mapped, geometry approximate; warnings shown in C2. Tests source-derived fixture (not live Electron execution yet), native edits, BOM/CRLF, strict rejection and legacy conversion. No UI import/export yet, C2 adds explicit import review, duplicate name handling, catalog commit and protected atomic export, no automatic apply/default change. Split for validation. No main/release changes. CI pending.

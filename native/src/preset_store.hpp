@@ -46,6 +46,20 @@ QString normalizeName(const QString &name);
 bool validName(const QString &name);
 txt::EncodeResult encodeCatalog(const Catalog &catalog);
 bool decodeCatalog(const QByteArray &bytes,Catalog &out,QString &diagnostic);
+// Single portable preset, distinct from script TXT and internal catalog.
+// UTF-8 header + readable JSON, versioned, never includes local shortcuts.
+constexpr qsizetype MaxPortableBytes=64*1024;
+txt::EncodeResult encodePortable(const Entry &entry);
+struct PortableRead {
+    Entry entry;
+    QString diagnostic;
+    QStringList warnings;
+    bool legacy=false;
+    bool ok()const{return diagnostic.isEmpty()&&validName(entry.name)&&entry.value.valid();}
+};
+// Supports native TXT or the pinned v1.2.7 single JSON export. Never applies
+// anything to the live document or changes default/catalog references.
+PortableRead decodePortable(const QByteArray &bytes);
 struct Read {
     txt::FileStamp stamp;
     Catalog catalog;
