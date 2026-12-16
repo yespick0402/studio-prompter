@@ -2,9 +2,9 @@
 2026-12-16 KST
 
 ## Current checkpoint — authoritative
-- Latest update: PHASE08-03B v0.5.70 candidate; dual OS CI pending; last accepted v0.5.69.
+- Latest update: PHASE08-03B-R1 v0.5.71 candidate; dual OS CI pending; last accepted v0.5.69.
 - Last accepted executable v0.5.69 source fda9e18125a93275be5b62f83493624a91f0ed43 run 49927478954 success; CTest13/13 both, history48, GUI812/822.
-- Current task: verify PHASE08-03B live history/UI on both hosted OS before 08-04. Candidate source fb5f5fb776615a377dce0782cf29c2756c615abc, run 49929707282. A-R3 approved; main unchanged.
+- Current task: verify PHASE08-03B-R1 declaration-order correction and live history/UI on both hosted OS before 08-04. Candidate source 28eeb65e7df618f2fd4ae0be5658426d6d476c4d, run 49931127457. A-R3 approved; main unchanged.
 
 ## Previous checkpoint — historical; see latest 06-04D entry
 - v2-development only; main legacy v1.2.7 untouched. C++/Qt 6.12.1/CMake; Public and GitHub-hosted runners unchanged; no release.
@@ -557,3 +557,9 @@ Direct GitHub connector analysis, source changes, tests, docs, version consisten
 - Dedicated app-local history-v1 directory; single async in-flight task, bounded 32 pending tasks, worker directory creation/read/write/delete, append retries once with same UUID; persistent nonmodal failure notice (failed entries after retry are not guaranteed saved). Normal close stops output then drains bounded queue; disk operations can delay process exit, crash/power loss can lose pending entries. Corrupt data fail closed. Atomic erase under same immediate lock and exact confirmed catalog comparison; stale snapshot refuses deletion. No per-frame disk I/O. File/preset export and normal file open/save refuse history directory. Existing local store format/500 cap maintained.
 - Add core erase persistence/conflict/source protection checks and isolated live GUI integration for real play/pause, natural complete and partial/replay, reset, confirmed/canceled replacement, quit boundary helper, modeless open/close, name/status filters, selection reset, cancel and single/multiple/all deletion. Actual physical rendering, output-active UI guard in physical environment, OS quit interaction and performance not yet established; existing regression tests retained. No production history accessed by integration/smoke/probe.
 - Candidate source `fb5f5fb776615a377dce0782cf29c2756c615abc`, [run 49929707282](https://github.com/yespick0402/studio-prompter/actions/runs/49929707282) observed in progress. Verify both hosted OS CTest13/13, HISTORY_STORE_PASS, UI_HISTORY_PASS, existing extracted integration and package/notices/legacy success before PHASE08-04 (settings/DPI/accessibility). Main/release unchanged. No user install now. PHASE08 remains 5/8 until CI passes; PHASE09 physical Windows fullscreen/multi-monitor, Mac physical, long-duration/numeric gates pending.
+
+
+## PHASE08-03B-R1 v0.5.71 candidate (2026-12-17 KST)
+- User Failure independently verified: v0.5.70 source fb5f5fb776615a377dce0782cf29c2756c615abc [run 49929707282](https://github.com/yespick0402/studio-prompter/actions/runs/49929707282), Windows job153890032682 and Mac153890032732 both failed at compile, source-notices and legacy fixture jobs succeeded. Direct logs Windows C3646/C2061 and Clang unknown type name HistoryResult/HistoryTask at main.cpp:3103/3136; cascading async errors. Both runners allocated; no candidate core/integration/package pass.
+- Root cause: Lab nested HistoryAction, HistoryTask, HistoryResult declared below inline member signatures that use them. Move existing declarations intact to top of Lab class before public constructor. No behavior or test changes. Synchronize v0.5.71 version declarations. Compare confirms only type placement and version-related files changed, no test removal. Last accepted v0.5.69 (13/13 core, history48, GUI812/822).
+- Corrected candidate source `28eeb65e7df618f2fd4ae0be5658426d6d476c4d`, [run 49931127457](https://github.com/yespick0402/studio-prompter/actions/runs/49931127457) observed queued. Require both hosted OS CTest13/13, HISTORY_STORE_PASS, UI_HISTORY_PASS, existing integration and package gates before 08-04. No user install. PHASE08 remains 5/8 accepted; physical and performance gates pending, no main/release change.
