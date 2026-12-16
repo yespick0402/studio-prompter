@@ -563,10 +563,11 @@ class Lab final : public QWidget {
 public:
     explicit Lab(txt::OutputSchema schema=txt::OutputSchema::Geometry):storageSchema_(schema){
         if(schema==txt::OutputSchema::Geometry)outputGeometry_=output::Geometry{};
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.63"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.64"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
-        auto *header=new QHBoxLayout;header->setSpacing(7);main->addLayout(header);
+        auto *headerBar=new QWidget(this);headerBar->setObjectName("productHeader");
+        auto *header=new QHBoxLayout(headerBar);header->setContentsMargins(8,5,8,5);header->setSpacing(6);main->addWidget(headerBar);
         auto *brand=new QLabel(QStringLiteral("STUDIO PROMPTER  PRO 2.0"));brand->setObjectName("productBrand");header->addWidget(brand);
         fileStatus_=new QLabel;fileStatus_->setObjectName("fileStatus");fileStatus_->setTextFormat(Qt::PlainText);fileStatus_->setFixedWidth(180);header->addWidget(fileStatus_);header->addStretch();
         auto *menuBar=new QMenuBar(this);main->setMenuBar(menuBar);auto *files=menuBar->addMenu(QStringLiteral("파일"));
@@ -590,7 +591,8 @@ public:
         monitorButton_=new QPushButton(QStringLiteral("모니터"));monitorButton_->setObjectName("outputMonitor");monitorButton_->setFixedWidth(104);header->addWidget(monitorButton_);
         connect(monitorButton_,&QPushButton::clicked,this,[this]{showMonitorMenu();});
         auto *output=new QPushButton(QStringLiteral("송출 시작"));output->setObjectName("output");output->setProperty("primary",true);header->addWidget(output);
-        auto *top=new QHBoxLayout;top->setSpacing(6);main->addLayout(top);
+        auto *formatBar=new QWidget(this);formatBar->setObjectName("formatToolbar");
+        auto *top=new QHBoxLayout(formatBar);top->setContentsMargins(8,4,8,4);top->setSpacing(5);main->addWidget(formatBar);
         auto *undoButton=new QPushButton(QStringLiteral("↶"));undoButton->setObjectName("undoEdit");undoButton->setToolTip(QStringLiteral("실행 취소 · Ctrl/Cmd+Z"));undoButton->setAccessibleName(QStringLiteral("실행 취소"));undoButton->setEnabled(false);top->addWidget(undoButton);
         auto *redoButton=new QPushButton(QStringLiteral("↷"));redoButton->setObjectName("redoEdit");redoButton->setToolTip(QStringLiteral("다시 실행 · Ctrl/Cmd+Shift+Z"));redoButton->setAccessibleName(QStringLiteral("다시 실행"));redoButton->setEnabled(false);top->addWidget(redoButton);
         auto *font=new QFontComboBox;font->setObjectName("font");font->setMinimumWidth(112);font->setMaximumWidth(210);font->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);top->addWidget(font,1);
@@ -601,9 +603,10 @@ public:
         auto *row=new QDoubleSpinBox;row->setObjectName("row");row->setRange(.5,5);row->setValue(1.5);row->setSingleStep(.1);top->addWidget(new QLabel(QStringLiteral("행간")));top->addWidget(row);
         auto *blank=new QDoubleSpinBox;blank->setObjectName("blank");blank->setRange(0,10);blank->setValue(DefaultBlankFactor);blank->setSingleStep(.1);blank->setToolTip(QStringLiteral("모든 빈 줄에 적용합니다. 특정 빈 줄은 해당 줄의 줄바꿈을 선택한 뒤 행간으로 조절하세요."));top->addWidget(new QLabel(QStringLiteral("전체 빈 줄")));top->addWidget(blank);
         auto *leftAlign=new QPushButton(QStringLiteral("좌"));leftAlign->setObjectName("alignLeft");top->addWidget(leftAlign);
-        auto *center=new QPushButton(QStringLiteral("중앙 정렬"));top->addWidget(center);
+        auto *center=new QPushButton(QStringLiteral("중앙"));center->setObjectName("alignCenter");top->addWidget(center);
         auto *rightAlign=new QPushButton(QStringLiteral("우"));rightAlign->setObjectName("alignRight");top->addWidget(rightAlign);
-        auto *extra=new QHBoxLayout;main->addLayout(extra);
+        auto *actionBar=new QWidget(this);actionBar->setObjectName("colorActionToolbar");
+        auto *extra=new QHBoxLayout(actionBar);extra->setContentsMargins(8,4,8,4);extra->setSpacing(5);main->addWidget(actionBar);
         auto *italic=new QCheckBox(QStringLiteral("기울임"));italic->setObjectName("italic");extra->addWidget(italic);
         auto *underline=new QCheckBox(QStringLiteral("밑줄"));underline->setObjectName("underline");extra->addWidget(underline);
         auto *strike=new QCheckBox(QStringLiteral("취소선"));strike->setObjectName("strike");extra->addWidget(strike);
@@ -618,6 +621,21 @@ public:
         auto *markerList=new QPushButton(QStringLiteral("마커 목록"));markerList->setObjectName("markerList");extra->addWidget(markerList);
         connect(insertMarker,&QPushButton::clicked,this,[this]{showMarkerInsert();});
         connect(markerList,&QPushButton::clicked,this,[this]{showMarkerList();});
+        // Preserve widget identities and existing signal connections. Move
+        // typography decorations to the first row and color actions together.
+        int decorationIndex=top->indexOf(bold)+1;
+        for(auto *decoration:{italic,underline,strike}){extra->removeWidget(decoration);top->insertWidget(decorationIndex++,decoration);}
+        top->removeWidget(color);extra->insertWidget(0,color);
+        auto compactDecoration=[](QCheckBox *b,const QString &glyph,const QString &name){b->setText(glyph);b->setAccessibleName(name);b->setToolTip(name);};
+        compactDecoration(bold,QStringLiteral("B"),QStringLiteral("굵게"));
+        compactDecoration(italic,QStringLiteral("I"),QStringLiteral("기울임"));
+        compactDecoration(underline,QStringLiteral("U"),QStringLiteral("밑줄"));
+        compactDecoration(strike,QStringLiteral("S"),QStringLiteral("취소선"));
+        leftAlign->setAccessibleName(QStringLiteral("왼쪽 정렬"));leftAlign->setToolTip(leftAlign->accessibleName());
+        center->setAccessibleName(QStringLiteral("가운데 정렬"));center->setToolTip(center->accessibleName());
+        rightAlign->setAccessibleName(QStringLiteral("오른쪽 정렬"));rightAlign->setToolTip(rightAlign->accessibleName());
+        background->setAccessibleName(QStringLiteral("프롬프터 배경색"));background->setToolTip(background->accessibleName());background->setText(QStringLiteral("배경"));
+        clearShade->setToolTip(QStringLiteral("선택 글자 또는 전체 대본의 글자 음영만 제거합니다."));
         extra->addStretch();
         // Dedicated full-width status row; no competition with color buttons.
         auto *mixed=new QLabel;mixed->setObjectName("mixedFormat");mixed->setTextFormat(Qt::PlainText);
@@ -2647,6 +2665,11 @@ private:
             const auto text=nativeClosePending_?(pendingGather_?QStringLiteral("송출창 모으는 중"):QStringLiteral("송출 종료 중")):
                 output_&&output_->isVisible()?QStringLiteral("송출 종료"):QStringLiteral("송출 시작");
             if(button->text()!=text)button->setText(text);
+            const bool live=output_&&output_->isVisible()&&!nativeClosePending_;
+            if(button->property("outputLive").toBool()!=live){
+                button->setProperty("outputLive",live);
+                button->style()->unpolish(button);button->style()->polish(button);button->update();
+            }
             if(button->isEnabled()==nativeClosePending_)button->setEnabled(!nativeClosePending_);
         }
     }
@@ -3054,6 +3077,13 @@ int Lab::integration(QTextStream &log){
         check(QCoreApplication::applicationVersion()==QStringLiteral(PROMPTER_LAB_VERSION)&&QString::fromLatin1(qVersion())=="6.12.1","version and Qt runtime");
         check(waitLayout(),"initial asynchronous publication");
         check(split_->count()==2&&editorPane_->isVisible()&&previewPane_->isVisible()&&viewModes_->checkedId()==0&&!diagnostics_->isVisible(),"product shell starts in split mode with hidden diagnostics");
+        auto *headerChrome=findChild<QWidget*>("productHeader");
+        auto *formatChrome=findChild<QWidget*>("formatToolbar");
+        auto *colorChrome=findChild<QWidget*>("colorActionToolbar");
+        check(headerChrome&&formatChrome&&colorChrome&&headerChrome->isVisible()&&formatChrome->isVisible()&&colorChrome->isVisible(),"A-R3 named native toolbar chrome");
+        check(headerChrome->isAncestorOf(button("output"))&&headerChrome->isAncestorOf(button("productSettings"))&&formatChrome->isAncestorOf(findChild<QCheckBox*>("bold"))&&formatChrome->isAncestorOf(findChild<QCheckBox*>("italic"))&&formatChrome->isAncestorOf(button("alignCenter")),"A-R3 actual file output and typography groups");
+        check(colorChrome->isAncestorOf(button("color"))&&colorChrome->isAncestorOf(button("shade"))&&colorChrome->isAncestorOf(button("clearShade"))&&colorChrome->isAncestorOf(button("background"))&&colorChrome->isAncestorOf(button("insertMarker")),"A-R3 color group retains all original functional controls");
+        check(button("color")->isVisible()&&button("shade")->isVisible()&&button("clearShade")->isVisible()&&button("background")->isVisible()&&button("alignCenter")->accessibleName()==QStringLiteral("가운데 정렬")&&!button("output")->property("outputLive").toBool(),"A-R3 initial controls accessible and output idle");
         const auto originalRevision=revision_;const auto originalText=editor_->toPlainText();
         split_->setSizes({420,620});const auto savedSizes=split_->sizes();
         button("viewMode1")->click();
@@ -3065,6 +3095,8 @@ int Lab::integration(QTextStream &log){
         check(revision_==originalRevision&&editor_->toPlainText()==originalText&&std::abs(split_->sizes().value(0)-savedSizes.value(0))<=8,"view switches preserve document and split ratio");
         button("output")->click();
         check(renderReady(),"both surfaces render current generation and textured rows");
+        check(button("output")->property("outputLive").toBool()&&button("output")->text()==QStringLiteral("송출 종료"),"A-R3 real output state drives live button");
+        log<<"UI_CHROME_PASS groups=1 accessible=1 live=1\n";log.flush();
         log<<"GRAPHICS_API preview="<<int(previewWindow_->rendererInterface()->graphicsApi())<<" output="<<int(output_->rendererInterface()->graphicsApi())<<"\n";
         check(previewWindow_->rendererInterface()->graphicsApi()==QSGRendererInterface::Software&&output_->rendererInterface()->graphicsApi()==QSGRendererInterface::Software,"software scene graph backend");
         check(until([&]{return previewWindow_->isExposed()&&output_->isExposed()&&visibleInk(previewWindow_->grabWindow())&&visibleInk(output_->grabWindow());}),"both actual rendered images contain text pixels");
@@ -5308,7 +5340,7 @@ int Lab::integration(QTextStream &log){
 
 static void applyProductTheme(QApplication &app){
     app.setStyle(QStyleFactory::create("Fusion"));
-    QPalette p; p.setColor(QPalette::Window,QColor("#17191d"));p.setColor(QPalette::WindowText,QColor("#e8e9ec"));
+    QPalette p; p.setColor(QPalette::Window,QColor("#15171b"));p.setColor(QPalette::WindowText,QColor("#e8e9ec"));
     p.setColor(QPalette::Base,QColor("#202329"));p.setColor(QPalette::AlternateBase,QColor("#292d34"));
     p.setColor(QPalette::Text,QColor("#e8e9ec"));p.setColor(QPalette::Button,QColor("#292d34"));p.setColor(QPalette::ButtonText,QColor("#e8e9ec"));
     p.setColor(QPalette::Highlight,QColor("#397abd"));p.setColor(QPalette::HighlightedText,Qt::white);
@@ -5319,11 +5351,17 @@ static void applyProductTheme(QApplication &app){
 QPushButton { background:#292d34; border:1px solid #414650; border-radius:5px; padding:5px 9px; }
 QPushButton:hover { background:#353c46; }
 QPushButton:checked { background:#31465c; border-color:#6599c9; color:#e7f2ff; }
-QPushButton[primary="true"] { background:#397abd; border-color:#5897d5; color:white; font-weight:600; }
+QPushButton[primary="true"] { background:#326eb8; border-color:#528bd0; color:white; font-weight:600; }
+QPushButton#output[outputLive="true"] { background:#713a42; border-color:#ce7380; color:#ffffff; font-weight:600; }
 QPushButton:disabled { background:#202329; color:#818895; border-color:#30343b; }
+QPushButton#output:disabled { background:#34313a; color:#b9b2bf; border-color:#605360; }
+QWidget#productHeader { background:#1b1e24; border:1px solid #343943; border-radius:5px; }
+QWidget#formatToolbar,QWidget#colorActionToolbar { background:#22252c; border:1px solid #343943; border-radius:5px; }
+QWidget#formatToolbar QCheckBox { spacing:4px; font-weight:600; }
+QLabel#mixedFormat { color:#bac7d8; background:#191c22; border:1px solid #343943; border-radius:4px; }
 QLineEdit,QComboBox,QSpinBox,QDoubleSpinBox { background:#252930; border:1px solid #414650; border-radius:4px; padding:4px; }
 QPushButton:focus,QLineEdit:focus,QComboBox:focus,QSpinBox:focus,QDoubleSpinBox:focus { border-color:#83b8ec; }
-QLabel#productBrand { color:#f0f1f4; font-weight:700; }
+QLabel#productBrand { color:#edf0f5; font-weight:700; }
 QLabel#fileStatus,QLabel#testNotice { color:#c4aa80; }
 QLabel#paneTitle { color:#e8e9ec; font-weight:600; }
 QWidget#editorPane,QWidget#previewPane { background:#202329; }
