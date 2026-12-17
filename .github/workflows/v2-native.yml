@@ -92,6 +92,24 @@ jobs:
         with:
           name: legacy-dom-fixtures
           path: native-build/legacy-dom-fixtures
+      - name: Validate Windows packaging script syntax
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $parseErrors = $null
+          $null = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path 'native/packaging/package-windows.ps1').Path, [ref]$tokens, [ref]$parseErrors)
+          if ($parseErrors.Count -gt 0) {
+            $parseErrors | ForEach-Object { Write-Host $_.Message }
+            throw 'Windows packaging script syntax invalid'
+          }
+          Write-Host 'PACKAGE_SCRIPT_SYNTAX_PASS'
+      - name: Validate macOS packaging script syntax
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          bash -n native/packaging/package-macos.sh
+          echo PACKAGE_SCRIPT_SYNTAX_PASS
       - name: Install pinned Qt
         uses: jurplel/install-qt-action@v4
         with:
@@ -144,7 +162,7 @@ jobs:
       - name: Upload verified test package
         uses: actions/upload-artifact@v4
         with:
-          name: StudioPrompter-EngineLab-0.5.73-${{ matrix.target }}
+          name: StudioPrompter-EngineLab-0.5.74-${{ matrix.target }}
           path: package-out/
           if-no-files-found: error
           compression-level: 0
