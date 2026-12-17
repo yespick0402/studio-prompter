@@ -1,11 +1,11 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-16 KST
-현재 단계: PHASE08-05 최종 UI 통합 사용자 검사 — v0.5.74 양 OS CI 통과
+현재 단계: PHASE08-05A v0.5.75 후보 — 사용자 UI 피드백 반영, 양 OS CI 진행 중
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
 정식 2.0 배포: 없음
-신규 C++/Qt: v0.5.74 양 OS CI 통과, 실제 사용자 검사 대기.
+신규 C++/Qt: v0.5.74 양 OS CI 통과, v0.5.75 후보 검사 진행 중.
 
 ## 확정된 사항
 - 기존 기능은 참고하고 UI/내부 엔진은 새로 설계한다. C++ + Qt 6 + CMake 방향, 웹 브라우저 엔진 미사용.
@@ -1003,3 +1003,10 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 - User Success independently verified: [run 49938635569](https://github.com/yespick0402/studio-prompter/actions/runs/49938635569), source 4fabb0f0aeeba360a2b8e62bd1f00e78aa355728, all four jobs successful. Windows153921052266 and Mac153921052259 logs confirm PACKAGE_SCRIPT_SYNTAX_PASS, CTest13/13, HISTORY_STORE_PASS53, UI_HISTORY_PASS, GUI840/850, PACKAGE_INTEGRATION_PASS, UI_DPI_PASS at 1.25 and 1.5, PACKAGE_DPI_PASS on both. Actual DPR matched requested; window manager constrained some sizes (macOS heights 540; Windows 1.25 intermediate size 960x599). This does not establish physical mixed-DPI/large-screen/accessibility acceptance.
 - Last accepted executable v0.5.74. PHASE08 7/8 (87.5%) accepted; 08-05 active user gate. [Windows package artifact 17064281665](https://github.com/yespick0402/studio-prompter/actions/runs/49938635569/artifacts/17064281665), [Mac ARM64 package artifact 17063168521](https://github.com/yespick0402/studio-prompter/actions/runs/49938635569/artifacts/17063168521), both verified unexpired at checkpoint. Use actual packages, not source zip or previous version. No additional build needed before feedback.
 - User checklist: [PHASE08_USER_TEST_PLAN.md](PHASE08_USER_TEST_PLAN.md). Use disposable duplicate scripts and test history/presets; never delete real history or overwrite originals. Record per-item success/failure/not tested and OS/scale. Do not automatically mark skipped items passed. Windows first; Mac and physical items not already tested remain explicit gates, including PHASE09 full-screen clarity, multi-monitor, DPI switching, long run, numerical performance and reliability, no waiver. No main/release changes. Stop for actual user evidence rather than repeat successful automation.
+
+
+## PHASE08-05A v0.5.75 candidate — 사용자 UI 피드백 (2026-12-17 KST)
+- v0.5.74 actual screenshot feedback: undo/redo, font, font size and formatting row spreads across whole window and is inconvenient; concentrate above editor. Add output window always-on-top with ON/OFF shortcut. User did not report all 08-05 items passed.
+- Move existing format/color/action controls and mixed status into editor pane, use short typography, spacing/alignment, foreground favorites, shade/background and paste/marker rows; compact non-stretching controls, small undo/redo/alignment buttons. Narrow pane horizontal scroll fallback, not on preview; preview-only hides editing toolbar. Existing selection, formatting, color, document and render semantics retained. Update mixed notice regression assertion to full editor width, DPI probe requires actual scroll reachability and visibility; all old functionality tests retained.
+- Add always-on-top toggle near output fullscreen/gather controls. Default OFF per app launch, desired state preserved across output close/reopen within same app session; default F6 editable under Settings > Playback/Shortcuts > Operator keys, same app-focused operator/output scope as existing output keys, no OS-global hook, typing/modal guards retained. Windows native SetWindowPos TOPMOST/NOTOPMOST no move/resize/activation; macOS native NSWindow level, deferred during native fullscreen Space and applied when back to window mode. No output recreation by toggle; macOS cross-Space/system modal visibility not guaranteed. On legacy F6 conflict keep old custom key and leave new binding unassigned, existing operator 13-slot and new 14-slot tables readable, new internal preset table compatible with legacy reads in new app. No changes to portable TXT. Test native pin/unpin and same session, editor ancestor and preview-only hide, old table migration/conflict and extended preset structure.
+- Candidate source `f9e3d3d8e9c9bb40912f20b012701ad7febf7e1d`, [run 49944966411](https://github.com/yespick0402/studio-prompter/actions/runs/49944966411) observed in progress. Require full dual OS existing tests, UI_EDITOR_TOOLBAR_PASS, OUTPUT_TOPMOST_PASS, both DPI scales and packages. Last accepted v0.5.74, PHASE08 7/8 (87.5%); after CI require actual new layout and stacking test plus remaining PHASE08 checklist. Actual cross-app window stacking/monitor/physical performance not yet verified. No main/release changes.

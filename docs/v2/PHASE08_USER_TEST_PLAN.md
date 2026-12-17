@@ -23,3 +23,15 @@ GitHub 로그인 후 artifact ZIP 다운로드, 바깥 ZIP과 내부 OS ZIP 모�
 ## 보고 형식
 OS / 실제 디스플레이 해상도 / 배율 / v0.5.74 / 1~12 각 성공·실패·미검사 / 실패 재현 과정 및 기대 결과, 스크린샷 가능 시 첨부.
 PHASE08-05 완료 조건: 실제 UI 및 조작 결과 확인, 발견 문제 수정 및 회귀검사, 미검사 항목 추적 및 필요한 별도 실사용 게이트 완료 전 최종 출시 금지. PHASE09 장시간 8h, 10만 자, FPS/프레임 지연, 반복 100회, 장치 변경·복구, 메모리 및 실제 양 OS/멀티모니터 검증 유지.
+
+## 08-05A 추가 검사 (v0.5.75 CI 통과 후 최신 패키지 사용)
+- 편집창 위 도구가 왼쪽에 모이고 길게 늘어나지 않는지, 좁은 분할에서 스크롤/모든 버튼 접근, 프리뷰 전용에서 숨김 확인.
+- 항상 위 버튼/F6을 켠 상태에서 메모장 등 일반 창을 앞으로 띄워도 송출창이 위인지, OFF 후 일반 순서로 복귀하는지 확인. 재생 중 위치/창 크기/모니터 유지, 송출 재실행, 전체화면 전환 후 창모드, 단축키 변경·충돌·재실행 유지. Mac fullscreen Space 차이 기록. OS 전역 단축키 아님.
+- 08-05A 패키지 CI 미완료; 위 v0.5.74 링크는 역사적 기준.
+
+
+## PHASE08-05A v0.5.75 candidate — 사용자 UI 피드백 (2026-12-17 KST)
+- v0.5.74 actual screenshot feedback: undo/redo, font, font size and formatting row spreads across whole window and is inconvenient; concentrate above editor. Add output window always-on-top with ON/OFF shortcut. User did not report all 08-05 items passed.
+- Move existing format/color/action controls and mixed status into editor pane, use short typography, spacing/alignment, foreground favorites, shade/background and paste/marker rows; compact non-stretching controls, small undo/redo/alignment buttons. Narrow pane horizontal scroll fallback, not on preview; preview-only hides editing toolbar. Existing selection, formatting, color, document and render semantics retained. Update mixed notice regression assertion to full editor width, DPI probe requires actual scroll reachability and visibility; all old functionality tests retained.
+- Add always-on-top toggle near output fullscreen/gather controls. Default OFF per app launch, desired state preserved across output close/reopen within same app session; default F6 editable under Settings > Playback/Shortcuts > Operator keys, same app-focused operator/output scope as existing output keys, no OS-global hook, typing/modal guards retained. Windows native SetWindowPos TOPMOST/NOTOPMOST no move/resize/activation; macOS native NSWindow level, deferred during native fullscreen Space and applied when back to window mode. No output recreation by toggle; macOS cross-Space/system modal visibility not guaranteed. On legacy F6 conflict keep old custom key and leave new binding unassigned, existing operator 13-slot and new 14-slot tables readable, new internal preset table compatible with legacy reads in new app. No changes to portable TXT. Test native pin/unpin and same session, editor ancestor and preview-only hide, old table migration/conflict and extended preset structure.
+- Candidate source `f9e3d3d8e9c9bb40912f20b012701ad7febf7e1d`, [run 49944966411](https://github.com/yespick0402/studio-prompter/actions/runs/49944966411) observed in progress. Require full dual OS existing tests, UI_EDITOR_TOOLBAR_PASS, OUTPUT_TOPMOST_PASS, both DPI scales and packages. Last accepted v0.5.74, PHASE08 7/8 (87.5%); after CI require actual new layout and stacking test plus remaining PHASE08 checklist. Actual cross-app window stacking/monitor/physical performance not yet verified. No main/release changes.
