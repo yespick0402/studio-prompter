@@ -368,6 +368,16 @@ static bool decodeEditKeys(const QStringList &values,const OperatorKeys &ops,con
     if(!allKeyError(ops,lines,candidate).isEmpty())return false;
     edit=candidate;return true;
 }
+// Old tables never contained the new pin binding. Preserve existing edit
+// shortcuts if the newly supplied default alone conflicts. Explicit new
+// tables must still reject conflicts, not silently change a saved binding.
+static bool decodeEditKeysWithPinMigration(const QStringList &values,OperatorKeys &ops,const LineKeys &lines,EditKeys &edit,bool legacy){
+    if(decodeEditKeys(values,ops,lines,edit))return true;
+    if(!legacy)return false;
+    auto migrated=ops;migrated.keys[size_t(OperatorAction::Topmost)]=QKeySequence();
+    if(!decodeEditKeys(values,migrated,lines,edit))return false;
+    ops=migrated;return true;
+}
 static bool writeEditKeys(QSettings &settings,const OperatorKeys &ops,const LineKeys &lines,const EditKeys &edit){
     if(!allKeyError(ops,lines,edit).isEmpty())return false;
     settings.setValue("EditKeysV1/table",encodeEditKeys(edit));settings.sync();return settings.status()==QSettings::NoError;
@@ -700,7 +710,7 @@ class Lab final : public QWidget {
 public:
     explicit Lab(txt::OutputSchema schema=txt::OutputSchema::Geometry):storageSchema_(schema){
         if(schema==txt::OutputSchema::Geometry)outputGeometry_=output::Geometry{};
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.75"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.76"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *headerBar=new QWidget(this);headerBar->setObjectName("productHeader");
@@ -2422,10 +2432,7 @@ private:
         if(!v.localShortcuts.isEmpty()&&v.localShortcuts.value("platform").toString()==presetPlatform()){
             const auto strings=[](const QJsonValue &j){QStringList list;for(const auto &item:j.toArray())list.append(item.toString());return list;};
             const auto opValues=strings(v.localShortcuts.value("operator")),editValues=strings(v.localShortcuts.value("edit"));
-            const bool decoded=decodeOperatorKeys(opValues,ops,lines);
-            bool keysOk=decoded&&decodeEditKeys(editValues,ops,lines,edit);
-            if(decoded&&!keysOk&&opValues.size()==13){ops.keys[size_t(OperatorAction::Topmost)]=QKeySequence();keysOk=decodeEditKeys(editValues,ops,lines,edit);}
-            if(!keysOk){
+            if(!decodeOperatorKeys(opValues,ops,lines)||!decodeEditKeysWithPinMigration(editValues,ops,lines,edit,opValues.size()==13)){
                 why=QStringLiteral("프리셋 단축키가 잘못되었거나 충돌합니다. 현재 설정을 유지합니다.");return false;
             }
         }
@@ -2775,10 +2782,8 @@ private:
         QSettings settings;
         if(settings.contains("EditKeysV1/table")){
             const auto values=settings.value("EditKeysV1/table").toStringList();
-            if(!decodeEditKeys(values,operatorKeys_,lineKeys_,editKeys_)&&settings.value("OperatorKeysV1/table").toStringList().size()!=14){
-                auto old=operatorKeys_;old.keys[size_t(OperatorAction::Topmost)]=QKeySequence();
-                if(decodeEditKeys(values,old,lineKeys_,editKeys_))operatorKeys_=old;
-            }
+            const auto operatorValues=settings.value("OperatorKeysV1/table").toStringList();
+            decodeEditKeysWithPinMigration(values,operatorKeys_,lineKeys_,editKeys_,!settings.contains("OperatorKeysV1/table")||operatorValues.size()==13);
         }
     }
     void updateEditKeys(){
@@ -5720,6 +5725,18 @@ int Lab::integration(QTextStream &log){
             custom.keys[size_t(EditAction::Undo)]=QKeySequence(Qt::Key_F6);
             custom.keys[size_t(EditAction::Redo)]=QKeySequence(Qt::Key_F7);
             custom.keys[size_t(EditAction::Paste)]=QKeySequence(Qt::Key_F8);
+            // F6 was a valid custom Undo before the pin action existed.
+            // Exercise the same migration path used by startup and presets.
+            check(!allKeyError(ops,lines,custom).isEmpty(),"new pin default conflicts with existing F6 undo");
+            EditKeys migratedEdit;auto explicitOps=ops;
+            const auto oldEditValues=encodeEditKeys(custom);
+            check(!decodeEditKeysWithPinMigration(oldEditValues,explicitOps,lines,migratedEdit,false)&&encodeOperatorKeys(explicitOps,lines)==encodeOperatorKeys(ops,lines),"explicit new operator table rejects F6 edit conflict");
+            check(decodeEditKeysWithPinMigration(oldEditValues,ops,lines,migratedEdit,true)&&ops.keys[size_t(OperatorAction::Topmost)].isEmpty()&&encodeEditKeys(migratedEdit)==oldEditValues,"legacy edit migration preserves F6 undo and unassigns only new pin");
+            OperatorKeys migratedOps;LineKeys migratedLines;
+            check(decodeOperatorKeys(encodeOperatorKeys(ops,lines),migratedOps,migratedLines)&&encodeOperatorKeys(migratedOps,migratedLines)==encodeOperatorKeys(ops,lines),"unassigned pin persists and roundtrips");
+            auto malformedOld=oldEditValues;malformedOld[0]="";
+            auto beforeOps=ops;const auto beforeEdit=encodeEditKeys(migratedEdit);
+            check(!decodeEditKeysWithPinMigration(malformedOld,ops,lines,migratedEdit,true)&&encodeOperatorKeys(ops,lines)==encodeOperatorKeys(beforeOps,lines)&&encodeEditKeys(migratedEdit)==beforeEdit,"invalid legacy edit table leaves both bindings unchanged");
             check(allKeyError(ops,lines,custom).isEmpty(),"custom file edit table valid");
             auto bad=custom;bad.keys[0]=QKeySequence(Qt::Key_A);check(!allKeyError(ops,lines,bad).isEmpty(),"plain typing cannot be a file shortcut");
             bad=custom;bad.keys[0]=QKeySequence(Qt::SHIFT|Qt::Key_A);check(!allKeyError(ops,lines,bad).isEmpty(),"shift printable cannot be a file shortcut");
@@ -5735,6 +5752,7 @@ int Lab::integration(QTextStream &log){
             {QSettings cfg(ini,QSettings::IniFormat);check(decodeEditKeys(cfg.value("EditKeysV1/table").toStringList(),ops,lines,loaded)&&encodeEditKeys(loaded)==encodeEditKeys(custom),"file edit table roundtrip");}
             auto malformed=encodeEditKeys(custom);malformed[0]="";
             check(!decodeEditKeys(malformed,ops,lines,loaded)&&encodeEditKeys(loaded)==encodeEditKeys(custom),"invalid edit table preserves current");
+            operatorKeys_=ops;lineKeys_=lines;updateKeyHint();
             editKeys_=custom;updateEditKeys();
             check(findChild<QAction*>("fileSave")->shortcut()==custom.keys[size_t(EditAction::Save)]&&findKey_->key()==custom.keys[size_t(EditAction::Find)],"actual menu and find shortcut bindings updated");
             setWorkspaceMode(0);findPanel_->hide();editor_->setPlainText(QStringLiteral("ABC"));
@@ -5757,7 +5775,7 @@ int Lab::integration(QTextStream &log){
             QKeyEvent ordinary(QEvent::KeyPress,Qt::Key_A,Qt::NoModifier,QStringLiteral("a"));
             QCoreApplication::sendEvent(editor_,&ordinary);
             check(editor_->toPlainText().endsWith(QStringLiteral("a")),"ordinary character input preserved");
-            editKeys_=defaults;updateEditKeys();
+            editKeys_=defaults;operatorKeys_=OperatorKeys{};updateKeyHint();updateEditKeys();
             check(findChild<QAction*>("fileSave")->shortcut()==defaults.keys[size_t(EditAction::Save)]&&findKey_->key()==defaults.keys[size_t(EditAction::Find)],"file and find defaults restored");
             editor_->setPlainText(QStringLiteral("default undo baseline"));
             editor_->moveCursor(QTextCursor::End);editor_->insertPlainText(QStringLiteral(" changed"));
