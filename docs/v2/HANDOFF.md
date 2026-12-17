@@ -2,9 +2,9 @@
 2026-12-16 KST
 
 ## Current checkpoint — authoritative
-- Latest update: PHASE08-04-R1 v0.5.73 candidate; dual OS CI pending; last accepted v0.5.71.
+- Latest update: PHASE08-04-R2 v0.5.74 candidate; dual OS CI pending; last accepted v0.5.71.
 - Last accepted executable v0.5.71 source 28eeb65e7df618f2fd4ae0be5658426d6d476c4d run 49931127457 success; CTest13/13 both, history53, GUI840/850.
-- Current task: verify PHASE08-04-R1 embedded editor accessibility and DPI probe on both hosted OS before 08-05. Candidate source 7cdd467fbc2fa819cf85b8246d256999a9905dcb, run 49934248214. A-R3 approved; main unchanged.
+- Current task: verify PHASE08-04-R2 Windows packaging syntax correction and full DPI probes on both hosted OS before 08-05. Candidate source 4fabb0f0aeeba360a2b8e62bd1f00e78aa355728, run 49938635569. A-R3 approved; main unchanged.
 
 ## Previous checkpoint — historical; see latest 06-04D entry
 - v2-development only; main legacy v1.2.7 untouched. C++/Qt 6.12.1/CMake; Public and GitHub-hosted runners unchanged; no release.
@@ -576,3 +576,9 @@ Direct GitHub connector analysis, source changes, tests, docs, version consisten
 - User Failure independently verified: v0.5.72 source e8bbbda03ab21a6804d6ac4a615867b6bba569b1, [run 49932785146](https://github.com/yespick0402/studio-prompter/actions/runs/49932785146). Windows153900799340 and Mac153900799357 compiled, CTest13/13, history53, GUI840/850 and existing PACKAGE_INTEGRATION_PASS both. First 1.25 DPI process failed on Windows and macOS (SIGSEGV 11); 1.5 not reached. No intermediate probe output because report was buffered.
 - Source audit found graphics-proxy-owned ScriptEdit was not a normal Lab QObject descendant; naming loop skipped it and final probe dereferenced unchecked findChild result. Correct by setting editor_->accessibleName explicitly and checking actual editor_/proxy identity and font field null-safely. Likely crash cause; not proven by stack trace, must verify rerun. Flush each checkpoint; report missing/outside controls, settings size, process exit; preserve dpi-*.txt alongside existing integration evidence. No removal or relaxation of prior scale, geometry, accessibility or integrated tests. No renderer/timing/format changes.
 - Candidate source `7cdd467fbc2fa819cf85b8246d256999a9905dcb`, [run 49934248214](https://github.com/yespick0402/studio-prompter/actions/runs/49934248214) observed in progress. Require complete original gates plus UI_DPI_PASS at both 1.25 and 1.5 on both hosted OS and PACKAGE_DPI_PASS. Last accepted v0.5.71, PHASE08 6/8 (75%). No installation yet, physical gates pending, main/release unchanged.
+
+
+## PHASE08-04-R2 v0.5.74 candidate (2026-12-17 KST)
+- User Failure independently verified: v0.5.73 source 7cdd467fbc2fa819cf85b8246d256999a9905dcb [run 49934248214](https://github.com/yespick0402/studio-prompter/actions/runs/49934248214). Source and legacy fixture success; both OS compiled and CTest13/13, HISTORY_STORE_PASS53. Mac job153905766195 fully passed GUI850, PACKAGE_INTEGRATION_PASS, UI_DPI_PASS at 1.25 and 1.5 (reported DPR 1.25 and 1.5), PACKAGE_DPI_PASS. Window manager constrained requested larger logical heights to 540; no physical monitor claim. Windows job153905766186 failed before package execution with ParserError missing string terminator at package-windows.ps1:62; no GUI/DPI evidence on that candidate for Windows.
+- Cause: prior source replacement corrupted the PowerShell literal '^UI_DPI_PASS$' and duplicated the script tail. Restore exact regex and single loop/cleanup/PASS tail, preserving process exit check, report presence, exact PASS match, 60s timeout, both scale probes, existing integration. Add native syntax preflight in build matrix before Qt installation: Windows PowerShell Parser::ParseFile with errors fatal, macOS bash -n; PACKAGE_SCRIPT_SYNTAX_PASS. No app changes except version 0.5.74; no test weakening.
+- Corrected candidate source `4fabb0f0aeeba360a2b8e62bd1f00e78aa355728`, [run 49938635569](https://github.com/yespick0402/studio-prompter/actions/runs/49938635569) observed in progress. Require both OS syntax, core13/13, history and full GUI, package, 1.25/1.5 UI_DPI_PASS and PACKAGE_DPI_PASS before 08-05. Last accepted v0.5.71; PHASE08 6/8 (75%). No user install yet. Physical monitor/accessibility gates remain open, main/release unchanged.
