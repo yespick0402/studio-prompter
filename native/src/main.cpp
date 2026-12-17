@@ -710,7 +710,7 @@ class Lab final : public QWidget {
 public:
     explicit Lab(txt::OutputSchema schema=txt::OutputSchema::Geometry):storageSchema_(schema){
         if(schema==txt::OutputSchema::Geometry)outputGeometry_=output::Geometry{};
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.76"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.77"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *headerBar=new QWidget(this);headerBar->setObjectName("productHeader");
@@ -1974,9 +1974,12 @@ private:
         return setMacOutputTopmost(output_.get(),enabled);
 #elif defined(Q_OS_WIN)
         const HWND hwnd=reinterpret_cast<HWND>(output_->winId());
-        return hwnd&&SetWindowPos(hwnd,enabled?HWND_TOPMOST:HWND_NOTOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_NOOWNERZORDER)
+        if(!hwnd)return false;
+        if(((GetWindowLongPtrW(hwnd,GWL_EXSTYLE)&WS_EX_TOPMOST)!=0)==enabled)return true;
+        return SetWindowPos(hwnd,enabled?HWND_TOPMOST:HWND_NOTOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_NOOWNERZORDER)
             &&((GetWindowLongPtrW(hwnd,GWL_EXSTYLE)&WS_EX_TOPMOST)!=0)==enabled;
 #else
+        if(output_->flags().testFlag(Qt::WindowStaysOnTopHint)==enabled)return true;
         output_->setFlag(Qt::WindowStaysOnTopHint,enabled);
         return output_->flags().testFlag(Qt::WindowStaysOnTopHint)==enabled;
 #endif
@@ -1998,6 +2001,9 @@ private:
         // never change level during the native transition.
         if(nativeModePending_||nativeFullscreen_||nativeClosePending_)return true;
 #endif
+        // Avoid native level mutations on the normal OFF path, in particular
+        // when completing AppKit fullscreen teardown and gathering a window.
+        if(!outputTopmost_&&!nativeTopmostApplied())return true;
         return nativeTopmost(outputTopmost_);
     }
     void setOutputTopmost(bool enabled){
@@ -4885,7 +4891,17 @@ int Lab::integration(QTextStream &log){
 #ifdef Q_OS_MACOS
             check(nativeClosePending_&&pendingGather_.has_value()&&outputSession_==beforeGather&&output_->opacity()==0.0,"gather removes visible old content before native teardown without overlapping sessions");
             check(until([&]{return !nativeClosePending_&&outputSession_==beforeGather+1&&output_&&output_->isVisible();}),"gather waits for native exit then creates a fresh window");
-            check(playback_.mode()==Playback::Mode::Forward&&playback_.speed()==10&&playback_.stalls()==gatherStalls&&playback_.position()>=gatherPos&&playback_.position()-gatherPos<=90.0*(gatherElapsed.elapsed()/1000.0+0.05)&&output::serialize(monitorChoice_)==stored&&monitorChoice_.token==selectedToken,"asynchronous gather preserves live forward clock and preference");
+            const auto gatherMs=gatherElapsed.elapsed();
+            const double gatherDelta=playback_.position()-gatherPos;
+            const double gatherLimit=90.0*(gatherMs/1000.0+0.05);
+            log<<"GATHER_CLOCK mode="<<int(playback_.mode())<<" speed="<<playback_.speed()
+               <<" stalls_before="<<gatherStalls<<" stalls_after="<<playback_.stalls()
+               <<" position_before="<<gatherPos<<" position_after="<<playback_.position()
+               <<" end="<<playback_.end()<<" delta="<<gatherDelta<<" elapsed_ms="<<gatherMs
+               <<" max_delta="<<gatherLimit<<" preference_same="<<(output::serialize(monitorChoice_)==stored)
+               <<" token_same="<<(monitorChoice_.token==selectedToken)
+               <<" pin="<<outputTopmost_<<" notice="<<outputNotice_->text()<<"\n";log.flush();
+            check(playback_.mode()==Playback::Mode::Forward&&playback_.speed()==10&&playback_.stalls()==gatherStalls&&gatherDelta>=0&&gatherDelta<=gatherLimit&&output::serialize(monitorChoice_)==stored&&monitorChoice_.token==selectedToken,"asynchronous gather preserves live forward clock and preference");
 #else
             Q_UNUSED(gatherStalls);Q_UNUSED(gatherElapsed);
 #endif

@@ -49,8 +49,10 @@ bool setMacOutputTopmost(QWindow *window,bool enabled){
     if(!window)return false;
     NSView *view=(__bridge NSView *)reinterpret_cast<void *>(window->winId());
     NSWindow *native=view.window;if(!native)return false;
-    native.level=enabled?NSFloatingWindowLevel:NSNormalWindowLevel;
-    return native.level==(enabled?NSFloatingWindowLevel:NSNormalWindowLevel);
+    const auto target=enabled?NSFloatingWindowLevel:NSNormalWindowLevel;
+    if(native.level==target)return true;
+    native.level=target;
+    return native.level==target;
 }
 bool macOutputTopmost(QWindow *window){
     if(!window)return false;
