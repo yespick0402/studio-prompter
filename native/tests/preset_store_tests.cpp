@@ -28,6 +28,8 @@ int main(int argc,char **argv){
         withKeys.localShortcuts={{"platform","windows"},{"operator",operators},{"edit",edits}};
         Value parsed;
         check(withKeys.valid()&&Value::fromJson(withKeys.json(),parsed)&&parsed.json()==withKeys.json(),"local shortcut structural roundtrip");
+        auto withPin=withKeys;auto extended=operators;extended.insert(7,QStringLiteral("F6"));withPin.localShortcuts.insert("operator",extended);
+        check(withPin.valid()&&Value::fromJson(withPin.json(),parsed)&&parsed.json()==withPin.json(),"extended operator shortcut table structural roundtrip");
         check(Value::fromJson(v.json(),parsed)&&parsed.localShortcuts.isEmpty()&&parsed.json()==v.json(),"legacy value without shortcut table unchanged");
         auto malformed=withKeys;malformed.localShortcuts.insert("platform","unknown");
         check(!malformed.valid(),"unknown shortcut platform refused");

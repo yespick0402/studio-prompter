@@ -44,3 +44,16 @@ bool observeMacFullscreen(QWindow *window,std::function<void(bool,bool)> callbac
     new Observer(window,view,std::move(callback));
     return true;
 }
+
+bool setMacOutputTopmost(QWindow *window,bool enabled){
+    if(!window)return false;
+    NSView *view=(__bridge NSView *)reinterpret_cast<void *>(window->winId());
+    NSWindow *native=view.window;if(!native)return false;
+    native.level=enabled?NSFloatingWindowLevel:NSNormalWindowLevel;
+    return native.level==(enabled?NSFloatingWindowLevel:NSNormalWindowLevel);
+}
+bool macOutputTopmost(QWindow *window){
+    if(!window)return false;
+    NSView *view=(__bridge NSView *)reinterpret_cast<void *>(window->winId());
+    return view.window&&view.window.level==NSFloatingWindowLevel;
+}

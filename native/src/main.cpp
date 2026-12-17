@@ -14,6 +14,12 @@
 #ifdef Q_OS_MACOS
 #include "output_fullscreen_mac.hpp"
 #endif
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 #include "layout.hpp"
 #include "marker_layout.hpp"
 #include "playback.hpp"
@@ -225,13 +231,13 @@ static QKeySequence normalizedShortcut(const QKeySequence &seq){
         return QKeySequence(QKeyCombination(k.keyboardModifiers() & ~Qt::KeypadModifier,k.key()));
     return seq;
 }
-enum class OperatorAction {Play,Slower,Faster,Reverse,Start,Output,Fullscreen,Count};
+enum class OperatorAction {Play,Slower,Faster,Reverse,Start,Output,Fullscreen,Topmost,Count};
 struct OperatorKeys {
-    std::array<QKeySequence,7> keys{QKeySequence(Qt::Key_Space),QKeySequence(Qt::Key_Left),QKeySequence(Qt::Key_Right),
+    std::array<QKeySequence,8> keys{QKeySequence(Qt::Key_Space),QKeySequence(Qt::Key_Left),QKeySequence(Qt::Key_Right),
         QKeySequence(QKeyCombination(reverseModifier(),Qt::Key_Left)),QKeySequence(Qt::Key_Backspace),
-        QKeySequence(Qt::Key_F5),QKeySequence(Qt::Key_F11)};
+        QKeySequence(Qt::Key_F5),QKeySequence(Qt::Key_F11),QKeySequence(Qt::Key_F6)};
     bool matches(OperatorAction action,const QKeySequence &key)const{
-        return normalizedShortcut(keys[size_t(action)])==normalizedShortcut(key);
+        return !keys[size_t(action)].isEmpty()&&normalizedShortcut(keys[size_t(action)])==normalizedShortcut(key);
     }
     QString label(OperatorAction action)const{return keys[size_t(action)].toString(QKeySequence::NativeText);}
 };
@@ -276,28 +282,32 @@ static QString operatorKeyError(const OperatorKeys &ops,const LineKeys &lines){
         }
         seen.append(k);return {};
     };
-    for(const auto &k:ops.keys){const auto error=validate(k);if(!error.isEmpty())return error;}
+    for(size_t i=0;i<ops.keys.size();++i){if(i==size_t(OperatorAction::Topmost)&&ops.keys[i].isEmpty())continue;const auto error=validate(ops.keys[i]);if(!error.isEmpty())return error;}
     for(const auto &k:lines.keys){const auto error=validate(k);if(!error.isEmpty())return error;}
     return {};
 }
 static QStringList encodeOperatorKeys(const OperatorKeys &ops,const LineKeys &lines){
     QStringList values;
-    for(const auto &k:ops.keys)values.append(normalizedShortcut(k).toString(QKeySequence::PortableText));
+    for(size_t i=0;i<ops.keys.size();++i)values.append(i==size_t(OperatorAction::Topmost)&&ops.keys[i].isEmpty()?QStringLiteral("unassigned"):normalizedShortcut(ops.keys[i]).toString(QKeySequence::PortableText));
     for(const auto &k:lines.keys)values.append(normalizedShortcut(k).toString(QKeySequence::PortableText));
     for(auto count:lines.counts)values.append(QString::number(count));
     return values;
 }
 static bool decodeOperatorKeys(const QStringList &values,OperatorKeys &ops,LineKeys &lines){
-    if(values.size()!=13)return false;
+    const bool legacy=values.size()==13;if(!legacy&&values.size()!=14)return false;
     OperatorKeys o;LineKeys l;
     int i=0;
     auto read=[&](QKeySequence &key){
         const auto raw=values[i++];key=normalizedShortcut(QKeySequence::fromString(raw,QKeySequence::PortableText));
         return !key.isEmpty()&&key.count()==1&&key.toString(QKeySequence::PortableText)==raw;
     };
-    for(auto &key:o.keys)if(!read(key))return false;
+    for(size_t j=0;j<o.keys.size();++j){
+        if(j==size_t(OperatorAction::Topmost)){if(legacy)continue;if(values[i]==QStringLiteral("unassigned")){++i;o.keys[j]=QKeySequence();continue;}}
+        if(!read(o.keys[j]))return false;
+    }
     for(auto &key:l.keys)if(!read(key))return false;
     for(auto &count:l.counts){bool ok=false;const auto raw=values[i++];count=raw.toInt(&ok);if(!ok||QString::number(count)!=raw)return false;}
+    if(legacy&&!operatorKeyError(o,l).isEmpty())o.keys[size_t(OperatorAction::Topmost)]=QKeySequence();
     if(!operatorKeyError(o,l).isEmpty())return false;
     ops=o;lines=l;return true;
 }
@@ -319,7 +329,7 @@ struct EditKeys {
 static QString allKeyError(const OperatorKeys &ops,const LineKeys &lines,const EditKeys &edit){
     const auto opError=operatorKeyError(ops,lines);if(!opError.isEmpty())return opError;
     QList<QKeySequence> seen;
-    for(const auto &k:ops.keys)seen.append(normalizedShortcut(k));
+    for(const auto &k:ops.keys)if(!k.isEmpty())seen.append(normalizedShortcut(k));
     for(const auto &k:lines.keys)seen.append(normalizedShortcut(k));
     for(size_t i=0;i<edit.keys.size();++i){
         const auto &raw=edit.keys[i];
@@ -690,7 +700,7 @@ class Lab final : public QWidget {
 public:
     explicit Lab(txt::OutputSchema schema=txt::OutputSchema::Geometry):storageSchema_(schema){
         if(schema==txt::OutputSchema::Geometry)outputGeometry_=output::Geometry{};
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.74"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.75"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *headerBar=new QWidget(this);headerBar->setObjectName("productHeader");
@@ -719,22 +729,24 @@ public:
         connect(monitorButton_,&QPushButton::clicked,this,[this]{showMonitorMenu();});
         auto *output=new QPushButton(QStringLiteral("송출 시작"));output->setObjectName("output");output->setProperty("primary",true);header->addWidget(output);
         auto *formatBar=new QWidget(this);formatBar->setObjectName("formatToolbar");
-        auto *top=new QHBoxLayout(formatBar);top->setContentsMargins(8,4,8,4);top->setSpacing(5);main->addWidget(formatBar);
+        auto *formatRows=new QVBoxLayout(formatBar);formatRows->setContentsMargins(4,3,4,3);formatRows->setSpacing(3);
+        auto *top=new QHBoxLayout;top->setSpacing(4);formatRows->addLayout(top);
         auto *undoButton=new QPushButton(QStringLiteral("↶"));undoButton->setObjectName("undoEdit");undoButton->setToolTip(QStringLiteral("실행 취소 · Ctrl/Cmd+Z"));undoButton->setAccessibleName(QStringLiteral("실행 취소"));undoButton->setEnabled(false);top->addWidget(undoButton);
         auto *redoButton=new QPushButton(QStringLiteral("↷"));redoButton->setObjectName("redoEdit");redoButton->setToolTip(QStringLiteral("다시 실행 · Ctrl/Cmd+Shift+Z"));redoButton->setAccessibleName(QStringLiteral("다시 실행"));redoButton->setEnabled(false);top->addWidget(redoButton);
         auto *font=new QFontComboBox;font->setObjectName("font");font->setMinimumWidth(112);font->setMaximumWidth(210);font->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);top->addWidget(font,1);
         auto *size=new QSpinBox;size->setObjectName("size");size->setRange(12,160);size->setValue(45);top->addWidget(new QLabel(QStringLiteral("크기")));top->addWidget(size);
         auto *bold=new QCheckBox(QStringLiteral("굵게"));bold->setObjectName("bold");top->addWidget(bold);
         auto *color=new QPushButton(QStringLiteral("글자색"));color->setObjectName("color");top->addWidget(color);
-        auto *spacing=new QDoubleSpinBox;spacing->setObjectName("spacing");spacing->setRange(-10,40);spacing->setSingleStep(.5);top->addWidget(new QLabel(QStringLiteral("자간")));top->addWidget(spacing);
-        auto *row=new QDoubleSpinBox;row->setObjectName("row");row->setRange(.5,5);row->setValue(1.5);row->setSingleStep(.1);top->addWidget(new QLabel(QStringLiteral("행간")));top->addWidget(row);
-        auto *blank=new QDoubleSpinBox;blank->setObjectName("blank");blank->setRange(0,10);blank->setValue(DefaultBlankFactor);blank->setSingleStep(.1);blank->setToolTip(QStringLiteral("모든 빈 줄에 적용합니다. 특정 빈 줄은 해당 줄의 줄바꿈을 선택한 뒤 행간으로 조절하세요."));top->addWidget(new QLabel(QStringLiteral("전체 빈 줄")));top->addWidget(blank);
-        auto *leftAlign=new QPushButton(QStringLiteral("좌"));leftAlign->setObjectName("alignLeft");top->addWidget(leftAlign);
-        auto *center=new QPushButton(QStringLiteral("중앙"));center->setObjectName("alignCenter");top->addWidget(center);
-        auto *rightAlign=new QPushButton(QStringLiteral("우"));rightAlign->setObjectName("alignRight");top->addWidget(rightAlign);
+        auto *geometryRow=new QHBoxLayout;geometryRow->setSpacing(4);formatRows->addLayout(geometryRow);
+        auto *spacing=new QDoubleSpinBox;spacing->setObjectName("spacing");spacing->setRange(-10,40);spacing->setSingleStep(.5);geometryRow->addWidget(new QLabel(QStringLiteral("자간")));geometryRow->addWidget(spacing);
+        auto *row=new QDoubleSpinBox;row->setObjectName("row");row->setRange(.5,5);row->setValue(1.5);row->setSingleStep(.1);geometryRow->addWidget(new QLabel(QStringLiteral("행간")));geometryRow->addWidget(row);
+        auto *blank=new QDoubleSpinBox;blank->setObjectName("blank");blank->setRange(0,10);blank->setValue(DefaultBlankFactor);blank->setSingleStep(.1);blank->setToolTip(QStringLiteral("모든 빈 줄에 적용합니다. 특정 빈 줄은 해당 줄의 줄바꿈을 선택한 뒤 행간으로 조절하세요."));geometryRow->addWidget(new QLabel(QStringLiteral("전체 빈 줄")));geometryRow->addWidget(blank);
+        auto *leftAlign=new QPushButton(QStringLiteral("좌"));leftAlign->setObjectName("alignLeft");geometryRow->addWidget(leftAlign);
+        auto *center=new QPushButton(QStringLiteral("중앙"));center->setObjectName("alignCenter");geometryRow->addWidget(center);
+        auto *rightAlign=new QPushButton(QStringLiteral("우"));rightAlign->setObjectName("alignRight");geometryRow->addWidget(rightAlign);
         auto *actionBar=new QWidget(this);actionBar->setObjectName("colorActionToolbar");
         auto *actionRows=new QVBoxLayout(actionBar);actionRows->setContentsMargins(8,4,8,4);actionRows->setSpacing(3);
-        auto *extra=new QHBoxLayout;extra->setSpacing(5);actionRows->addLayout(extra);main->addWidget(actionBar);
+        auto *extra=new QHBoxLayout;extra->setSpacing(5);actionRows->addLayout(extra);
         auto *italic=new QCheckBox(QStringLiteral("기울임"));italic->setObjectName("italic");extra->addWidget(italic);
         auto *underline=new QCheckBox(QStringLiteral("밑줄"));underline->setObjectName("underline");extra->addWidget(underline);
         auto *strike=new QCheckBox(QStringLiteral("취소선"));strike->setObjectName("strike");extra->addWidget(strike);
@@ -769,9 +781,13 @@ public:
         for(int i=0;i<6;++i){auto *b=new QPushButton;b->setObjectName(QString("foregroundFavorite%1").arg(i));favoriteButtons_[size_t(i)]=b;extra->insertWidget(extra->indexOf(color)+1+i,b);}
         paletteSwatch(clearShade,QColor(Qt::white),QStringLiteral("음영 없음"),true);
         for(int i=0;i<4;++i){auto *b=new QPushButton;b->setObjectName(QString("shadeFavorite%1").arg(i));favoriteButtons_[size_t(6+i)]=b;extra->insertWidget(extra->indexOf(clearShade)+1+i,b);}
-        auto *editActions=new QHBoxLayout;editActions->setSpacing(5);actionRows->addLayout(editActions);
+        auto *shadeRow=new QHBoxLayout;shadeRow->setSpacing(4);actionRows->addLayout(shadeRow);
+        // Keep the shade group together; a narrow split may scroll, never stretch controls.
+        for(auto *b:{shade,clearShade,favoriteButtons_[6],favoriteButtons_[7],favoriteButtons_[8],favoriteButtons_[9],background}){extra->removeWidget(b);shadeRow->addWidget(b);}
+        shadeRow->addStretch();
+        auto *editActions=new QHBoxLayout;editActions->setSpacing(4);actionRows->addLayout(editActions);
         for(auto *b:{pastePlain,pasteRich,insertMarker,markerList}){extra->removeWidget(b);editActions->addWidget(b);}
-        extra->addStretch();editActions->addStretch();
+        top->addStretch();geometryRow->addStretch();extra->addStretch();editActions->addStretch();
         auto *alignmentStatus=new QLabel;alignmentStatus->setObjectName("alignmentStatus");alignmentStatus->setTextFormat(Qt::PlainText);
         alignmentStatus->setAlignment(Qt::AlignRight|Qt::AlignVCenter);editActions->addWidget(alignmentStatus);
         // Dedicated full-width status row; no competition with color buttons.
@@ -779,9 +795,28 @@ public:
         mixed->setWordWrap(true);mixed->setMargin(6);
         mixed->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Minimum);
         mixed->setMinimumHeight(QFontMetrics(mixed->font()).lineSpacing()*2+14);
-        main->addWidget(mixed);
+        // Toolbars belong to the editor, not the global workspace. Keep intrinsic
+        // button widths and scroll only the tool strip if the split is very narrow.
+        for(auto *b:{undoButton,redoButton,leftAlign,center,rightAlign,color,shade,background,pastePlain,pasteRich,insertMarker,markerList})
+            b->setSizePolicy(QSizePolicy::Maximum,QSizePolicy::Fixed);
+        for(auto *w:{spacing,row,blank})w->setSizePolicy(QSizePolicy::Maximum,QSizePolicy::Fixed);
+        size->setSizePolicy(QSizePolicy::Maximum,QSizePolicy::Fixed);
+        for(auto *b:{undoButton,redoButton,leftAlign,center,rightAlign})
+            b->setFixedWidth(std::max(36,b->fontMetrics().horizontalAdvance(b->text())+20));
+        font->setSizePolicy(QSizePolicy::Preferred,QSizePolicy::Fixed);
         auto *editorPane=new QWidget;editorPane->setObjectName("editorPane");
         auto *editorLayout=new QVBoxLayout(editorPane);editorLayout->setContentsMargins(0,0,0,0);editorLayout->setSpacing(4);
+        auto *toolContent=new QWidget;auto *toolLayout=new QVBoxLayout(toolContent);
+        toolLayout->setContentsMargins(0,0,0,0);toolLayout->setSpacing(2);
+        toolLayout->addWidget(formatBar);toolLayout->addWidget(actionBar);
+        auto *toolScroll=new QScrollArea;toolScroll->setObjectName("editorToolScroll");
+        toolScroll->setAccessibleName(QStringLiteral("편집 도구 · 좁은 화면에서 가로 스크롤"));
+        toolScroll->setWidgetResizable(true);toolScroll->setFrameShape(QFrame::NoFrame);
+        toolScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        toolScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+        toolScroll->setWidget(toolContent);toolScroll->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
+        toolScroll->setMinimumWidth(0);
+        toolScroll->setFixedHeight(toolContent->sizeHint().height()+toolScroll->horizontalScrollBar()->sizeHint().height()+4);
         auto *editorHeader=new QWidget;editorHeader->setObjectName("editorPaneHeader");
         auto *editorOptions=new QHBoxLayout(editorHeader);editorOptions->setContentsMargins(8,3,8,3);editorOptions->setSpacing(5);
         auto *editorTitle=new QLabel(QStringLiteral("대본 편집"));editorTitle->setObjectName("paneTitle");editorOptions->addWidget(editorTitle);editorOptions->addStretch();
@@ -793,6 +828,7 @@ public:
         auto *zoom=new QComboBox;zoom->setObjectName("editorZoom");zoom->setAccessibleName(QStringLiteral("편집창 확대"));zoom->setToolTip(QStringLiteral("편집창 표시 배율만 변경합니다. 송출 글자 크기와 대본 서식은 변경하지 않습니다."));
         for(int percent:{50,75,100,125,150,175,200})zoom->addItem(QString::number(percent)+"%",percent);
         zoom->setCurrentIndex(2);editorOptions->addWidget(zoom);editorLayout->addWidget(editorHeader);
+        editorLayout->addWidget(toolScroll);editorLayout->addWidget(mixed);
         split_=new QSplitter;split_->setObjectName("workspaceSplit");split_->setChildrenCollapsible(false);split_->setHandleWidth(7);main->addWidget(split_,1);
         editor_=new ScriptEdit;editor_->setAcceptRichText(false);
         QFont start=QApplication::font();start.setPixelSize(45);editor_->document()->setDefaultFont(start);
@@ -882,6 +918,8 @@ public:
         auto *mirror=new QCheckBox(QStringLiteral("좌우반전"));mirror->setObjectName("mirror");previewHeader->addWidget(mirror);
         auto *mirrorY=new QCheckBox(QStringLiteral("상하반전"));mirrorY->setObjectName("mirrorY");previewHeader->addWidget(mirrorY);
         controls->addStretch();
+        topmostButton_=new QPushButton(QStringLiteral("항상 위"));topmostButton_->setObjectName("outputTopmost");topmostButton_->setCheckable(true);topmostButton_->setAccessibleName(QStringLiteral("송출창 항상 위"));
+        controls->addWidget(topmostButton_);connect(topmostButton_,&QPushButton::clicked,this,[this](bool checked){setOutputTopmost(checked);});
         fullscreenButton_=new QPushButton(QStringLiteral("전체화면"));fullscreenButton_->setObjectName("outputFullscreen");fullscreenButton_->setEnabled(false);controls->addWidget(fullscreenButton_);
         fullscreenButton_->setToolTip(QStringLiteral("F11 · 송출창 더블클릭"));
         connect(fullscreenButton_,&QPushButton::clicked,this,[this]{toggleOutputFullscreen();});
@@ -1058,9 +1096,11 @@ public:
         for(const auto target:{QSize(960,540),QSize(1280,760),QSize(1920,1080)}){
             resize(target);QCoreApplication::processEvents(QEventLoop::AllEvents,50);
             bool visible=true;
-            for(const auto *name:{"productSettings","output","color","shade","clearShade","background","transportPlay","readingHistory","timeline"}){
+            for(const auto *name:{"productSettings","output","color","shade","clearShade","background","transportPlay","readingHistory","timeline","outputTopmost"}){
                 auto *w=findChild<QWidget*>(QString::fromLatin1(name));
-                const bool inside=w&&w->isVisible()&&rect().contains(QRect(w->mapTo(this,QPoint()),w->size()));
+                auto *tools=findChild<QScrollArea*>("editorToolScroll");
+                if(w&&tools&&tools->isAncestorOf(w))tools->ensureWidgetVisible(w,0,0);
+                const bool inside=w&&w->isVisible()&&rect().contains(QRect(w->mapTo(this,QPoint()),w->size()))&&(!tools||!tools->isAncestorOf(w)||tools->viewport()->rect().contains(QRect(w->mapTo(tools->viewport(),QPoint()),w->size())));
                 if(!inside){log<<"UI_DPI_CONTROL_OUTSIDE "<<name<<"\n";log.flush();}
                 visible=visible&&inside;
             }
@@ -1229,7 +1269,8 @@ protected:
             const bool startOutputKey=operatorKeys_.matches(OperatorAction::Output,key);
             const bool fullscreenKey=operatorKeys_.matches(OperatorAction::Fullscreen,key);
             const bool emergency=k->key()==Qt::Key_Escape&&k->modifiers()==Qt::NoModifier;
-            const bool outputKey=startOutputKey||fullscreenKey||emergency;
+            const bool topmostKey=operatorKeys_.matches(OperatorAction::Topmost,key);
+            const bool outputKey=startOutputKey||fullscreenKey||topmostKey||emergency;
             if(outputKey){
                 auto *target=qobject_cast<QWidget*>(obj);
                 auto *focus=QApplication::focusWidget();
@@ -1247,6 +1288,7 @@ protected:
                 if(k->isAutoRepeat())return true;
                 if(startOutputKey){toggleOutput();return true;}
                 if(fullscreenKey){if(output_&&output_->isVisible())toggleOutputFullscreen();return true;}
+                if(topmostKey){setOutputTopmost(!outputTopmost_);return true;}
                 if(output_&&output_->isVisible()){stopOutput();return true;}
                 return false;
             }
@@ -1916,6 +1958,44 @@ private:
         stopOutputImmediately();
     }
     void toggleOutput(){if(output_&&output_->isVisible())stopOutput();else startOutput();}
+    bool nativeTopmost(bool enabled){
+        if(!output_||!output_->isVisible())return true;
+#ifdef Q_OS_MACOS
+        return setMacOutputTopmost(output_.get(),enabled);
+#elif defined(Q_OS_WIN)
+        const HWND hwnd=reinterpret_cast<HWND>(output_->winId());
+        return hwnd&&SetWindowPos(hwnd,enabled?HWND_TOPMOST:HWND_NOTOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_NOOWNERZORDER)
+            &&((GetWindowLongPtrW(hwnd,GWL_EXSTYLE)&WS_EX_TOPMOST)!=0)==enabled;
+#else
+        output_->setFlag(Qt::WindowStaysOnTopHint,enabled);
+        return output_->flags().testFlag(Qt::WindowStaysOnTopHint)==enabled;
+#endif
+    }
+    bool nativeTopmostApplied()const{
+        if(!output_||!output_->isVisible())return false;
+#ifdef Q_OS_MACOS
+        return macOutputTopmost(output_.get());
+#elif defined(Q_OS_WIN)
+        return (GetWindowLongPtrW(reinterpret_cast<HWND>(output_->winId()),GWL_EXSTYLE)&WS_EX_TOPMOST)!=0;
+#else
+        return output_->flags().testFlag(Qt::WindowStaysOnTopHint);
+#endif
+    }
+    bool applyOutputTopmost(){
+        if(!output_||!output_->isVisible())return true;
+#ifdef Q_OS_MACOS
+        // Native fullscreen owns a separate Space. Apply on return to windowed,
+        // never change level during the native transition.
+        if(nativeModePending_||nativeFullscreen_||nativeClosePending_)return true;
+#endif
+        return nativeTopmost(outputTopmost_);
+    }
+    void setOutputTopmost(bool enabled){
+        const bool prior=outputTopmost_;
+        outputTopmost_=enabled;
+        if(!applyOutputTopmost()){outputTopmost_=prior;outputMessage(QStringLiteral("송출창 항상 위 설정 실패"));}
+        refreshControls();
+    }
     void failOutput(const QString &message){
         // Hide first: never intentionally continue sending to a fallback
         // monitor. The operator decides whether to start again.
@@ -2036,6 +2116,7 @@ private:
         }
         if(!output_||!output_->isVisible()){releaseOutputPower();return false;}
         outputMessage(gathered?QStringLiteral("운영 화면으로 모음"):QString{});validateOutputTarget();
+        if(!applyOutputTopmost())outputMessage(QStringLiteral("송출창 항상 위 설정 실패"));
         refreshMonitorLabel();refreshControls();return output_&&output_->isVisible();
     }
     bool gatherOutput(){
@@ -2097,7 +2178,7 @@ private:
     void requestNativeOutputMode(){
         if(!output_||!output_->isVisible()||nativeModePending_||outputFullscreen_==nativeFullscreen_)return;
         validateOutputTarget();if(!output_->isVisible())return;
-        if(outputFullscreen_)normalOutputBounds_=output_->geometry();
+        if(outputFullscreen_){normalOutputBounds_=output_->geometry();if(outputTopmost_)nativeTopmost(false);}
         beginNativeOutputMode();
         if(outputFullscreen_)output_->showFullScreen();
         else output_->showNormal();
@@ -2120,7 +2201,7 @@ private:
         // Never resize an NSWindow while its fullscreen animation is active.
         if(!full)output_->setGeometry(constrainedOutputRect(normalOutputBounds_,screen));
         validateOutputTarget();if(!output_->isVisible())return;
-        requestNativeOutputMode();refreshControls();
+        requestNativeOutputMode();if(!applyOutputTopmost())outputMessage(QStringLiteral("송출창 항상 위 설정 실패"));refreshControls();
     }
 #endif
     bool toggleOutputFullscreen(){
@@ -2143,7 +2224,7 @@ private:
             }
         }
 #endif
-        validateOutputTarget();refreshControls();return output_->isVisible();
+        validateOutputTarget();if(!applyOutputTopmost())outputMessage(QStringLiteral("송출창 항상 위 설정 실패"));refreshControls();return output_->isVisible();
     }
     static bool isolatedRun(){
         const auto args=QCoreApplication::arguments();
@@ -2340,8 +2421,11 @@ private:
         // Absent or foreign tables are not portable: retain local bindings.
         if(!v.localShortcuts.isEmpty()&&v.localShortcuts.value("platform").toString()==presetPlatform()){
             const auto strings=[](const QJsonValue &j){QStringList list;for(const auto &item:j.toArray())list.append(item.toString());return list;};
-            if(!decodeOperatorKeys(strings(v.localShortcuts.value("operator")),ops,lines)||
-                !decodeEditKeys(strings(v.localShortcuts.value("edit")),ops,lines,edit)){
+            const auto opValues=strings(v.localShortcuts.value("operator")),editValues=strings(v.localShortcuts.value("edit"));
+            const bool decoded=decodeOperatorKeys(opValues,ops,lines);
+            bool keysOk=decoded&&decodeEditKeys(editValues,ops,lines,edit);
+            if(decoded&&!keysOk&&opValues.size()==13){ops.keys[size_t(OperatorAction::Topmost)]=QKeySequence();keysOk=decodeEditKeys(editValues,ops,lines,edit);}
+            if(!keysOk){
                 why=QStringLiteral("프리셋 단축키가 잘못되었거나 충돌합니다. 현재 설정을 유지합니다.");return false;
             }
         }
@@ -2684,11 +2768,18 @@ private:
         for(int i=0;i<4;++i)candidate.keys[i]=normalizedShortcut(QKeySequence::fromString(settings.value(QString("key%1").arg(i),candidate.keys[i].toString(QKeySequence::PortableText)).toString(),QKeySequence::PortableText));
         for(int i=0;i<2;++i)candidate.counts[i]=settings.value(QString("count%1").arg(i),candidate.counts[i]).toInt();
         if(operatorKeyError(operatorKeys_,candidate).isEmpty())lineKeys_=candidate;
+        else {auto old=operatorKeys_;old.keys[size_t(OperatorAction::Topmost)]=QKeySequence();if(operatorKeyError(old,candidate).isEmpty()){operatorKeys_=old;lineKeys_=candidate;}}
     }
     void loadEditKeys(){
         if(isolatedRun())return;
         QSettings settings;
-        if(settings.contains("EditKeysV1/table"))decodeEditKeys(settings.value("EditKeysV1/table").toStringList(),operatorKeys_,lineKeys_,editKeys_);
+        if(settings.contains("EditKeysV1/table")){
+            const auto values=settings.value("EditKeysV1/table").toStringList();
+            if(!decodeEditKeys(values,operatorKeys_,lineKeys_,editKeys_)&&settings.value("OperatorKeysV1/table").toStringList().size()!=14){
+                auto old=operatorKeys_;old.keys[size_t(OperatorAction::Topmost)]=QKeySequence();
+                if(decodeEditKeys(values,old,lineKeys_,editKeys_))operatorKeys_=old;
+            }
+        }
     }
     void updateEditKeys(){
         const std::array<const char*,4> names{"fileNew","fileOpen","fileSave","fileSaveAs"};
@@ -2723,19 +2814,20 @@ private:
     }
     void updateKeyHint(){
         const auto &o=operatorKeys_;
-        keyHint_->setText(QStringLiteral("%1 재생/정지 · %2/%3 속도 · %4 역방향 감속 · %5 처음 | %6 / %7 : %8줄 · %9 / %10 : %11줄 | %12 송출 · %13 전체화면 · 숫자+Enter 마커 이동 · Esc 입력 취소/송출 종료")
+        keyHint_->setText(QStringLiteral("%1 재생/정지 · %2/%3 속도 · %4 역방향 감속 · %5 처음 | %6 / %7 : %8줄 · %9 / %10 : %11줄 | %12 송출 · %13 전체화면 · %14 항상 위 · 숫자+Enter 마커 이동 · Esc 입력 취소/송출 종료")
             .arg(o.label(OperatorAction::Play)).arg(o.label(OperatorAction::Slower)).arg(o.label(OperatorAction::Faster))
             .arg(o.label(OperatorAction::Reverse)).arg(o.label(OperatorAction::Start))
             .arg(lineKeys_.keys[0].toString(QKeySequence::NativeText)).arg(lineKeys_.keys[1].toString(QKeySequence::NativeText)).arg(lineKeys_.counts[0])
             .arg(lineKeys_.keys[2].toString(QKeySequence::NativeText)).arg(lineKeys_.keys[3].toString(QKeySequence::NativeText)).arg(lineKeys_.counts[1])
-            .arg(o.label(OperatorAction::Output)).arg(o.label(OperatorAction::Fullscreen)));
+            .arg(o.label(OperatorAction::Output)).arg(o.label(OperatorAction::Fullscreen)).arg(o.label(OperatorAction::Topmost).isEmpty()?QStringLiteral("미지정"):o.label(OperatorAction::Topmost)));
+        if(topmostButton_)topmostButton_->setToolTip(QStringLiteral("송출창 항상 위 · ")+(o.label(OperatorAction::Topmost).isEmpty()?QStringLiteral("단축키 미지정"):o.label(OperatorAction::Topmost)));
         if(fullscreenButton_)fullscreenButton_->setToolTip(o.label(OperatorAction::Fullscreen)+QStringLiteral(" · 송출창 더블클릭"));
         if(auto *button=findChild<QPushButton*>("output"))button->setToolTip(o.label(OperatorAction::Output)+QStringLiteral(" 송출 시작/종료 · Esc 송출 종료"));
     }
     void editLineKeys(){
         QDialog dialog(this);dialog.setWindowTitle(QStringLiteral("운영 단축키 설정"));auto *form=new QFormLayout(&dialog);
-        std::array<QKeySequenceEdit*,7> opEdits{};
-        const std::array<QString,7> opNames{QStringLiteral("재생/정지"),QStringLiteral("감속"),QStringLiteral("가속"),QStringLiteral("보호 역방향 감속"),QStringLiteral("처음 이동"),QStringLiteral("송출 시작/종료"),QStringLiteral("전체화면/창모드")};
+        std::array<QKeySequenceEdit*,8> opEdits{};
+        const std::array<QString,8> opNames{QStringLiteral("재생/정지"),QStringLiteral("감속"),QStringLiteral("가속"),QStringLiteral("보호 역방향 감속"),QStringLiteral("처음 이동"),QStringLiteral("송출 시작/종료"),QStringLiteral("전체화면/창모드"),QStringLiteral("송출창 항상 위 ON/OFF")};
         for(size_t i=0;i<opEdits.size();++i){
             opEdits[i]=new QKeySequenceEdit(operatorKeys_.keys[i],&dialog);opEdits[i]->setMaximumSequenceLength(1);
             opEdits[i]->setObjectName(QStringLiteral("operatorKey%1").arg(int(i)));form->addRow(opNames[i],opEdits[i]);
@@ -3001,6 +3093,7 @@ private:
         if(play_->text()!=label)play_->setText(label);
         if(monitorButton_){const bool allowed=!output_||!output_->isVisible();if(monitorButton_->isEnabled()!=allowed)monitorButton_->setEnabled(allowed);}
         if(gatherButton_){const bool active=output_&&output_->isVisible()&&!nativeClosePending_;if(gatherButton_->isEnabled()!=active)gatherButton_->setEnabled(active);}
+        if(topmostButton_&&topmostButton_->isChecked()!=outputTopmost_){const QSignalBlocker guard(topmostButton_);topmostButton_->setChecked(outputTopmost_);}
         if(fullscreenButton_){const bool active=output_&&output_->isVisible()&&!nativeClosePending_;if(fullscreenButton_->isEnabled()!=active)fullscreenButton_->setEnabled(active);
             const auto label=outputFullscreen_&&active?QStringLiteral("창모드"):QStringLiteral("전체화면");if(fullscreenButton_->text()!=label)fullscreenButton_->setText(label);}
         if(auto *button=findChild<QPushButton*>("output")){
@@ -3490,6 +3583,7 @@ private:
     EditorZoomView *editorView_=nullptr;ScriptEdit *editor_=nullptr;Surface *preview_=nullptr,*outSurface_=nullptr;QPushButton *play_=nullptr;QSpinBox *speed_=nullptr;QSlider *timeline_=nullptr;QLabel *status_=nullptr;QPlainTextEdit *metrics_=nullptr;QQuickWindow *previewWindow_=nullptr;
     QPushButton *monitorButton_=nullptr;QHash<QScreen*,quint64> screenTokens_;QSet<QScreen*> removedScreens_;quint64 nextScreenToken_=0;
     QVector<output::ScreenInfo> screenInventory_;output::Selection monitorChoice_;output::Resolution monitorResolution_;
+    QPushButton *topmostButton_=nullptr;bool outputTopmost_=false;
     QPushButton *fullscreenButton_=nullptr,*gatherButton_=nullptr;QLabel *outputNotice_=nullptr;output::Selection outputTarget_;
     output::PowerLease powerLease_;std::unique_ptr<output::PowerWatch> powerWatch_;output::PowerState powerState_;
     quint64 powerInterruptEpoch_=0;
@@ -3607,18 +3701,24 @@ int Lab::integration(QTextStream &log){
         check(headerChrome->isAncestorOf(button("output"))&&headerChrome->isAncestorOf(button("productSettings"))&&formatChrome->isAncestorOf(findChild<QCheckBox*>("bold"))&&formatChrome->isAncestorOf(findChild<QCheckBox*>("italic"))&&formatChrome->isAncestorOf(button("alignCenter")),"A-R3 actual file output and typography groups");
         check(colorChrome->isAncestorOf(button("color"))&&colorChrome->isAncestorOf(button("shade"))&&colorChrome->isAncestorOf(button("clearShade"))&&colorChrome->isAncestorOf(button("background"))&&colorChrome->isAncestorOf(button("insertMarker")),"A-R3 color group retains all original functional controls");
         check(button("color")->isVisible()&&button("shade")->isVisible()&&button("clearShade")->isVisible()&&button("background")->isVisible()&&button("alignCenter")->accessibleName()==QStringLiteral("가운데 정렬")&&!button("output")->property("outputLive").toBool(),"A-R3 initial controls accessible and output idle");
+        check(editorPane_->isAncestorOf(formatChrome)&&editorPane_->isAncestorOf(colorChrome)&&!previewPane_->isAncestorOf(formatChrome),"format controls confined to editor pane");
         const auto originalRevision=revision_;const auto originalText=editor_->toPlainText();
         split_->setSizes({420,620});const auto savedSizes=split_->sizes();
         button("viewMode1")->click();
         check(editorPane_->isVisible()&&!previewPane_->isVisible()&&viewModes_->checkedId()==1,"editor-only workspace hides preview");
         button("viewMode2")->click();
-        check(!editorPane_->isVisible()&&previewPane_->isVisible()&&viewModes_->checkedId()==2,"preview-only workspace hides editor");
+        check(!editorPane_->isVisible()&&previewPane_->isVisible()&&viewModes_->checkedId()==2&&!formatChrome->isVisible()&&!colorChrome->isVisible(),"preview-only workspace hides editor and its toolbars");
         button("viewMode0")->click();
         check(until([&]{return editorPane_->isVisible()&&previewPane_->isVisible()&&previewWindow_->isExposed();}),"split workspace restores exposed preview");
         check(revision_==originalRevision&&editor_->toPlainText()==originalText&&std::abs(split_->sizes().value(0)-savedSizes.value(0))<=8,"view switches preserve document and split ratio");
         button("output")->click();
         check(renderReady(),"both surfaces render current generation and textured rows");
         check(button("output")->property("outputLive").toBool()&&button("output")->text()==QStringLiteral("송출 종료"),"A-R3 real output state drives live button");
+        const auto pinSession=outputSession_;const auto pinWindow=output_.get();const auto pinPosition=playback_.position();
+        button("outputTopmost")->click();check(outputTopmost_&&nativeTopmostApplied()&&output_.get()==pinWindow&&outputSession_==pinSession&&playback_.position()==pinPosition,"native always-on-top without restarting output");
+        QKeyEvent pinOff(QEvent::KeyPress,Qt::Key_F6,Qt::NoModifier);QCoreApplication::sendEvent(output_.get(),&pinOff);
+        check(!outputTopmost_&&!nativeTopmostApplied()&&!button("outputTopmost")->isChecked()&&outputSession_==pinSession,"F6 toggles native output pin off");
+        log<<"UI_EDITOR_TOOLBAR_PASS pane=1 preview_only=1\nOUTPUT_TOPMOST_PASS native=1 shortcut=1 same_session=1\n";log.flush();
         log<<"UI_CHROME_PASS groups=1 accessible=1 live=1\n";log.flush();
         log<<"GRAPHICS_API preview="<<int(previewWindow_->rendererInterface()->graphicsApi())<<" output="<<int(output_->rendererInterface()->graphicsApi())<<"\n";
         check(previewWindow_->rendererInterface()->graphicsApi()==QSGRendererInterface::Software&&output_->rendererInterface()->graphicsApi()==QSGRendererInterface::Software,"software scene graph backend");
@@ -3731,7 +3831,7 @@ int Lab::integration(QTextStream &log){
         check(until([&]{return mixedNotice->text().startsWith(QStringLiteral("혼합 서식:"))&&spin("spacing")->value()==5;}),"queued mixed selection labeled with first character values");
         const auto mixedText=mixedNotice->text();
         check(mixedText.contains(QStringLiteral("글자 크기"))&&mixedText.contains(QStringLiteral("자간"))&&mixedText.contains(QStringLiteral("굵기"))&&mixedText.contains(QStringLiteral("글자색"))&&!mixedText.contains(QStringLiteral("행간"))&&!mixedText.contains(QStringLiteral("글자 음영")),"mixed notice names only differing attributes");
-        check(mixedNotice->isVisibleTo(this)&&mixedNotice->width()>=width()-layout()->contentsMargins().left()-layout()->contentsMargins().right()-2&&mixedNotice->height()>=mixedNotice->heightForWidth(mixedNotice->width()),"mixed notice full-width visible without clipping");
+        check(mixedNotice->isVisibleTo(this)&&mixedNotice->width()>=editorPane_->width()-2&&mixedNotice->height()>=mixedNotice->heightForWidth(mixedNotice->width()),"mixed notice full-width visible without clipping");
         mixedCursor.setPosition(5);mixedCursor.setPosition(0,QTextCursor::KeepAnchor);editor_->setTextCursor(mixedCursor);
         check(until([&]{return mixedNotice->text()==mixedText&&spin("spacing")->value()==5;}),"reverse selection retains same mixed fields");
         mixedCursor.setPosition(0);mixedCursor.setPosition(2,QTextCursor::KeepAnchor);editor_->setTextCursor(mixedCursor);
@@ -5575,6 +5675,9 @@ int Lab::integration(QTextStream &log){
             custom.keys[size_t(OperatorAction::Output)]=QKeySequence(Qt::Key_F9);
             custom.keys[size_t(OperatorAction::Fullscreen)]=QKeySequence(Qt::Key_F10);
             check(operatorKeyError(custom,lines).isEmpty(),"custom operator table valid");
+            auto legacy=encodeOperatorKeys(custom,lines);legacy.removeAt(7);OperatorKeys migrated;LineKeys migratedLines;
+            check(decodeOperatorKeys(legacy,migrated,migratedLines)&&migrated.keys[7]==QKeySequence(Qt::Key_F6),"legacy operator table preserves keys and gains pin shortcut");
+            legacy[0]="F6";check(decodeOperatorKeys(legacy,migrated,migratedLines)&&migrated.keys[0]==QKeySequence(Qt::Key_F6)&&migrated.keys[7].isEmpty(),"legacy F6 collision preserves old key and disables new binding");
             auto bad=custom;bad.keys[0]=bad.keys[1];check(!operatorKeyError(bad,lines).isEmpty(),"duplicate operator keys rejected");
             auto conflict=lines;conflict.keys[0]=custom.keys[0];check(!operatorKeyError(custom,conflict).isEmpty(),"operator and line collision rejected");
             for(int code:{Qt::Key_1,Qt::Key_Enter,Qt::Key_Escape,Qt::Key_Tab}){
