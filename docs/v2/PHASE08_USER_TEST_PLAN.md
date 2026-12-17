@@ -1,14 +1,14 @@
 # PHASE08-05 — 최종 UI 통합 사용자 검사
-2026-12-17 KST | v0.5.74 | source 4fabb0f0aeeba360a2b8e62bd1f00e78aa355728
+2026-12-17 KST | v0.5.77 | source 14e98410e0731fa55b03874cfa4c20311cf1f928
 ## 실행 패키지
-- [Windows x64](https://github.com/yespick0402/studio-prompter/actions/runs/49938635569/artifacts/17064281665)
-- [macOS ARM64](https://github.com/yespick0402/studio-prompter/actions/runs/49938635569/artifacts/17063168521)
-- [검사 결과](https://github.com/yespick0402/studio-prompter/actions/runs/49938635569)
+- [Windows x64](https://github.com/yespick0402/studio-prompter/actions/runs/49954835151/artifacts/17072055171)
+- [macOS ARM64](https://github.com/yespick0402/studio-prompter/actions/runs/49954835151/artifacts/17070964810)
+- [검사 결과](https://github.com/yespick0402/studio-prompter/actions/runs/49954835151)
 GitHub 로그인 후 artifact ZIP 다운로드, 바깥 ZIP과 내부 OS ZIP 모두 압축 해제. Windows PrompterEngineLab.exe / Mac PrompterEngineLab.app 실행. 개발 테스트 앱, 정식 릴리스 아님. Windows 먼저; Mac 가능 시 별도 결과 기록. 자동 검사 PASS를 사용자 검사 PASS로 간주하지 않는다.
 ## 공통 안전 원칙
 테스트용 새 대본 또는 원본의 복사본만 사용. 실제 방송 중 실행 금지. 테스트 전 기존 기록/프리셋 확인; 전체 삭제는 기존 기록이 전혀 없고 테스트용만 있는 경우에 한해 진행, 아니면 미검사. 정상 종료 시 저장 확인. 실제 화면/장비 상태를 기록하고 필요시 실패 스크린샷 첨부.
 ## 테스트
-1. 실행/상단 UI: 버전 v0.5.74, 버튼 글자/아이콘, 분할·편집·프리뷰 모드, 창 크기 변경 시 겹침/잘림 없음.
+1. 실행/상단 UI: 버전 v0.5.77, 버튼 글자/아이콘, 분할·편집·프리뷰 모드, 창 크기 변경 시 겹침/잘림 없음.
 2. 글자색: 드래그 선택 및 취소/적용, 즐겨찾기 6개 지정·사용·재실행 유지, 선택 글자 적용.
 3. 글자 음영·배경: 고정 첫 슬롯 음영 없음 + 4개 편집 가능한 즐겨찾기, 드래그 색상, 재실행 유지, 배경은 즐겨찾기 없음.
 4. 정렬·서식: 선택 문단만 좌/중/우 정렬, 선택 해제 시 전체, 혼합 상태, Undo/Redo; 한글 입력, 자간/행간/전체 빈 줄.
@@ -21,13 +21,13 @@ GitHub 로그인 후 artifact ZIP 다운로드, 바깥 ZIP과 내부 OS ZIP 모�
 11. 파일/프리셋/키: 복사본 TXT 저장/열기, 기존 TXT 호환, 한글 및 서식 유지, 운영/편집 키 설정 및 재실행 유지, 프리셋 사용·관리.
 12. 송출: 가능할 때 별도 창/전체화면 화질 및 선명도, F5/F11/더블클릭/Esc, 모니터 선택/가져오기/재실행, 상하좌우 반전, 화면 비율·여백·리딩라인·시작/종료. 장비 미보유 항목 미검사. PHASE09 물리·정량 게이트 별도 유지.
 ## 보고 형식
-OS / 실제 디스플레이 해상도 / 배율 / v0.5.74 / 1~12 각 성공·실패·미검사 / 실패 재현 과정 및 기대 결과, 스크린샷 가능 시 첨부.
+OS / 실제 디스플레이 해상도 / 배율 / v0.5.77 / 1~12 각 성공·실패·미검사 / 실패 재현 과정 및 기대 결과, 스크린샷 가능 시 첨부.
 PHASE08-05 완료 조건: 실제 UI 및 조작 결과 확인, 발견 문제 수정 및 회귀검사, 미검사 항목 추적 및 필요한 별도 실사용 게이트 완료 전 최종 출시 금지. PHASE09 장시간 8h, 10만 자, FPS/프레임 지연, 반복 100회, 장치 변경·복구, 메모리 및 실제 양 OS/멀티모니터 검증 유지.
 
-## 08-05A 추가 검사 (v0.5.75 CI 통과 후 최신 패키지 사용)
+## 08-05A 추가 검사 (v0.5.77 패키지 사용)
 - 편집창 위 도구가 왼쪽에 모이고 길게 늘어나지 않는지, 좁은 분할에서 스크롤/모든 버튼 접근, 프리뷰 전용에서 숨김 확인.
 - 항상 위 버튼/F6을 켠 상태에서 메모장 등 일반 창을 앞으로 띄워도 송출창이 위인지, OFF 후 일반 순서로 복귀하는지 확인. 재생 중 위치/창 크기/모니터 유지, 송출 재실행, 전체화면 전환 후 창모드, 단축키 변경·충돌·재실행 유지. Mac fullscreen Space 차이 기록. OS 전역 단축키 아님.
-- 08-05A 패키지 CI 미완료; 위 v0.5.74 링크는 역사적 기준.
+- 08-05A-R2 v0.5.77 CI 통과; 상단 최신 패키지를 사용한다.
 
 
 ## PHASE08-05A v0.5.75 candidate — 사용자 UI 피드백 (2026-12-17 KST)
@@ -47,3 +47,9 @@ PHASE08-05 완료 조건: 실제 UI 및 조작 결과 확인, 발견 문제 수�
 - User Failure independently verified: v0.5.76 source 65c2daa908bf71f5889f7372b5646490e5a741f9 [run 49953642817](https://github.com/yespick0402/studio-prompter/actions/runs/49953642817). Both OS compiled, CTest13/13, UI_EDITOR_TOOLBAR_PASS and OUTPUT_TOPMOST_PASS. Windows153971641292 fully passed GUI850, FILE_EDIT_KEYS_PASS and both DPI scales, package. Mac153971641248 passed native fullscreen entry/exit, gather old-window blanking, native teardown and new session; then failed compound assertion "asynchronous gather preserves live forward clock and preference". No per-condition measurements in old log, exact cause not established; Mac later integration/DPI not reached.
 - Avoid redundant native topmost/window-level writes when state already correct (Windows style check, Mac native level check, Qt fallback flag check); particularly avoid normal OFF reapplication during native gather/exit. Add GATHER_CLOCK evidence mode/speed/stalls/position/end/delta/elapsed/bound/target preference/token/pin/notice. Existing exact gather safety conditions, playback stall threshold, timing math and 50ms test tolerance unchanged. Candidate mitigation, not proven root cause. No changes to F6 migration or compact toolbar.
 - Candidate source `14e98410e0731fa55b03874cfa4c20311cf1f928`, [run 49954835151](https://github.com/yespick0402/studio-prompter/actions/runs/49954835151) observed in progress. Require full dual OS CTest13/13, GUI, UI_EDITOR_TOOLBAR_PASS, OUTPUT_TOPMOST_PASS, FILE_EDIT_KEYS_PASS, native gather and existing package/DPI gates; if failure inspect GATHER_CLOCK fields before further modifications. Last accepted v0.5.74, PHASE08 7/8 (87.5%). Actual stacking/physical monitors/08-05 checklist open. No main/release changes.
+
+
+## PHASE08-05A-R2 accepted / PHASE08-05 user validation resumes (2026-12-17 KST)
+- User Success independently confirmed in [run 49954835151](https://github.com/yespick0402/studio-prompter/actions/runs/49954835151), source 14e98410e0731fa55b03874cfa4c20311cf1f928. All four jobs succeeded. Windows153975621073 and Mac153975621101 direct logs: PACKAGE_SCRIPT_SYNTAX_PASS, CTest13/13, HISTORY_STORE_PASS53, UI_EDITOR_TOOLBAR_PASS, OUTPUT_TOPMOST_PASS, FILE_EDIT_KEYS_PASS, GUI850/860, PACKAGE_INTEGRATION_PASS, UI_DPI_PASS at 1.25 and 1.5, PACKAGE_DPI_PASS both. Mac GATHER_CLOCK mode=1 speed=10 stalls_before=4 stalls_after=4 delta=85.7156 elapsed_ms=1052 max_delta=99.18 preference_same=1 token_same=1 pin=0. No additional stalls in gather test; not a proof of original intermittent cause or physical stacking.
+- Last accepted v0.5.77. Windows artifact 17072055171 and Mac ARM64 artifact 17070964810 verified unexpired; download actual new package, not previous v0.5.74. See PHASE08_USER_TEST_PLAN.md updated active links. User must inspect new compact editor layout and always-on-top against ordinary foreground apps, shortcut/customization, fullscreen/windowed and reopen behavior, plus remaining PHASE08 items. Prior screenshot feedback does not constitute all user passes.
+- PHASE08 remains 7/8 (87.5%) until actual UI acceptance; PHASE09 physical monitors/clarity, mixed DPI, 8h/100k/FPS/memory/repeated cycles/hotplug and PHASE10 release gates retained. No main or release change. No new build required until actual feedback.

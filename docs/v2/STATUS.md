@@ -1,11 +1,11 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-16 KST
-현재 단계: PHASE08-05A-R2 v0.5.77 후보 — macOS 송출창 모으기 재검사
+현재 단계: PHASE08-05 최종 UI 통합 사용자 검사 — v0.5.77 양 OS CI 통과
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
 정식 2.0 배포: 없음
-신규 C++/Qt: v0.5.74 양 OS CI 통과, v0.5.77 후보 검사 진행 중.
+신규 C++/Qt: v0.5.77 양 OS CI 통과, 실제 사용자 검사 대기.
 
 ## 확정된 사항
 - 기존 기능은 참고하고 UI/내부 엔진은 새로 설계한다. C++ + Qt 6 + CMake 방향, 웹 브라우저 엔진 미사용.
@@ -1022,3 +1022,9 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 - User Failure independently verified: v0.5.76 source 65c2daa908bf71f5889f7372b5646490e5a741f9 [run 49953642817](https://github.com/yespick0402/studio-prompter/actions/runs/49953642817). Both OS compiled, CTest13/13, UI_EDITOR_TOOLBAR_PASS and OUTPUT_TOPMOST_PASS. Windows153971641292 fully passed GUI850, FILE_EDIT_KEYS_PASS and both DPI scales, package. Mac153971641248 passed native fullscreen entry/exit, gather old-window blanking, native teardown and new session; then failed compound assertion "asynchronous gather preserves live forward clock and preference". No per-condition measurements in old log, exact cause not established; Mac later integration/DPI not reached.
 - Avoid redundant native topmost/window-level writes when state already correct (Windows style check, Mac native level check, Qt fallback flag check); particularly avoid normal OFF reapplication during native gather/exit. Add GATHER_CLOCK evidence mode/speed/stalls/position/end/delta/elapsed/bound/target preference/token/pin/notice. Existing exact gather safety conditions, playback stall threshold, timing math and 50ms test tolerance unchanged. Candidate mitigation, not proven root cause. No changes to F6 migration or compact toolbar.
 - Candidate source `14e98410e0731fa55b03874cfa4c20311cf1f928`, [run 49954835151](https://github.com/yespick0402/studio-prompter/actions/runs/49954835151) observed in progress. Require full dual OS CTest13/13, GUI, UI_EDITOR_TOOLBAR_PASS, OUTPUT_TOPMOST_PASS, FILE_EDIT_KEYS_PASS, native gather and existing package/DPI gates; if failure inspect GATHER_CLOCK fields before further modifications. Last accepted v0.5.74, PHASE08 7/8 (87.5%). Actual stacking/physical monitors/08-05 checklist open. No main/release changes.
+
+
+## PHASE08-05A-R2 accepted / PHASE08-05 user validation resumes (2026-12-17 KST)
+- User Success independently confirmed in [run 49954835151](https://github.com/yespick0402/studio-prompter/actions/runs/49954835151), source 14e98410e0731fa55b03874cfa4c20311cf1f928. All four jobs succeeded. Windows153975621073 and Mac153975621101 direct logs: PACKAGE_SCRIPT_SYNTAX_PASS, CTest13/13, HISTORY_STORE_PASS53, UI_EDITOR_TOOLBAR_PASS, OUTPUT_TOPMOST_PASS, FILE_EDIT_KEYS_PASS, GUI850/860, PACKAGE_INTEGRATION_PASS, UI_DPI_PASS at 1.25 and 1.5, PACKAGE_DPI_PASS both. Mac GATHER_CLOCK mode=1 speed=10 stalls_before=4 stalls_after=4 delta=85.7156 elapsed_ms=1052 max_delta=99.18 preference_same=1 token_same=1 pin=0. No additional stalls in gather test; not a proof of original intermittent cause or physical stacking.
+- Last accepted v0.5.77. Windows artifact 17072055171 and Mac ARM64 artifact 17070964810 verified unexpired; download actual new package, not previous v0.5.74. See PHASE08_USER_TEST_PLAN.md updated active links. User must inspect new compact editor layout and always-on-top against ordinary foreground apps, shortcut/customization, fullscreen/windowed and reopen behavior, plus remaining PHASE08 items. Prior screenshot feedback does not constitute all user passes.
+- PHASE08 remains 7/8 (87.5%) until actual UI acceptance; PHASE09 physical monitors/clarity, mixed DPI, 8h/100k/FPS/memory/repeated cycles/hotplug and PHASE10 release gates retained. No main or release change. No new build required until actual feedback.
