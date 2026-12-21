@@ -2,9 +2,9 @@
 2026-12-16 KST
 
 ## Current checkpoint — authoritative
-- Latest update: PHASE08-05C accepted; PHASE08-05D v0.5.80 candidate; CI pending. See latest entry.
-- Last accepted executable v0.5.79 source 0cab003f8167a55500e3e2997020bf6ef4aed430 run 50709280384 success; CTest13/13 both, GUI889/899, ACTIVE_ZERO_CORE_PASS, FORMAT_KEYS_PASS, SPEED_STEPS_PASS and prior package/DPI gates.
-- Current task: 08-05D dual OS CI; after verified pass request consolidated physical/UI user test. Prior v0.5.79 artifacts are baseline, not the new candidate. Main unchanged.
+- Latest update: PHASE08-05D v0.5.80 accepted in CI. Consolidated actual user test pending. See latest entry.
+- Last accepted executable v0.5.80 source 1d00fcd0e156d4cd727f454f7142688ae49192c4 run 50714470396; CTest 13/13 both, GUI894/904, UI_SETTINGS_INLINE_PASS and all prior gates.
+- Current task: consolidated actual PHASE08-05 user test on v0.5.80 per PHASE08_USER_TEST_PLAN.md; wait for results, resolve feedback before PHASE09. Main unchanged; no release.
 
 ## Previous checkpoint — historical; see latest 06-04D entry
 - v2-development only; main legacy v1.2.7 untouched. C++/Qt 6.12.1/CMake; Public and GitHub-hosted runners unchanged; no release.
@@ -642,3 +642,9 @@ Direct GitHub connector analysis, source changes, tests, docs, version consisten
 - Hosted CI requires new UI_SETTINGS_INLINE_PASS plus every earlier core/GUI/package/DPI gate on both OS. Actual inline settings tests verify visible panels, unchanged live keys on conflict, navigating with draft, discard/reopen, unchanged marker storage, actual preset apply refresh and diagnostics. Locally version consistency (8/8), bash syntax and git diff checks passed; no local Qt/PowerShell runtime, so hosted builds required. No physical visual or hardware acceptance yet; PHASE08 remains 7/8 (87.5%) pending D CI then consolidated user test. Main/release untouched.
 
 - Candidate source `1d00fcd0e156d4cd727f454f7142688ae49192c4`, [run 50714470396](https://github.com/yespick0402/studio-prompter/actions/runs/50714470396) observed in progress on v2-development. D is not accepted before actual dual-OS CI verifies UI_SETTINGS_INLINE_PASS and all existing gates. The source SHA above remains the tested executable reference even if HEAD advances for this documentation-only handoff.
+
+
+## PHASE08-05D accepted (CI) / consolidated user test pending (2026-12-21 KST)
+- User Success independently verified on source 1d00fcd0e156d4cd727f454f7142688ae49192c4, [run 50714470396](https://github.com/yespick0402/studio-prompter/actions/runs/50714470396), all four jobs succeeded. Windows job 156492508138 / Mac job 156492508174: CTest 13/13 each; HISTORY_STORE_PASS 53, ACTIVE_ZERO_CORE_PASS, UI_FORMAT_BUTTONS_PASS, UI_EDITOR_TOOLBAR_PASS, OUTPUT_TOPMOST_PASS, UI_COLOR_PICKER_PASS (favorite_drop and invalid_outside), SPEED_STEPS_PASS, FORMAT_KEYS_PASS, UI_SETTINGS_INLINE_PASS keys=1 conflict=1 navigation=1 discard=1 presets=1 refresh=1 diagnostics=1, INTEGRATION_PASS 894 Windows / 904 Mac, PACKAGE_INTEGRATION_PASS, both UI_DPI_PASS and PACKAGE_DPI_PASS. Accepted executable v0.5.80. Main remains 65b6b95e92f4c5094dcdb32f22959ffa83f81365; no release.
+- [Windows x64 artifact](https://github.com/yespick0402/studio-prompter/actions/runs/50714470396/artifacts/17401947121) sha256:15c83997d34241f37f626d0852d617892e6e3b7399358c347c383df6921989c9; [Mac ARM64 artifact](https://github.com/yespick0402/studio-prompter/actions/runs/50714470396/artifacts/17401394938) sha256:e21d03ba538471b2a085ed9dd9d585e868f327abe1a407df88cca8894fc2d196. Both unexpired at verification. Source above is the executable reference, not the subsequent docs-only HEAD.
+- All approved 08-05A/B/C/D implementation CI gates have passed. PHASE08 is still 7/8 (87.5%) until consolidated actual user checks and feedback resolution; no physical verification implied by automated PASS. Next: current v0.5.80 checklist in PHASE08_USER_TEST_PLAN.md (Windows first, Mac physical tests already deferred to PHASE09 where applicable). Record success/failure/not checked separately, address failures before proceeding. PHASE09 long-run/physical gates unchanged; PHASE10 release requires explicit approval.

@@ -1,11 +1,11 @@
 # 개발 진행 현황 / 이어서 작업하기
 기준일: 2026-12-16 KST
-현재 단계: PHASE08-05D 환경설정 내부 통합 — v0.5.80 후보 CI 대기
+현재 단계: PHASE08-05 통합 사용자 검사 — v0.5.80 양 OS CI 통과, 실사용 검사 대기
 프로젝트: Studio Prompter PRO 2.0 (가칭)
 개발 브랜치: v2-development
 기존 기준: main 65b6b95e92f4c5094dcdb32f22959ffa83f81365 (v1.2.7, Electron)
 정식 2.0 배포: 없음
-신규 C++/Qt: 마지막 양 OS CI 통과 v0.5.79; v0.5.80 후보, 실제 사용자 검사 미완료.
+신규 C++/Qt: 마지막 양 OS CI 통과 v0.5.80; 실제 사용자 검사 미완료.
 
 ## 확정된 사항
 - 기존 기능은 참고하고 UI/내부 엔진은 새로 설계한다. C++ + Qt 6 + CMake 방향, 웹 브라우저 엔진 미사용.
@@ -1055,3 +1055,9 @@ Engine Lab 0.4.6 · Qt 6.12.1 · windows
 - Hosted CI requires new UI_SETTINGS_INLINE_PASS plus every earlier core/GUI/package/DPI gate on both OS. Actual inline settings tests verify visible panels, unchanged live keys on conflict, navigating with draft, discard/reopen, unchanged marker storage, actual preset apply refresh and diagnostics. Locally version consistency (8/8), bash syntax and git diff checks passed; no local Qt/PowerShell runtime, so hosted builds required. No physical visual or hardware acceptance yet; PHASE08 remains 7/8 (87.5%) pending D CI then consolidated user test. Main/release untouched.
 
 - Candidate source `1d00fcd0e156d4cd727f454f7142688ae49192c4`, [run 50714470396](https://github.com/yespick0402/studio-prompter/actions/runs/50714470396) observed in progress on v2-development. D is not accepted before actual dual-OS CI verifies UI_SETTINGS_INLINE_PASS and all existing gates. The source SHA above remains the tested executable reference even if HEAD advances for this documentation-only handoff.
+
+
+## PHASE08-05D accepted (CI) / consolidated user test pending (2026-12-21 KST)
+- User Success independently verified on source 1d00fcd0e156d4cd727f454f7142688ae49192c4, [run 50714470396](https://github.com/yespick0402/studio-prompter/actions/runs/50714470396), all four jobs succeeded. Windows job 156492508138 / Mac job 156492508174: CTest 13/13 each; HISTORY_STORE_PASS 53, ACTIVE_ZERO_CORE_PASS, UI_FORMAT_BUTTONS_PASS, UI_EDITOR_TOOLBAR_PASS, OUTPUT_TOPMOST_PASS, UI_COLOR_PICKER_PASS (favorite_drop and invalid_outside), SPEED_STEPS_PASS, FORMAT_KEYS_PASS, UI_SETTINGS_INLINE_PASS keys=1 conflict=1 navigation=1 discard=1 presets=1 refresh=1 diagnostics=1, INTEGRATION_PASS 894 Windows / 904 Mac, PACKAGE_INTEGRATION_PASS, both UI_DPI_PASS and PACKAGE_DPI_PASS. Accepted executable v0.5.80. Main remains 65b6b95e92f4c5094dcdb32f22959ffa83f81365; no release.
+- [Windows x64 artifact](https://github.com/yespick0402/studio-prompter/actions/runs/50714470396/artifacts/17401947121) sha256:15c83997d34241f37f626d0852d617892e6e3b7399358c347c383df6921989c9; [Mac ARM64 artifact](https://github.com/yespick0402/studio-prompter/actions/runs/50714470396/artifacts/17401394938) sha256:e21d03ba538471b2a085ed9dd9d585e868f327abe1a407df88cca8894fc2d196. Both unexpired at verification. Source above is the executable reference, not the subsequent docs-only HEAD.
+- All approved 08-05A/B/C/D implementation CI gates have passed. PHASE08 is still 7/8 (87.5%) until consolidated actual user checks and feedback resolution; no physical verification implied by automated PASS. Next: current v0.5.80 checklist in PHASE08_USER_TEST_PLAN.md (Windows first, Mac physical tests already deferred to PHASE09 where applicable). Record success/failure/not checked separately, address failures before proceeding. PHASE09 long-run/physical gates unchanged; PHASE10 release requires explicit approval.

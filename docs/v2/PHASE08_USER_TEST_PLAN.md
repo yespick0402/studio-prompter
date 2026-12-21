@@ -1,34 +1,33 @@
 # PHASE08-05 — 최종 UI 통합 사용자 검사
-2026-12-17 KST | v0.5.77 | source 14e98410e0731fa55b03874cfa4c20311cf1f928
+2026-12-21 KST | v0.5.80 | source 1d00fcd0e156d4cd727f454f7142688ae49192c4
 ## 실행 패키지
-- [Windows x64](https://github.com/yespick0402/studio-prompter/actions/runs/49954835151/artifacts/17072055171)
-- [macOS ARM64](https://github.com/yespick0402/studio-prompter/actions/runs/49954835151/artifacts/17070964810)
-- [검사 결과](https://github.com/yespick0402/studio-prompter/actions/runs/49954835151)
-GitHub 로그인 후 artifact ZIP 다운로드, 바깥 ZIP과 내부 OS ZIP 모두 압축 해제. Windows PrompterEngineLab.exe / Mac PrompterEngineLab.app 실행. 개발 테스트 앱, 정식 릴리스 아님. Windows 먼저; Mac 가능 시 별도 결과 기록. 자동 검사 PASS를 사용자 검사 PASS로 간주하지 않는다.
+- [Windows x64](https://github.com/yespick0402/studio-prompter/actions/runs/50714470396/artifacts/17401947121)
+- [macOS ARM64](https://github.com/yespick0402/studio-prompter/actions/runs/50714470396/artifacts/17401394938)
+- [검사 결과](https://github.com/yespick0402/studio-prompter/actions/runs/50714470396)
+GitHub 로그인 후 artifact ZIP 다운로드, 바깥 ZIP과 내부 OS ZIP 모두 압축 해제. Windows PrompterEngineLab.exe / Mac PrompterEngineLab.app 실행. 개발 테스트 앱, 정식 릴리스 아님. Windows 먼저; Mac 가능 시 별도 결과 기록, Mac 물리 최종 검증은 PHASE09 유지. 자동 검사 PASS를 사용자 검사 PASS로 간주하지 않는다.
 ## 공통 안전 원칙
-테스트용 새 대본 또는 원본의 복사본만 사용. 실제 방송 중 실행 금지. 테스트 전 기존 기록/프리셋 확인; 전체 삭제는 기존 기록이 전혀 없고 테스트용만 있는 경우에 한해 진행, 아니면 미검사. 정상 종료 시 저장 확인. 실제 화면/장비 상태를 기록하고 필요시 실패 스크린샷 첨부.
+테스트용 새 대본 또는 원본의 복사본만 사용. 실제 방송 중 실행 금지. 테스트 전 기존 기록/프리셋/설정 확인 및 중요한 설정은 기록 또는 프리셋으로 보존; 전체 삭제·공장 초기화는 기존 데이터 안전 확인 전 실행하지 않는다. 앱 설정 데이터는 개발 빌드 간 공유될 수 있고 과거 버전으로 되돌릴 때 확장 단축키 설정 호환이 보장되지 않음. 정상 종료 시 저장 확인. 실패 스크린샷 첨부 가능.
 ## 테스트
-1. 실행/상단 UI: 버전 v0.5.77, 버튼 글자/아이콘, 분할·편집·프리뷰 모드, 창 크기 변경 시 겹침/잘림 없음.
-2. 글자색: 드래그 선택 및 취소/적용, 즐겨찾기 6개 지정·사용·재실행 유지, 선택 글자 적용.
-3. 글자 음영·배경: 고정 첫 슬롯 음영 없음 + 4개 편집 가능한 즐겨찾기, 드래그 색상, 재실행 유지, 배경은 즐겨찾기 없음.
-4. 정렬·서식: 선택 문단만 좌/중/우 정렬, 선택 해제 시 전체, 혼합 상태, Undo/Redo; 한글 입력, 자간/행간/전체 빈 줄.
-5. 편집·프리뷰: 재생 중 편집창 따라가기 ON/OFF, 재생바, 편집 확대와 송출 서식 분리, 줄바꿈 무시 검색, 마커 위치/번호 이동/표시.
-6. 재생·시간: 정/역방향, 0, 일시정지, 처음 이동; 전체/남은 예상·실제 재생·전체 경과 색상, 일시정지 때 실제 재생 정지 및 전체 경과 증가, 종료 때 모두 정지.
-7. 기록 저장: 테스트용 대본으로 정상 종료 및 중간에 처음 이동, 각각 기록 1개, 대본명/날짜/시간/상태, 앱 정상 종료·재실행 후 유지. 일시정지 자체로 추가 기록 생성되지 않음.
-8. 기록 UI: 모델리스 열기/닫기, 이름/상태 필터, 삭제 취소, 테스트 기록 선택 삭제; 여러 개/전체 삭제는 테스트 기록만 있을 때, 송출 중 삭제 제한 확인. 원래 기록 보존.
-9. 환경설정: 화면·송출, 재생·단축키, 프리셋, 파일·복구, 고급·진단 다섯 분류, 스크롤, 마커 표시, 설정 즉시 반영 및 닫기 의미, Tab/방향키/포커스.
-10. 화면 배율: 가능한 Windows 100/125/150% 또는 Mac 실제 설정에서 프로그램 재실행 및 창 크기 변경, 텍스트와 버튼 겹침/잘림 없는지 확인; 실제 OS/배율 기록. 지원되지 않는 조합 미검사.
-11. 파일/프리셋/키: 복사본 TXT 저장/열기, 기존 TXT 호환, 한글 및 서식 유지, 운영/편집 키 설정 및 재실행 유지, 프리셋 사용·관리.
-12. 송출: 가능할 때 별도 창/전체화면 화질 및 선명도, F5/F11/더블클릭/Esc, 모니터 선택/가져오기/재실행, 상하좌우 반전, 화면 비율·여백·리딩라인·시작/종료. 장비 미보유 항목 미검사. PHASE09 물리·정량 게이트 별도 유지.
+1. 실행/화면 배치: v0.5.80, 분할·편집·프리뷰 모드, 편집창 상단에 모인 도구, 좁은 창에서 스크롤 및 접근, 프리뷰 전용에서 숨김.
+2. 글자색: HEX 옆 색상 견본을 즐겨찾기 6칸 중 하나에 드래그해 지정, 기존 색 선택, 적용·취소·잘못된 HEX·영역 밖 드롭, 재실행 유지.
+3. 글자 음영·배경: 고정 음영 없음 + 편집 가능한 즐겨찾기 4칸 드래그 지정, 배경 즐겨찾기 없음, 적용 및 재실행 유지.
+4. 서식 버튼: 실행 취소 왼쪽·다시 실행 오른쪽 화살표, 굵게/기울임/밑줄/취소선 눌림·해제와 선택 영역별 상태, 선택/전체/혼합 및 실행 취소·다시 실행.
+5. 정렬 버튼: 좌/중/우 선택 상태, 선택 문단에 적용 및 선택 없을 때 전체, 혼합 상태와 Undo/Redo.
+6. 서식 단축키: Ctrl+B/I/U, Ctrl+Shift+X (Mac Cmd), 사용자 변경·미지정·재실행 유지, 선택/전체 적용 및 대본 이외 입력창·송출에서 오작동 없음. 기존 사용자 키와 충돌하면 환경설정 확인.
+7. 감속·가속: 1/2 각각 설정(기본 2/5), 좌우 및 Shift+좌우 기본키, 재생·송출에서 변경, 사용자가 변경한 값/키 재실행 유지.
+8. 속도 0: 재생 중 0에서 이동만 멈추고 재생 상태 유지, 다시 가속하면 Space 없이 이어짐; 명시적 일시정지와 보호 역재생·처음 이동·경계 동작 구분.
+9. 편집·프리뷰: 한글 입력, 자간/행간/빈 줄, 따라가기 ON/OFF, 재생바, 편집 확대와 송출 분리, 줄바꿈 무시 검색, 마커 위치/번호 이동/표시.
+10. 환경설정: 다섯 분류, 운영/파일·편집 단축키와 속도량 직접 편집, 충돌 시 두 표 보존, 적용 버튼 저장, 분류 이동 후 미적용값 유지 및 닫기 시 폐기, 즉시 반영 화면 설정 유지.
+11. 프리셋: 환경설정 안에서 테스트용 저장/이름 변경/복제/삭제/시작 기본/가져오기·내보내기, 적용·초기화 후 창 유지와 값 갱신, 필요한 확인·파일 팝업, 기존 데이터 보존.
+12. 고급·진단: 환경설정 안에서 실시간 진단·정보 복사·시험 대본, 하단 진단 버튼이 해당 분류로 이동, 대본 내용이 복사되지 않는지 확인.
+13. 송출: 항상 위 버튼/F6 기본키의 다른 창 위 ON/OFF, 송출 종료·재실행 및 전체화면 복귀, 기존 F5/F11/더블클릭/Esc, 가능하면 모니터 선택·가져오기, 화질·반전·화면 비율·여백·리딩라인·시작/종료.
+14. 재생 시간·기록: 전체/남은 예상, 실제 이동·전체 경과, 0 유지 및 일시정지에서 이동 시간 정지·전체 경과 증가, 정상 종료/처음 이동 기록 1개씩, 종료·재실행 후 유지.
+15. 기록 UI: 모델리스, 이름/상태 필터, 삭제 취소, 테스트용 기록만 선택 삭제, 기존 기록 보존. 여러 개/전체 삭제는 테스트용만 존재할 때만 검사; 송출 중 삭제 제한.
+16. 파일: 테스트 대본 TXT 저장·재열기, 기존 TXT 복사본 호환, 한글·서식 보존, 변경 대본 종료 확인, 복구가 필요한 경우 별도 테스트 복사본만 사용.
+17. 화면 배율: 가능한 Windows 100/125/150%, 창 크기 변경 시 겹침·잘림·스크롤 확인; 실제 OS/해상도/배율 기재. 장비/OS/배율 미지원 시 미검사.
 ## 보고 형식
-OS / 실제 디스플레이 해상도 / 배율 / v0.5.77 / 1~12 각 성공·실패·미검사 / 실패 재현 과정 및 기대 결과, 스크린샷 가능 시 첨부.
+OS / 실제 디스플레이 해상도 / 배율 / v0.5.80 / 1~17 각 성공·실패·미검사 / 실패 재현 과정 및 기대 결과, 스크린샷 가능 시 첨부.
 PHASE08-05 완료 조건: 실제 UI 및 조작 결과 확인, 발견 문제 수정 및 회귀검사, 미검사 항목 추적 및 필요한 별도 실사용 게이트 완료 전 최종 출시 금지. PHASE09 장시간 8h, 10만 자, FPS/프레임 지연, 반복 100회, 장치 변경·복구, 메모리 및 실제 양 OS/멀티모니터 검증 유지.
-
-## 08-05A 추가 검사 (v0.5.77 패키지 사용)
-- 편집창 위 도구가 왼쪽에 모이고 길게 늘어나지 않는지, 좁은 분할에서 스크롤/모든 버튼 접근, 프리뷰 전용에서 숨김 확인.
-- 항상 위 버튼/F6을 켠 상태에서 메모장 등 일반 창을 앞으로 띄워도 송출창이 위인지, OFF 후 일반 순서로 복귀하는지 확인. 재생 중 위치/창 크기/모니터 유지, 송출 재실행, 전체화면 전환 후 창모드, 단축키 변경·충돌·재실행 유지. Mac fullscreen Space 차이 기록. OS 전역 단축키 아님.
-- 08-05A-R2 v0.5.77 CI 통과; 상단 최신 패키지를 사용한다.
-
 
 ## PHASE08-05A v0.5.75 candidate — 사용자 UI 피드백 (2026-12-17 KST)
 - v0.5.74 actual screenshot feedback: undo/redo, font, font size and formatting row spreads across whole window and is inconvenient; concentrate above editor. Add output window always-on-top with ON/OFF shortcut. User did not report all 08-05 items passed.
@@ -76,3 +75,9 @@ PHASE08-05 완료 조건: 실제 UI 및 조작 결과 확인, 발견 문제 수�
 - D: all preset controls directly in the preset page, including save/overwrite/rename/duplicate/delete/default/import/export/reload/apply/reset. Name entry, file chooser and destructive/legacy confirmation are necessary action-specific dialogs, not separate management windows. Successful apply/reset leaves preferences open and refreshes geometry, marker and key controls (discarding unapplied key draft after confirmation). Preserve previous guarded apply, original source, optimistic catalog writes, and portable file protection.
 - D: advanced/diagnostics page embeds live existing metrics, copy and test-script controls. Main diagnostic shortcut button routes to that page in the same environment settings dialog. No separate modeless diagnostic window; main controls are blocked while settings is open, playback timer/preview geometry remain unchanged. Fixed scrollable metric viewport and script-free copy retained.
 - Hosted CI requires new UI_SETTINGS_INLINE_PASS plus every earlier core/GUI/package/DPI gate on both OS. Actual inline settings tests verify visible panels, unchanged live keys on conflict, navigating with draft, discard/reopen, unchanged marker storage, actual preset apply refresh and diagnostics. Locally version consistency (8/8), bash syntax and git diff checks passed; no local Qt/PowerShell runtime, so hosted builds required. No physical visual or hardware acceptance yet; PHASE08 remains 7/8 (87.5%) pending D CI then consolidated user test. Main/release untouched.
+
+
+## PHASE08-05D accepted (CI) / consolidated user test pending (2026-12-21 KST)
+- User Success independently verified on source 1d00fcd0e156d4cd727f454f7142688ae49192c4, [run 50714470396](https://github.com/yespick0402/studio-prompter/actions/runs/50714470396), all four jobs succeeded. Windows job 156492508138 / Mac job 156492508174: CTest 13/13 each; HISTORY_STORE_PASS 53, ACTIVE_ZERO_CORE_PASS, UI_FORMAT_BUTTONS_PASS, UI_EDITOR_TOOLBAR_PASS, OUTPUT_TOPMOST_PASS, UI_COLOR_PICKER_PASS (favorite_drop and invalid_outside), SPEED_STEPS_PASS, FORMAT_KEYS_PASS, UI_SETTINGS_INLINE_PASS keys=1 conflict=1 navigation=1 discard=1 presets=1 refresh=1 diagnostics=1, INTEGRATION_PASS 894 Windows / 904 Mac, PACKAGE_INTEGRATION_PASS, both UI_DPI_PASS and PACKAGE_DPI_PASS. Accepted executable v0.5.80. Main remains 65b6b95e92f4c5094dcdb32f22959ffa83f81365; no release.
+- [Windows x64 artifact](https://github.com/yespick0402/studio-prompter/actions/runs/50714470396/artifacts/17401947121) sha256:15c83997d34241f37f626d0852d617892e6e3b7399358c347c383df6921989c9; [Mac ARM64 artifact](https://github.com/yespick0402/studio-prompter/actions/runs/50714470396/artifacts/17401394938) sha256:e21d03ba538471b2a085ed9dd9d585e868f327abe1a407df88cca8894fc2d196. Both unexpired at verification. Source above is the executable reference, not the subsequent docs-only HEAD.
+- All approved 08-05A/B/C/D implementation CI gates have passed. PHASE08 is still 7/8 (87.5%) until consolidated actual user checks and feedback resolution; no physical verification implied by automated PASS. Next: current v0.5.80 checklist in PHASE08_USER_TEST_PLAN.md (Windows first, Mac physical tests already deferred to PHASE09 where applicable). Record success/failure/not checked separately, address failures before proceeding. PHASE09 long-run/physical gates unchanged; PHASE10 release requires explicit approval.
