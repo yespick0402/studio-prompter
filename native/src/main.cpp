@@ -98,6 +98,8 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFormLayout>
+#include <QGridLayout>
+#include <QGroupBox>
 #include <QScrollArea>
 #include <QKeySequenceEdit>
 #include <QSettings>
@@ -850,7 +852,7 @@ class Lab final : public QWidget {
 public:
     explicit Lab(txt::OutputSchema schema=txt::OutputSchema::Geometry):storageSchema_(schema){
         if(schema==txt::OutputSchema::Geometry)outputGeometry_=output::Geometry{};
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.79"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.80"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *headerBar=new QWidget(this);headerBar->setObjectName("productHeader");
@@ -1142,12 +1144,12 @@ public:
         });
         auto *testNotice=new QLabel(QStringLiteral("개발용 · 실제 방송 금지"));testNotice->setObjectName("testNotice");statusRow->addWidget(testNotice);
         auto *diagnosticButton=new QPushButton(QStringLiteral("진단"));diagnosticButton->setObjectName("showDiagnostics");statusRow->addWidget(diagnosticButton);
-        diagnostics_=new QDialog(this);diagnostics_->setObjectName("diagnosticsDialog");diagnostics_->setWindowTitle(QStringLiteral("성능 진단 · 개발용"));diagnostics_->setModal(false);diagnostics_->resize(800,260);
+        diagnostics_=new QWidget(this);diagnostics_->setObjectName("diagnosticsPanel");diagnostics_->hide();
         auto *diagnosticLayout=new QVBoxLayout(diagnostics_);
         keyHint_=new QLabel;keyHint_->setWordWrap(true);diagnosticLayout->addWidget(keyHint_);
         loadLineKeys();loadEditKeys();updateKeyHint();updateEditKeys();
         auto *longText=new QPushButton(QStringLiteral("10만 자 시험 대본"));longText->setObjectName("longText");diagnosticLayout->addWidget(longText);
-        connect(diagnosticButton,&QPushButton::clicked,this,[this]{refreshStatus();refreshMetrics();diagnostics_->show();diagnostics_->raise();});
+        connect(diagnosticButton,&QPushButton::clicked,this,[this]{showProductSettings(4);});
         connect(settingsButton,&QPushButton::clicked,this,[this]{showProductSettings();});
         // Keep diagnostics readable/copyable without allowing growing text
         // to consume the preview. The fixed viewport scrolls in both axes.
@@ -1155,11 +1157,9 @@ public:
         metrics_->setLineWrapMode(QPlainTextEdit::NoWrap);metrics_->setFocusPolicy(Qt::NoFocus);
         metrics_->setFixedHeight(84);metrics_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);diagnosticLayout->addWidget(metrics_);
         auto *copyMetrics=new QPushButton(QStringLiteral("진단 정보 복사"));copyMetrics->setObjectName("copyMetrics");diagnosticLayout->addWidget(copyMetrics);
-        auto *closeDiagnostics=new QPushButton(QStringLiteral("닫기"));diagnosticLayout->addWidget(closeDiagnostics);
-        connect(closeDiagnostics,&QPushButton::clicked,diagnostics_,&QDialog::hide);
         connect(copyMetrics,&QPushButton::clicked,this,[this]{refreshStatus();refreshMetrics();QApplication::clipboard()->setText(QStringLiteral("Engine Lab %1 · Qt %2 · %3\n").arg(QCoreApplication::applicationVersion(),QString::fromLatin1(qVersion()),QGuiApplication::platformName())+status_->text()+"\n"+QStringLiteral("재생 중 편집창 따라가기: %1\n").arg(followEditorToggle_->isChecked()?QStringLiteral("ON"):QStringLiteral("OFF"))+metrics_->toPlainText());});
         connect(longText,&QPushButton::clicked,this,[this]{
-            if(QMessageBox::question(this,QStringLiteral("시험 대본"),QStringLiteral("현재 대본을 시험 대본으로 교체할까요?"),QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
+            if(QMessageBox::question(diagnostics_->window(),QStringLiteral("시험 대본"),QStringLiteral("현재 대본을 시험 대본으로 교체할까요?"),QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
             txt::Script draft;for(int i=0;draft.text.size()<100000;++i)draft.text+=QStringLiteral("%1 번째 문단입니다. 한글과 English 123을 함께 확인합니다. 안정적인 송출을 검증합니다.\n\n").arg(i+1);
             QString why;if(!replaceDraft(draft,true,[this]{return confirmLeave();},why)&&!why.isEmpty())fileError(why);
         });
@@ -2583,10 +2583,11 @@ private:
     }
     // Persist the existing device-local preference keys together. No new
     // format, no unrelated QSettings changes. Roll back values on sync error.
-    static bool writePresetPreferences(QSettings &cfg,const OperatorKeys &ops,const LineKeys &lines,const EditKeys &edit,bool markers){
+    static bool writePresetPreferences(QSettings &cfg,const OperatorKeys &ops,const LineKeys &lines,const EditKeys &edit,std::optional<bool> markers={}){
         if(!allKeyError(ops,lines,edit).isEmpty()||!cfg.isWritable()||cfg.status()!=QSettings::NoError)return false;
-        const QStringList names{"OperatorKeysV1/table","EditKeysV1/table","OutputMarkersV1/visibility"};
-        const QList<QVariant> values{QVariant(encodeOperatorKeys(ops,lines)),QVariant(encodeEditKeys(edit)),QVariant(markers?QStringLiteral("show"):QStringLiteral("hide"))};
+        QStringList names{"OperatorKeysV1/table","EditKeysV1/table"};
+        QList<QVariant> values{QVariant(encodeOperatorKeys(ops,lines)),QVariant(encodeEditKeys(edit))};
+        if(markers.has_value()){names.append("OutputMarkersV1/visibility");values.append(QVariant(*markers?QStringLiteral("show"):QStringLiteral("hide")));}
         QList<QVariant> before;QList<bool> existed;
         for(const auto &key:names){existed.append(cfg.contains(key));before.append(cfg.value(key));}
         for(int i=0;i<names.size();++i)cfg.setValue(names[i],values[i]);
@@ -2722,9 +2723,9 @@ private:
         if(!written.ok()){why=written.diagnostic;return false;}
         return true;
     }
-    bool showPresetManager(){
-        QDialog dialog(this);dialog.setObjectName("presetManagerDialog");dialog.setWindowTitle(QStringLiteral("사용자 프리셋 관리"));dialog.resize(520,360);
-        auto *layout=new QVBoxLayout(&dialog);
+    QWidget *createPresetPanel(QDialog *dialog,std::function<void()> onApplied){
+        auto *panel=new QWidget(dialog);panel->setObjectName("presetPanel");
+        auto *layout=new QVBoxLayout(panel);layout->setContentsMargins(0,0,0,0);
         auto *info=new QLabel(QStringLiteral("현재 전체 서식 및 환경설정과 이 OS의 단축키를 저장합니다. 대본 내용과 개별 선택 서식은 저장하지 않습니다."));
         info->setWordWrap(true);layout->addWidget(info);
         auto *list=new QComboBox;list->setObjectName("presetList");list->setEditable(false);layout->addWidget(list);
@@ -2741,112 +2742,111 @@ private:
         auto *reset=new QPushButton(QStringLiteral("공장 초기화 (현재 설정)"));reset->setObjectName("presetFactoryReset");
         auto *importFile=new QPushButton(QStringLiteral("프리셋 파일 가져오기 (TXT / 기존 JSON)"));importFile->setObjectName("presetImport");
         auto *exportFile=new QPushButton(QStringLiteral("선택 프리셋 TXT 내보내기"));exportFile->setObjectName("presetExport");
-        for(auto *button:{apply,save,overwrite,rename,duplicate,remove,makeDefault,clearDefault,importFile,exportFile,reset,reload})layout->addWidget(button);
+        auto *grid=new QGridLayout;layout->addLayout(grid);int row=0;
+        for(auto *button:{apply,save,overwrite,rename,duplicate,remove,makeDefault,clearDefault,importFile,exportFile,reset,reload}){grid->addWidget(button,row/2,row%2);++row;}
         auto *note=new QLabel(QStringLiteral("적용·초기화는 정지 및 송출 종료 상태에서만 가능합니다. 대본 및 개별 강조 서식은 유지됩니다. 초기화는 저장된 프리셋과 시작 기본 지정은 보존합니다. 다음 시작에도 초기값을 원하면 기본값 지정을 해제하세요."));
         note->setWordWrap(true);layout->addWidget(note);
-        auto *close=new QDialogButtonBox(QDialogButtonBox::Close);layout->addWidget(close);
-        connect(close,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
         const auto path=presetCatalogPath();
-        auto observed=preset::readCatalog(path);
-        const auto selected=[&](){return list->currentData().toString();};
-        const auto enable=[&](){
-            const bool ok=!path.isEmpty()&&observed.ok();
-            const bool has=ok&&observed.catalog.indexOf(selected())>=0;
-            save->setEnabled(ok&&observed.catalog.entries.size()<preset::MaxPresets);
+        auto observed=std::make_shared<decltype(preset::readCatalog(path))>(preset::readCatalog(path));
+        const auto selected=[=](){return list->currentData().toString();};
+        const auto enable=[=](){
+            const bool ok=!path.isEmpty()&&observed->ok();
+            const bool has=ok&&observed->catalog.indexOf(selected())>=0;
+            save->setEnabled(ok&&observed->catalog.entries.size()<preset::MaxPresets);
             overwrite->setEnabled(has);rename->setEnabled(has);remove->setEnabled(has);makeDefault->setEnabled(has);
-            duplicate->setEnabled(has&&observed.catalog.entries.size()<preset::MaxPresets);
-            clearDefault->setEnabled(ok&&!observed.catalog.defaultName.isEmpty());
+            duplicate->setEnabled(has&&observed->catalog.entries.size()<preset::MaxPresets);
+            clearDefault->setEnabled(ok&&!observed->catalog.defaultName.isEmpty());
             reload->setEnabled(!path.isEmpty());
             apply->setEnabled(has&&presetApplyAllowed());
             reset->setEnabled(presetApplyAllowed());
-            importFile->setEnabled(ok&&observed.catalog.entries.size()<preset::MaxPresets);
+            importFile->setEnabled(ok&&observed->catalog.entries.size()<preset::MaxPresets);
             exportFile->setEnabled(has);
         };
-        const auto refresh=[&](const QString &prefer){
+        const auto refresh=[=](const QString &prefer){
             const QSignalBlocker guard(list);list->clear();
-            if(!path.isEmpty()&&observed.ok()){
-                for(const auto &entry:observed.catalog.entries)
-                    list->addItem(entry.name==observed.catalog.defaultName?entry.name+QStringLiteral(" (기본)"):entry.name,entry.name);
+            if(!path.isEmpty()&&observed->ok()){
+                for(const auto &entry:observed->catalog.entries)
+                    list->addItem(entry.name==observed->catalog.defaultName?entry.name+QStringLiteral(" (기본)"):entry.name,entry.name);
                 const int idx=list->findData(prefer);if(idx>=0)list->setCurrentIndex(idx);
-                status->setText(QStringLiteral("%1 / %2개 · 기본 프리셋: %3").arg(observed.catalog.entries.size()).arg(preset::MaxPresets)
-                    .arg(observed.catalog.defaultName.isEmpty()?QStringLiteral("지정 없음"):observed.catalog.defaultName));
-            }else status->setText(QStringLiteral("프리셋 저장소를 열 수 없습니다. 기존 파일을 보존합니다. ")+observed.diagnostic);
+                status->setText(QStringLiteral("%1 / %2개 · 기본 프리셋: %3").arg(observed->catalog.entries.size()).arg(preset::MaxPresets)
+                    .arg(observed->catalog.defaultName.isEmpty()?QStringLiteral("지정 없음"):observed->catalog.defaultName));
+            }else status->setText(QStringLiteral("프리셋 저장소를 열 수 없습니다. 기존 파일을 보존합니다. ")+observed->diagnostic);
             enable();
         };
-        const auto warn=[&](const QString &message){status->setText(message);};
-        const auto commit=[&](const preset::Catalog &next,const QString &prefer){
-            const auto result=preset::writeCatalog(observed,next);
-            observed=preset::readCatalog(path);refresh(prefer);
+        const auto warn=[=](const QString &message){status->setText(message);};
+        const auto commit=[=](const preset::Catalog &next,const QString &prefer){
+            const auto result=preset::writeCatalog(*observed,next);
+            *observed=preset::readCatalog(path);refresh(prefer);
             if(!result.ok())warn(QStringLiteral("저장 실패 · 기존 파일 보호: ")+result.diagnostic);
-            return result.ok()&&observed.ok();
+            return result.ok()&&observed->ok();
         };
-        const auto name=[&](const QString &initial)->std::optional<QString>{
-            bool ok=false;const auto value=QInputDialog::getText(&dialog,QStringLiteral("프리셋 이름"),QStringLiteral("이름 (최대 80자)"),QLineEdit::Normal,initial,&ok);
+        const auto name=[=](const QString &initial)->std::optional<QString>{
+            bool ok=false;const auto value=QInputDialog::getText(dialog,QStringLiteral("프리셋 이름"),QStringLiteral("이름 (최대 80자)"),QLineEdit::Normal,initial,&ok);
             if(!ok)return {};
             const auto normalized=preset::normalizeName(value);
             if(!preset::validName(normalized)){warn(QStringLiteral("유효한 이름을 입력하세요."));return {};}
             return normalized;
         };
-        const auto confirm=[&](const QString &message){
-            return QMessageBox::question(&dialog,QStringLiteral("프리셋 확인"),message,QMessageBox::Yes|QMessageBox::No,QMessageBox::No)==QMessageBox::Yes;
+        const auto confirm=[=](const QString &message){
+            return QMessageBox::question(dialog,QStringLiteral("프리셋 확인"),message,QMessageBox::Yes|QMessageBox::No,QMessageBox::No)==QMessageBox::Yes;
         };
-        connect(list,qOverload<int>(&QComboBox::currentIndexChanged),&dialog,[&](int){enable();});
-        connect(reload,&QPushButton::clicked,&dialog,[&]{const auto keep=selected();observed=preset::readCatalog(path);refresh(keep);});
-        connect(save,&QPushButton::clicked,&dialog,[&]{
+        connect(list,qOverload<int>(&QComboBox::currentIndexChanged),panel,[=](int){enable();});
+        connect(reload,&QPushButton::clicked,panel,[=]{const auto keep=selected();*observed=preset::readCatalog(path);refresh(keep);});
+        connect(save,&QPushButton::clicked,panel,[=]{
             const auto n=name({});if(!n)return;preset::Value v;QString why;
             if(!capturePreset(v,why)){warn(why);return;}
-            auto next=observed.catalog;if(!next.add(*n,v)){warn(QStringLiteral("중복 이름 또는 저장 한도를 확인하세요."));return;}
+            auto next=observed->catalog;if(!next.add(*n,v)){warn(QStringLiteral("중복 이름 또는 저장 한도를 확인하세요."));return;}
             commit(next,*n);
         });
-        connect(overwrite,&QPushButton::clicked,&dialog,[&]{
+        connect(overwrite,&QPushButton::clicked,panel,[=]{
             const auto n=selected();if(!confirm(QStringLiteral("선택한 프리셋의 설정을 현재 설정으로 덮어쓸까요?")))return;
             preset::Value v;QString why;if(!capturePreset(v,why)){warn(why);return;}
-            auto next=observed.catalog;if(next.replace(n,v))commit(next,n);
+            auto next=observed->catalog;if(next.replace(n,v))commit(next,n);
         });
-        connect(rename,&QPushButton::clicked,&dialog,[&]{
+        connect(rename,&QPushButton::clicked,panel,[=]{
             const auto old=selected();const auto n=name(old);if(!n)return;
-            auto next=observed.catalog;if(!next.rename(old,*n)){warn(QStringLiteral("중복 이름을 확인하세요."));return;}commit(next,*n);
+            auto next=observed->catalog;if(!next.rename(old,*n)){warn(QStringLiteral("중복 이름을 확인하세요."));return;}commit(next,*n);
         });
-        connect(duplicate,&QPushButton::clicked,&dialog,[&]{
+        connect(duplicate,&QPushButton::clicked,panel,[=]{
             const auto old=selected();const auto n=name(old+QStringLiteral(" 복사"));if(!n)return;
-            auto next=observed.catalog;if(!next.duplicate(old,*n)){warn(QStringLiteral("중복 이름 또는 저장 한도를 확인하세요."));return;}commit(next,*n);
+            auto next=observed->catalog;if(!next.duplicate(old,*n)){warn(QStringLiteral("중복 이름 또는 저장 한도를 확인하세요."));return;}commit(next,*n);
         });
-        connect(remove,&QPushButton::clicked,&dialog,[&]{
+        connect(remove,&QPushButton::clicked,panel,[=]{
             const auto n=selected();if(!confirm(QStringLiteral("선택한 프리셋을 삭제할까요? 대본은 변경하지 않습니다.")))return;
-            auto next=observed.catalog;if(next.remove(n))commit(next,{});
+            auto next=observed->catalog;if(next.remove(n))commit(next,{});
         });
-        connect(makeDefault,&QPushButton::clicked,&dialog,[&]{
-            const auto n=selected();auto next=observed.catalog;if(next.setDefault(n))commit(next,n);
+        connect(makeDefault,&QPushButton::clicked,panel,[=]{
+            const auto n=selected();auto next=observed->catalog;if(next.setDefault(n))commit(next,n);
         });
-        connect(clearDefault,&QPushButton::clicked,&dialog,[&]{
-            const auto n=selected();auto next=observed.catalog;if(next.setDefault({}))commit(next,n);
+        connect(clearDefault,&QPushButton::clicked,panel,[=]{
+            const auto n=selected();auto next=observed->catalog;if(next.setDefault({}))commit(next,n);
         });
-        connect(exportFile,&QPushButton::clicked,&dialog,[&]{
+        connect(exportFile,&QPushButton::clicked,panel,[=]{
             const auto n=selected();const auto now=preset::readCatalog(path);
-            if(!now.ok()||!txt::sameStamp(now.stamp,observed.stamp)){
-                observed=now;refresh(n);warn(QStringLiteral("프리셋 목록이 변경되었습니다. 다시 선택하세요."));return;
+            if(!now.ok()||!txt::sameStamp(now.stamp,observed->stamp)){
+                *observed=now;refresh(n);warn(QStringLiteral("프리셋 목록이 변경되었습니다. 다시 선택하세요."));return;
             }
-            const int index=observed.catalog.indexOf(n);if(index<0)return;
-            const auto destination=choosePresetFile(&dialog,true);if(destination.isEmpty())return;
+            const int index=observed->catalog.indexOf(n);if(index<0)return;
+            const auto destination=choosePresetFile(dialog,true);if(destination.isEmpty())return;
             QString why;
-            if(!exportPresetFile(destination,observed.catalog.entries[index],why)){warn(QStringLiteral("내보내기 실패 · ")+why);return;}
+            if(!exportPresetFile(destination,observed->catalog.entries[index],why)){warn(QStringLiteral("내보내기 실패 · ")+why);return;}
             warn(QStringLiteral("TXT 내보내기 완료 · 이 OS의 단축키는 포함하지 않습니다."));
         });
-        connect(importFile,&QPushButton::clicked,&dialog,[&]{
-            const auto source=choosePresetFile(&dialog,false);if(source.isEmpty())return;
+        connect(importFile,&QPushButton::clicked,panel,[=]{
+            const auto source=choosePresetFile(dialog,false);if(source.isEmpty())return;
             if(QFileInfo(source).size()>preset::MaxPortableBytes){warn(QStringLiteral("프리셋 파일은 최대 64KiB입니다."));return;}
             const auto file=txt::readFile(source);
             if(!file.ok()){warn(QStringLiteral("파일 읽기 실패 · ")+file.diagnostic);return;}
             const auto imported=preset::decodePortable(file.bytes);
             if(!imported.ok()){warn(QStringLiteral("가져오기 실패 · ")+imported.diagnostic);return;}
             auto n=imported.entry.name;
-            if(observed.catalog.indexOf(n)>=0){
+            if(observed->catalog.indexOf(n)>=0){
                 auto initial=n+QStringLiteral(" (가져옴)");
-                if(!preset::validName(initial)||observed.catalog.indexOf(initial)>=0)initial.clear();
+                if(!preset::validName(initial)||observed->catalog.indexOf(initial)>=0)initial.clear();
                 const auto chosen=name(initial);if(!chosen)return;n=*chosen;
-                if(observed.catalog.indexOf(n)>=0){warn(QStringLiteral("이미 같은 이름이 있습니다. 기존 프리셋은 변경하지 않습니다."));return;}
+                if(observed->catalog.indexOf(n)>=0){warn(QStringLiteral("이미 같은 이름이 있습니다. 기존 프리셋은 변경하지 않습니다."));return;}
             }
-            QMessageBox review(&dialog);review.setObjectName("presetImportReview");review.setTextFormat(Qt::PlainText);
+            QMessageBox review(dialog);review.setObjectName("presetImportReview");review.setTextFormat(Qt::PlainText);
             review.setWindowTitle(QStringLiteral("프리셋 가져오기 확인"));
             review.setIcon(imported.legacy?QMessageBox::Warning:QMessageBox::Question);
             review.setText((imported.legacy?QStringLiteral("기존 v1.2.7 JSON 변환: "):QStringLiteral("신규 TXT 프리셋: "))+n);
@@ -2859,29 +2859,29 @@ private:
             if(!currentSource.ok()||!txt::sameStamp(file.stamp,currentSource.stamp)){
                 warn(QStringLiteral("검토 중 원본 프리셋이 변경되었습니다. 다시 가져오세요."));return;
             }
-            auto next=observed.catalog;
+            auto next=observed->catalog;
             if(!next.add(n,imported.entry.value)){warn(QStringLiteral("중복 이름 또는 저장 한도를 확인하세요."));return;}
             if(commit(next,n))warn(QStringLiteral("가져오기 완료 · 현재 대본에는 적용하지 않았습니다.")+
                 (imported.legacy?QStringLiteral(" 기존 JSON 변환본입니다."):QString()));
         });
-        bool applied=false;
-        connect(apply,&QPushButton::clicked,&dialog,[&]{
-            const auto n=selected();const int index=observed.catalog.indexOf(n);
-            if(index<0||!confirm(QStringLiteral("선택한 프리셋을 현재 대본에 적용할까요? 대본 내용과 기존 개별 강조 서식은 유지합니다.")))return;
+        connect(apply,&QPushButton::clicked,panel,[=]{
+            const auto n=selected();const int index=observed->catalog.indexOf(n);
+            if(index<0||!confirm(QStringLiteral("선택한 프리셋을 현재 대본에 적용할까요? 대본 내용과 기존 개별 강조 서식은 유지합니다. 아직 적용하지 않은 단축키 변경은 버립니다.")))return;
             const auto now=preset::readCatalog(path);
-            if(!now.ok()||!txt::sameStamp(now.stamp,observed.stamp)){observed=now;refresh(n);warn(QStringLiteral("프리셋 목록이 변경되었습니다. 다시 선택하세요."));return;}
+            if(!now.ok()||!txt::sameStamp(now.stamp,observed->stamp)){*observed=now;refresh(n);warn(QStringLiteral("프리셋 목록이 변경되었습니다. 다시 선택하세요."));return;}
             QString why;
-            if(!applyPresetValue(observed.catalog.entries[index].value,why)){warn(why);return;}
-            applied=true;dialog.accept();
+            if(!applyPresetValue(observed->catalog.entries[index].value,why)){warn(why);return;}
+            onApplied();refresh(n);warn(QStringLiteral("선택 프리셋 적용 완료"));
         });
-        connect(reset,&QPushButton::clicked,&dialog,[&]{
-            if(!confirm(QStringLiteral("현재 전체 설정과 단축키를 공장 기본값으로 되돌릴까요? 대본, 개별 서식, 저장 프리셋과 시작 기본 지정은 유지됩니다.")))return;
+        connect(reset,&QPushButton::clicked,panel,[=]{
+            if(!confirm(QStringLiteral("현재 전체 설정과 단축키를 공장 기본값으로 되돌릴까요? 대본, 개별 서식, 저장 프리셋과 시작 기본 지정은 유지됩니다. 아직 적용하지 않은 단축키 변경은 버립니다.")))return;
             QString why;if(!applyPresetValue(factoryPreset(),why)){warn(why);return;}
-            applied=true;dialog.accept();
+            onApplied();refresh(selected());warn(QStringLiteral("공장 기본값 적용 완료"));
         });
-        refresh({});dialog.exec();return applied;
+        refresh({});return panel;
     }
-    void showProductSettings(){
+    bool showProductSettings(int initialPage=0){
+        bool applied=false;
         QScopedValueRollback<bool> settingsGuard(geometrySettingsOpen_,storageSchema_==txt::OutputSchema::Geometry);
         QDialog dialog(this);dialog.setObjectName("productSettingsDialog");dialog.setWindowTitle(QStringLiteral("환경설정"));
         const auto *display=screen();
@@ -2914,12 +2914,16 @@ private:
             .arg(available.width()).arg(available.height()).arg(display->devicePixelRatio(),0,'f',2).arg(display->logicalDotsPerInch(),0,'f',1));
         else dpi->setText(QStringLiteral("운영 화면 배율 정보 없음"));
         screensPage->insertWidget(3,dpi);
-        if(storageSchema_==txt::OutputSchema::Geometry){
-            auto *controls=new GeometryControls(outputGeometry_.value_or(output::Geometry{}),
+        GeometryControls *controls=nullptr;
+        const auto reloadGeometry=[&]{
+            if(storageSchema_!=txt::OutputSchema::Geometry)return;
+            if(controls){screensPage->removeWidget(controls);delete controls;}
+            controls=new GeometryControls(outputGeometry_.value_or(output::Geometry{}),
                 [this](const output::Geometry &value){return setOutputGeometry(value);},
                 [this]{return selectedMonitorRatio();});
             controls->setObjectName("productGeometryControls");screensPage->insertWidget(4,controls);
-        }
+        };
+        reloadGeometry();
         auto *markerHint=new QLabel(QStringLiteral("프리뷰에서는 마커를 항상 표시합니다. 실제 송출 표시 여부는 이 PC에 저장됩니다."));
         markerHint->setWordWrap(true);screensPage->insertWidget(screensPage->count()-1,markerHint);
         auto *showMarkers=new QCheckBox(QStringLiteral("실제 송출 화면 여백에 마커 표시"));showMarkers->setObjectName("showOutputMarkers");showMarkers->setChecked(showOutputMarkers_);
@@ -2927,21 +2931,22 @@ private:
         connect(showMarkers,&QCheckBox::toggled,&dialog,[this,showMarkers](bool show){
             if(!setMarkerVisibility(show)){QSignalBlocker guard(showMarkers);showMarkers->setChecked(showOutputMarkers_);markerMessage(QStringLiteral("마커 표시 설정 저장 실패"));}
         });
-        auto *keys=page(QStringLiteral("재생 · 단축키"),QStringLiteral("운영 단축키와 파일·편집 단축키를 지정합니다. 두 설정의 충돌을 함께 검사합니다."));
-        auto *line=new QPushButton(QStringLiteral("운영 단축키 설정"));line->setObjectName("lineSettings");keys->insertWidget(1,line);connect(line,&QPushButton::clicked,this,[this]{editLineKeys();});
-        auto *edit=new QPushButton(QStringLiteral("파일·편집 단축키 설정"));edit->setObjectName("editKeySettings");keys->insertWidget(2,edit);connect(edit,&QPushButton::clicked,this,[this]{editFileKeys();});
-        auto *presets=page(QStringLiteral("프리셋"),QStringLiteral("현재 설정 저장, 이름 변경, 복제, 삭제 및 시작 기본값을 관리합니다."));
-        auto *manage=new QPushButton(QStringLiteral("사용자 프리셋 관리"));manage->setObjectName("presetManager");presets->insertWidget(1,manage);
-        connect(manage,&QPushButton::clicked,&dialog,[this,&dialog]{if(showPresetManager())dialog.accept();});
+        auto *keys=page(QStringLiteral("재생 · 단축키"),QStringLiteral("운영 및 파일·편집 단축키를 함께 검증합니다. 적용하지 않은 변경은 닫을 때 저장되지 않습니다."));
+        std::function<void()> reloadKeys;
+        keys->insertWidget(keys->count()-1,createKeysPanel(&dialog,reloadKeys));
+        auto *presets=page(QStringLiteral("프리셋"),QStringLiteral("현재 적용된 설정을 저장하고 관리합니다."));
+        presets->insertWidget(presets->count()-1,createPresetPanel(&dialog,[&]{
+            applied=true;reloadGeometry();reloadKeys();
+            const QSignalBlocker guard(showMarkers);showMarkers->setChecked(showOutputMarkers_);
+        }));
         page(QStringLiteral("파일 · 복구"),QStringLiteral("TXT 저장·불러오기와 10초 간격 별도 자동 복구를 지원합니다. 자동 복구는 일반 저장을 대신하지 않습니다."));
         auto *advanced=page(QStringLiteral("고급 · 진단"),QStringLiteral("현재 엔진의 성능 진단을 확인할 수 있습니다."));
-        auto *open=new QPushButton(QStringLiteral("성능 진단 열기"));advanced->insertWidget(1,open);
-        connect(open,&QPushButton::clicked,&dialog,&QDialog::accept);
-        connect(open,&QPushButton::clicked,this,[this]{refreshMetrics();diagnostics_->show();diagnostics_->raise();});
-        auto *notice=new QLabel(QStringLiteral("변경 가능한 설정은 기존 방식대로 즉시 반영됩니다. 닫기는 변경 취소가 아닙니다."));notice->setWordWrap(true);layout->addWidget(notice);
+        advanced->insertWidget(advanced->count()-1,diagnostics_);diagnostics_->show();
+        refreshStatus();refreshMetrics();
+        auto *notice=new QLabel(QStringLiteral("화면 설정과 프리셋 변경은 즉시 반영됩니다. 단축키는 적용 버튼으로 저장합니다."));notice->setWordWrap(true);layout->addWidget(notice);
         auto *close=new QDialogButtonBox(QDialogButtonBox::Close);close->button(QDialogButtonBox::Close)->setText(QStringLiteral("닫기"));layout->addWidget(close);connect(close,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
-        nav->setCurrentRow(0);nav->setFocus(Qt::TabFocusReason);
-        dialog.exec();setFocus();
+        nav->setCurrentRow(std::clamp(initialPage,0,4));nav->setFocus(Qt::TabFocusReason);
+        dialog.exec();diagnostics_->hide();diagnostics_->setParent(this);setFocus();return applied;
     }
     void loadLineKeys(){
         if(isolatedRun())return;
@@ -2980,38 +2985,71 @@ private:
             b->setToolTip(labels[i]+QStringLiteral(" · ")+(key.isEmpty()?QStringLiteral("단축키 미지정"):key));
         }
     }
-    static QFormLayout *keyDialogForm(QDialog &dialog,QVBoxLayout *&root){
-        root=new QVBoxLayout(&dialog);
-        auto *scroll=new QScrollArea(&dialog);scroll->setWidgetResizable(true);scroll->setFrameShape(QFrame::NoFrame);
-        auto *panel=new QWidget;auto *form=new QFormLayout(panel);scroll->setWidget(panel);root->addWidget(scroll,1);
-        const QSize area=dialog.screen()?dialog.screen()->availableGeometry().size():QSize(800,600);
-        dialog.resize(std::min(620,std::max(280,area.width()-60)),std::min(680,std::max(260,area.height()-80)));
-        return form;
-    }
-    void editFileKeys(){
-        QDialog dialog(this);dialog.setObjectName("editKeySettingsDialog");dialog.setWindowTitle(QStringLiteral("파일·편집 단축키 설정"));
-        QVBoxLayout *root=nullptr;auto *form=keyDialogForm(dialog,root);
-        const std::array<QString,size_t(EditAction::Count)> names{QStringLiteral("새 파일"),QStringLiteral("열기"),QStringLiteral("저장"),QStringLiteral("다른 이름 저장"),
+    QWidget *createKeysPanel(QDialog *dialog,std::function<void()> &reloadKeys){
+        auto *panel=new QWidget(dialog);panel->setObjectName("inlineKeysPanel");
+        auto *root=new QVBoxLayout(panel);root->setContentsMargins(0,0,0,0);
+        auto *opGroup=new QGroupBox(QStringLiteral("운영 단축키"),panel);root->addWidget(opGroup);
+        auto *opForm=new QFormLayout(opGroup);opForm->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+        std::array<QKeySequenceEdit*,size_t(OperatorAction::Count)> opEdits{};
+        const std::array<QString,size_t(OperatorAction::Count)> opNames{QStringLiteral("재생/정지"),QStringLiteral("감속 1"),QStringLiteral("가속 1"),QStringLiteral("보호 역방향 감속"),QStringLiteral("처음 이동"),QStringLiteral("송출 시작/종료"),QStringLiteral("전체화면/창모드"),QStringLiteral("송출창 항상 위 ON/OFF"),QStringLiteral("감속 2"),QStringLiteral("가속 2")};
+        for(size_t i=0;i<opEdits.size();++i){
+            opEdits[i]=new QKeySequenceEdit(operatorKeys_.keys[i],panel);opEdits[i]->setMaximumSequenceLength(1);opEdits[i]->setClearButtonEnabled(optionalOperator(i));
+            opEdits[i]->setObjectName(QStringLiteral("operatorKey%1").arg(int(i)));opForm->addRow(opNames[i],opEdits[i]);
+        }
+        std::array<QSpinBox*,2> steps{};
+        for(size_t i=0;i<steps.size();++i){
+            steps[i]=new QSpinBox(panel);steps[i]->setRange(1,100);steps[i]->setValue(operatorKeys_.speedSteps[i]);
+            steps[i]->setObjectName(QStringLiteral("speedStep%1").arg(int(i+1)));opForm->addRow(QStringLiteral("감속·가속 %1 조절량").arg(int(i+1)),steps[i]);
+        }
+        std::array<QKeySequenceEdit*,4> keys{};std::array<QSpinBox*,2> counts{};
+        const std::array<QString,4> names{QStringLiteral("이동 1 — 이전"),QStringLiteral("이동 1 — 다음"),QStringLiteral("이동 2 — 이전"),QStringLiteral("이동 2 — 다음")};
+        for(int i=0;i<4;++i){
+            keys[i]=new QKeySequenceEdit(lineKeys_.keys[i],panel);keys[i]->setMaximumSequenceLength(1);keys[i]->setObjectName(QStringLiteral("lineKey%1").arg(i));opForm->addRow(names[i],keys[i]);
+            if(i%2){counts[i/2]=new QSpinBox(panel);counts[i/2]->setObjectName(QStringLiteral("lineCount%1").arg(i/2+1));counts[i/2]->setRange(1,100);counts[i/2]->setValue(lineKeys_.counts[i/2]);opForm->addRow(QStringLiteral("한 번에 이동할 줄 수"),counts[i/2]);}
+        }
+        auto *notice=new QLabel(QStringLiteral("숫자+Enter 마커 이동 / Esc 마커 취소·송출 종료는 고정입니다. OS 전역 키와의 충돌은 실제 OS에서 확인하세요."),panel);
+        notice->setWordWrap(true);opForm->addRow(notice);
+        auto *opReset=new QPushButton(QStringLiteral("운영 기본값 복원"),panel);opReset->setObjectName("operatorKeysReset");opForm->addRow(opReset);
+        auto *editGroup=new QGroupBox(QStringLiteral("파일 · 편집 단축키"),panel);root->addWidget(editGroup);
+        auto *editForm=new QFormLayout(editGroup);editForm->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+        const std::array<QString,size_t(EditAction::Count)> editNames{QStringLiteral("새 파일"),QStringLiteral("열기"),QStringLiteral("저장"),QStringLiteral("다른 이름 저장"),
             QStringLiteral("찾기"),QStringLiteral("실행 취소"),QStringLiteral("다시 실행"),QStringLiteral("잘라내기"),QStringLiteral("복사"),
             QStringLiteral("일반 붙여넣기"),QStringLiteral("전체 선택"),
             QStringLiteral("굵게"),QStringLiteral("기울임"),QStringLiteral("밑줄"),QStringLiteral("취소선")};
         std::array<QKeySequenceEdit*,size_t(EditAction::Count)> edits{};
         for(size_t i=0;i<edits.size();++i){
-            edits[i]=new QKeySequenceEdit(editKeys_.keys[i],&dialog);edits[i]->setMaximumSequenceLength(1);edits[i]->setClearButtonEnabled(i>=firstFormatAction);edits[i]->setObjectName(QStringLiteral("editKey%1").arg(int(i)));form->addRow(names[i],edits[i]);
+            edits[i]=new QKeySequenceEdit(editKeys_.keys[i],panel);edits[i]->setMaximumSequenceLength(1);edits[i]->setClearButtonEnabled(i>=firstFormatAction);edits[i]->setObjectName(QStringLiteral("editKey%1").arg(int(i)));editForm->addRow(editNames[i],edits[i]);
         }
-        auto *notice=new QLabel(QStringLiteral("대본 입력 보호: Ctrl/Cmd 조합 또는 F키만 허용합니다. 표준 키와 운영 키 충돌을 검사합니다. 편집 변경은 대본 편집창에만 적용됩니다. 서식 단축키는 비워 둘 수 있습니다."),&dialog);
-        notice->setWordWrap(true);form->addRow(notice);
-        auto *reset=new QPushButton(QStringLiteral("기본값 복원"),&dialog);root->addWidget(reset);
-        auto *buttons=new QDialogButtonBox(QDialogButtonBox::Save|QDialogButtonBox::Cancel,&dialog);root->addWidget(buttons);
-        connect(reset,&QPushButton::clicked,&dialog,[&]{EditKeys d;for(size_t i=0;i<edits.size();++i)edits[i]->setKeySequence(d.keys[i]);});
-        connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
-        connect(buttons,&QDialogButtonBox::accepted,&dialog,[&]{
-            EditKeys candidate;for(size_t i=0;i<edits.size();++i)candidate.keys[i]=normalizedShortcut(edits[i]->keySequence());
-            const auto error=allKeyError(operatorKeys_,lineKeys_,candidate);
-            if(!error.isEmpty()){QMessageBox::warning(&dialog,QStringLiteral("단축키 확인"),error);return;}
-            if(!isolatedRun()){QSettings settings;if(!writeEditKeys(settings,operatorKeys_,lineKeys_,candidate)){QMessageBox::warning(&dialog,QStringLiteral("저장 실패"),QStringLiteral("현재 단축키를 유지합니다."));return;}}
-            editKeys_=candidate;updateEditKeys();dialog.accept();
-        });dialog.exec();setFocus();
+        auto *editNotice=new QLabel(QStringLiteral("대본 입력 보호: Ctrl/Cmd 조합 또는 F키만 허용합니다. 표준 키와 운영 키 충돌을 검사합니다. 편집 변경은 대본 편집창에만 적용됩니다. 서식 단축키는 비워 둘 수 있습니다."),panel);
+        editNotice->setWordWrap(true);editForm->addRow(editNotice);
+        auto *editReset=new QPushButton(QStringLiteral("편집 기본값 복원"),panel);editReset->setObjectName("editKeysReset");editForm->addRow(editReset);
+        auto *status=new QLabel(QStringLiteral("단축키는 적용 버튼을 누르면 함께 저장됩니다."),panel);status->setObjectName("inlineKeyStatus");status->setWordWrap(true);root->insertWidget(0,status);
+        auto *apply=new QPushButton(QStringLiteral("단축키 적용"),panel);apply->setObjectName("applyInlineKeys");root->insertWidget(1,apply);
+        const auto fillOperator=[=](const OperatorKeys &o,const LineKeys &l){
+            for(size_t i=0;i<opEdits.size();++i)opEdits[i]->setKeySequence(o.keys[i]);
+            for(int i=0;i<4;++i)keys[i]->setKeySequence(l.keys[i]);
+            for(int i=0;i<2;++i){counts[i]->setValue(l.counts[i]);steps[i]->setValue(o.speedSteps[i]);}
+        };
+        const auto fillEdit=[=](const EditKeys &e){for(size_t i=0;i<edits.size();++i)edits[i]->setKeySequence(e.keys[i]);};
+        reloadKeys=[=]{fillOperator(operatorKeys_,lineKeys_);fillEdit(editKeys_);status->setText(QStringLiteral("현재 적용된 단축키"));};
+        connect(opReset,&QPushButton::clicked,panel,[=]{fillOperator(OperatorKeys{},LineKeys{});});
+        connect(editReset,&QPushButton::clicked,panel,[=]{fillEdit(EditKeys{});});
+        connect(apply,&QPushButton::clicked,panel,[=]{
+            OperatorKeys o;LineKeys c;EditKeys e;
+            for(size_t i=0;i<opEdits.size();++i)o.keys[i]=normalizedShortcut(opEdits[i]->keySequence());
+            for(int i=0;i<4;++i)c.keys[i]=normalizedShortcut(keys[i]->keySequence());
+            for(int i=0;i<2;++i){c.counts[i]=counts[i]->value();o.speedSteps[i]=steps[i]->value();}
+            for(size_t i=0;i<edits.size();++i)e.keys[i]=normalizedShortcut(edits[i]->keySequence());
+            const auto error=allKeyError(o,c,e);
+            if(!error.isEmpty()){status->setText(QStringLiteral("적용하지 않았습니다 · ")+error);return;}
+            const auto single=[](const QKeySequence &k){return (k[0].keyboardModifiers()&~Qt::KeypadModifier)==Qt::NoModifier;};
+            bool risky=single(o.keys[size_t(OperatorAction::Reverse)]);
+            for(const auto &k:c.keys)risky|=single(k);
+            if(risky&&QMessageBox::question(dialog,QStringLiteral("오조작 주의"),QStringLiteral("역재생 또는 줄 이동에 단일 키를 지정하면 방송 중 오조작 위험이 있습니다. 저장할까요?"),QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
+            if(!isolatedRun()){QSettings settings;if(!writePresetPreferences(settings,o,c,e)){status->setText(QStringLiteral("저장 실패 · 현재 단축키를 유지합니다."));return;}}
+            operatorKeys_=o;lineKeys_=c;editKeys_=e;updateKeyHint();updateEditKeys();status->setText(QStringLiteral("운영 및 편집 단축키 적용 완료"));
+        });
+        return panel;
     }
     void updateKeyHint(){
         const auto &o=operatorKeys_;
@@ -3032,46 +3070,6 @@ private:
         if(topmostButton_)topmostButton_->setToolTip(QStringLiteral("송출창 항상 위 · ")+(o.label(OperatorAction::Topmost).isEmpty()?QStringLiteral("단축키 미지정"):o.label(OperatorAction::Topmost)));
         if(fullscreenButton_)fullscreenButton_->setToolTip(o.label(OperatorAction::Fullscreen)+QStringLiteral(" · 송출창 더블클릭"));
         if(auto *button=findChild<QPushButton*>("output"))button->setToolTip(o.label(OperatorAction::Output)+QStringLiteral(" 송출 시작/종료 · Esc 송출 종료"));
-    }
-    void editLineKeys(){
-        QDialog dialog(this);dialog.setObjectName("operatorKeySettingsDialog");dialog.setWindowTitle(QStringLiteral("운영 단축키 설정"));
-        QVBoxLayout *root=nullptr;auto *form=keyDialogForm(dialog,root);
-        std::array<QKeySequenceEdit*,size_t(OperatorAction::Count)> opEdits{};
-        const std::array<QString,size_t(OperatorAction::Count)> opNames{QStringLiteral("재생/정지"),QStringLiteral("감속 1"),QStringLiteral("가속 1"),QStringLiteral("보호 역방향 감속"),QStringLiteral("처음 이동"),QStringLiteral("송출 시작/종료"),QStringLiteral("전체화면/창모드"),QStringLiteral("송출창 항상 위 ON/OFF"),QStringLiteral("감속 2"),QStringLiteral("가속 2")};
-        for(size_t i=0;i<opEdits.size();++i){
-            opEdits[i]=new QKeySequenceEdit(operatorKeys_.keys[i],&dialog);opEdits[i]->setMaximumSequenceLength(1);opEdits[i]->setClearButtonEnabled(optionalOperator(i));
-            opEdits[i]->setObjectName(QStringLiteral("operatorKey%1").arg(int(i)));form->addRow(opNames[i],opEdits[i]);
-        }
-        std::array<QSpinBox*,2> steps{};
-        for(size_t i=0;i<steps.size();++i){
-            steps[i]=new QSpinBox(&dialog);steps[i]->setRange(1,100);steps[i]->setValue(operatorKeys_.speedSteps[i]);
-            steps[i]->setObjectName(QStringLiteral("speedStep%1").arg(int(i+1)));form->addRow(QStringLiteral("감속·가속 %1 조절량").arg(int(i+1)),steps[i]);
-        }
-        std::array<QKeySequenceEdit*,4> keys{};std::array<QSpinBox*,2> counts{};
-        const std::array<QString,4> names{QStringLiteral("이동 1 — 이전"),QStringLiteral("이동 1 — 다음"),QStringLiteral("이동 2 — 이전"),QStringLiteral("이동 2 — 다음")};
-        for(int i=0;i<4;++i){
-            keys[i]=new QKeySequenceEdit(lineKeys_.keys[i],&dialog);keys[i]->setMaximumSequenceLength(1);form->addRow(names[i],keys[i]);
-            if(i%2){counts[i/2]=new QSpinBox(&dialog);counts[i/2]->setRange(1,100);counts[i/2]->setValue(lineKeys_.counts[i/2]);form->addRow(QStringLiteral("한 번에 이동할 줄 수"),counts[i/2]);}
-        }
-        auto *notice=new QLabel(QStringLiteral("숫자+Enter 마커 이동 / Esc 마커 취소·송출 종료는 고정입니다. OS 전역 키와의 충돌은 실제 OS에서 확인하세요."),&dialog);
-        notice->setWordWrap(true);form->addRow(notice);
-        auto *reset=new QPushButton(QStringLiteral("기본값 복원"),&dialog);root->addWidget(reset);
-        auto *buttons=new QDialogButtonBox(QDialogButtonBox::Save|QDialogButtonBox::Cancel,&dialog);root->addWidget(buttons);
-        connect(reset,&QPushButton::clicked,&dialog,[&]{OperatorKeys o;LineKeys d;for(size_t i=0;i<opEdits.size();++i)opEdits[i]->setKeySequence(o.keys[i]);for(int i=0;i<4;++i)keys[i]->setKeySequence(d.keys[i]);for(int i=0;i<2;++i){counts[i]->setValue(d.counts[i]);steps[i]->setValue(o.speedSteps[i]);}});
-        connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
-        connect(buttons,&QDialogButtonBox::accepted,&dialog,[&]{
-            OperatorKeys o;LineKeys c;
-            for(size_t i=0;i<opEdits.size();++i)o.keys[i]=normalizedShortcut(opEdits[i]->keySequence());
-            for(int i=0;i<4;++i)c.keys[i]=normalizedShortcut(keys[i]->keySequence());for(int i=0;i<2;++i){c.counts[i]=counts[i]->value();o.speedSteps[i]=steps[i]->value();}
-            const auto error=allKeyError(o,c,editKeys_);
-            if(!error.isEmpty()){QMessageBox::warning(&dialog,QStringLiteral("단축키 확인"),error);return;}
-            const auto single=[](const QKeySequence &k){return (k[0].keyboardModifiers()&~Qt::KeypadModifier)==Qt::NoModifier;};
-            bool risky=single(o.keys[size_t(OperatorAction::Reverse)]);
-            for(const auto &k:c.keys)risky|=single(k);
-            if(risky&&QMessageBox::question(&dialog,QStringLiteral("오조작 주의"),QStringLiteral("역재생 또는 줄 이동에 단일 키를 지정하면 방송 중 오조작 위험이 있습니다. 저장할까요?"),QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
-            if(!isolatedRun()){QSettings settings;if(!writeOperatorKeys(settings,o,c)){QMessageBox::warning(&dialog,QStringLiteral("저장 실패"),QStringLiteral("단축키 설정을 저장하지 못했습니다. 현재 키는 유지합니다."));return;}}
-            operatorKeys_=o;lineKeys_=c;updateKeyHint();dialog.accept();
-        });dialog.exec();setFocus();
     }
     void goStart(){historyFinalize(history::Boundary::Reset);pendingFollow_=-1;playback_.reset();syncEditorFromPreview();refreshControls();refreshReadingTimes();}
     void moveLines(int n){
@@ -3787,7 +3785,7 @@ private:
     QColor background_=Qt::black;bool toolbarRefreshQueued_=false,visualHistorySignal_=false;
     QCheckBox *followEditorToggle_=nullptr;
     QWidget *findPanel_=nullptr;QLineEdit *findQuery_=nullptr,*findReplacement_=nullptr;QCheckBox *findCase_=nullptr,*findIgnoreBreaks_=nullptr;QLabel *findResult_=nullptr;QTimer findRefresh_;
-    QSplitter *split_=nullptr;QWidget *editorPane_=nullptr,*previewPane_=nullptr;QButtonGroup *viewModes_=nullptr;QDialog *diagnostics_=nullptr;
+    QSplitter *split_=nullptr;QWidget *editorPane_=nullptr,*previewPane_=nullptr;QButtonGroup *viewModes_=nullptr;QWidget *diagnostics_=nullptr;
     QList<int> splitSizes_;int workspaceMode_=0;
     bool showOutputMarkers_=false;
     QString presetPathOverride_,presetSettingsOverride_,presetImportOverride_,presetExportOverride_; // isolated integration fixtures only
@@ -4028,10 +4026,19 @@ int Lab::integration(QTextStream &log){
         check(exactFit(*preview_),"preview live geometry restored after letterbox fixture");
         rect=preview_->canvasRect();
         const QSizeF previewBefore(preview_->width(),preview_->height());
+        bool diagnosticSeen=false,diagnosticPreviewUnchanged=false;
+        QTimer::singleShot(0,this,[&]{
+            auto *d=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            auto *nav=d?d->findChild<QListWidget*>("settingsNavigation"):nullptr;
+            diagnosticSeen=d&&d->objectName()=="productSettingsDialog"&&nav&&nav->currentRow()==4&&d->isAncestorOf(diagnostics_)&&
+                until([&]{return diagnostics_->isVisible()&&metrics_->height()==84&&metrics_->isReadOnly()&&metrics_->verticalScrollBar()->maximum()>0;});
+            diagnosticPreviewUnchanged=QSizeF(preview_->width(),preview_->height())==previewBefore;
+            if(d)d->reject();
+        });
         button("showDiagnostics")->click();
-        check(until([&]{return diagnostics_->isVisible()&&metrics_->height()==84&&metrics_->isReadOnly()&&metrics_->verticalScrollBar()->maximum()>0;}),"diagnostic viewport stays fixed and scrolls full metrics");
-        check(QSizeF(preview_->width(),preview_->height())==previewBefore,"diagnostics detached from preview geometry");
-        diagnostics_->hide();activateWindow();setFocus();
+        check(diagnosticSeen,"diagnostic viewport stays fixed and scrolls full metrics inside advanced settings");
+        check(diagnosticPreviewUnchanged,"diagnostics detached from preview geometry");
+        activateWindow();setFocus();
         check(until([&]{return !diagnostics_->isVisible()&&previewWindow_->isExposed();}),"diagnostic window closes without hiding preview");
         log<<"METRIC diagnostic_height="<<metrics_->height()<<" preview_width="<<preview_->width()<<" preview_height="<<preview_->height()<<"\n";log.flush();
         toggle("enter")->setChecked(true);
@@ -5967,21 +5974,54 @@ int Lab::integration(QTextStream &log){
             auto malformed=encodeOperatorKeys(custom,lines);malformed[0]="";check(!decodeOperatorKeys(malformed,loaded,loadedLines)&&encodeOperatorKeys(loaded,loadedLines)==encodeOperatorKeys(custom,lines),"malformed operator table does not mutate current keys");
             malformed=encodeOperatorKeys(custom,lines);malformed[17]="0";
             check(!decodeOperatorKeys(malformed,loaded,loadedLines)&&encodeOperatorKeys(loaded,loadedLines)==encodeOperatorKeys(custom,lines),"invalid saved speed increment rejected atomically");
-            bool operatorDialogSaved=false;
+            bool operatorDialogSaved=false,inlineConflict=false,inlineNavigation=false,inlineDiscard=false;
+            const auto beforeOps=encodeOperatorKeys(operatorKeys_,lineKeys_),beforeEdit=encodeEditKeys(editKeys_);
+            {QSettings cfg(path,QSettings::IniFormat);cfg.setValue("OutputMarkersV1/visibility","show");cfg.sync();
+             check(writePresetPreferences(cfg,custom,lines,editKeys_)&&cfg.value("OutputMarkersV1/visibility").toString()=="show"&&
+                cfg.value("OperatorKeysV1/table").toStringList()==encodeOperatorKeys(custom,lines)&&cfg.value("EditKeysV1/table").toStringList()==beforeEdit,
+                "combined shortcut persistence leaves marker preference untouched");
+             auto invalid=editKeys_;invalid.keys[0]=custom.keys[0];
+             check(!writePresetPreferences(cfg,custom,lines,invalid)&&cfg.value("EditKeysV1/table").toStringList()==beforeEdit,
+                "combined invalid shortcut persistence leaves both tables unchanged");}
+
             QTimer::singleShot(0,this,[&]{
                 auto *d=qobject_cast<QDialog*>(QApplication::activeModalWidget());
-                if(!d||d->objectName()!="operatorKeySettingsDialog"){if(d)d->reject();return;}
+                if(!d||d->objectName()!="productSettingsDialog"){if(d)d->reject();return;}
                 for(size_t i=0;i<custom.keys.size();++i){
                     auto *e=d->findChild<QKeySequenceEdit*>(QStringLiteral("operatorKey%1").arg(int(i)));if(!e){d->reject();return;}e->setKeySequence(custom.keys[i]);
                 }
                 for(size_t i=0;i<custom.speedSteps.size();++i){
                     auto *step=d->findChild<QSpinBox*>(QStringLiteral("speedStep%1").arg(int(i+1)));if(!step){d->reject();return;}step->setValue(custom.speedSteps[i]);
                 }
-                if(auto *buttons=d->findChild<QDialogButtonBox*>()){operatorDialogSaved=true;buttons->button(QDialogButtonBox::Save)->click();if(d->isVisible())d->reject();}
-                else d->reject();
+                auto *apply=d->findChild<QPushButton*>("applyInlineKeys");
+                auto *nav=d->findChild<QListWidget*>("settingsNavigation");
+                auto *edit=d->findChild<QKeySequenceEdit*>("editKey0");
+                auto *preset=d->findChild<QWidget*>("presetPanel");
+                auto *step=d->findChild<QSpinBox*>("speedStep1");
+                auto *status=d->findChild<QLabel*>("inlineKeyStatus");
+                if(!apply||!nav||!edit||!preset||!step||!status){d->reject();return;}
+                const auto oldEdit=edit->keySequence();
+                edit->setKeySequence(custom.keys[0]);apply->click();
+                inlineConflict=QApplication::activeModalWidget()==d&&status->text().contains(QStringLiteral("적용하지 않았습니다"))&&
+                    encodeOperatorKeys(operatorKeys_,lineKeys_)==beforeOps&&encodeEditKeys(editKeys_)==beforeEdit;
+                edit->setKeySequence(oldEdit);
+                nav->setCurrentRow(2);const bool presetVisible=preset->isVisible()&&!apply->isVisible();
+                nav->setCurrentRow(4);const bool diagVisible=diagnostics_->isVisible()&&d->isAncestorOf(diagnostics_);
+                nav->setCurrentRow(1);
+                inlineNavigation=presetVisible&&diagVisible&&apply->isVisible()&&edit->isVisible()&&step->value()==custom.speedSteps[0]&&QApplication::activeModalWidget()==d;
+                apply->click();operatorDialogSaved=d->isVisible()&&status->text().contains(QStringLiteral("적용 완료"));
+                step->setValue(99);d->reject();
             });
-            editLineKeys();
-            check(operatorDialogSaved&&encodeOperatorKeys(operatorKeys_,lineKeys_)==encodeOperatorKeys(custom,lines),"actual operator settings dialog saves step amounts and keys");
+            showProductSettings(1);
+            check(operatorDialogSaved&&encodeOperatorKeys(operatorKeys_,lineKeys_)==encodeOperatorKeys(custom,lines),"actual inline operator settings saves step amounts and keys");
+            check(inlineConflict&&inlineNavigation,"one settings window exposes both key tables, presets and diagnostics; draft conflict is atomic");
+            QTimer::singleShot(0,this,[&]{
+                auto *d=qobject_cast<QDialog*>(QApplication::activeModalWidget());auto *step=d?d->findChild<QSpinBox*>("speedStep1"):nullptr;
+                inlineDiscard=step&&step->value()==custom.speedSteps[0]&&!diagnostics_->isVisible();
+                if(d)d->reject();
+            });
+            showProductSettings(1);
+            check(inlineDiscard,"unapplied shortcut changes discarded on close and reopened values match applied state");
             check(keyHint_->text().contains(custom.label(OperatorAction::Play))&&keyHint_->text().contains(custom.label(OperatorAction::Output)),"live diagnostic shortcut labels");
             setWorkspaceMode(0);editor_->setPlainText(QStringLiteral("첫 줄\n둘째 줄\n셋째 줄\n넷째 줄"));
             check(waitLayout(),"custom shortcut fixture ready");
@@ -6067,14 +6107,14 @@ int Lab::integration(QTextStream &log){
             bool editDialogSaved=false;
             QTimer::singleShot(0,this,[&]{
                 auto *d=qobject_cast<QDialog*>(QApplication::activeModalWidget());
-                if(!d||d->objectName()!="editKeySettingsDialog"){if(d)d->reject();return;}
+                if(!d||d->objectName()!="productSettingsDialog"){if(d)d->reject();return;}
                 for(size_t i=0;i<custom.keys.size();++i){
                     auto *e=d->findChild<QKeySequenceEdit*>(QStringLiteral("editKey%1").arg(int(i)));if(!e){d->reject();return;}e->setKeySequence(custom.keys[i]);
                 }
-                if(auto *buttons=d->findChild<QDialogButtonBox*>()){editDialogSaved=true;buttons->button(QDialogButtonBox::Save)->click();if(d->isVisible())d->reject();}
+                if(auto *apply=d->findChild<QPushButton*>("applyInlineKeys")){editDialogSaved=apply->isVisible();apply->click();if(d->isVisible())d->reject();}
                 else d->reject();
             });
-            editFileKeys();check(editDialogSaved&&encodeEditKeys(editKeys_)==encodeEditKeys(custom),"actual file/edit dialog saves formatting shortcut remaps");
+            showProductSettings(1);check(editDialogSaved&&encodeEditKeys(editKeys_)==encodeEditKeys(custom),"actual file/edit dialog saves formatting shortcut remaps");
             check(findChild<QAction*>("fileSave")->shortcut()==custom.keys[size_t(EditAction::Save)]&&findKey_->key()==custom.keys[size_t(EditAction::Find)],"actual menu and find shortcut bindings updated");
             setWorkspaceMode(0);findPanel_->hide();editor_->setPlainText(QStringLiteral("ABC"));
             editor_->moveCursor(QTextCursor::End);editor_->insertPlainText(QStringLiteral("DEF"));
@@ -6168,7 +6208,7 @@ int Lab::integration(QTextStream &log){
             bool seen=false,created=false,defaulted=false,renamed=false,duplicated=false;
             QTimer::singleShot(0,this,[&]{
                 auto *d=qobject_cast<QDialog*>(QApplication::activeModalWidget());
-                if(!d||d->objectName()!="presetManagerDialog"){if(d)d->reject();return;}
+                if(!d||d->objectName()!="productSettingsDialog"){if(d)d->reject();return;}
                 auto *list=d->findChild<QComboBox*>("presetList");auto *save=d->findChild<QPushButton*>("presetSave");
                 auto *def=d->findChild<QPushButton*>("presetDefault");auto *rename=d->findChild<QPushButton*>("presetRename");
                 auto *copy=d->findChild<QPushButton*>("presetDuplicate");
@@ -6187,7 +6227,7 @@ int Lab::integration(QTextStream &log){
                     enterName(copy,QStringLiteral("복제"));state=preset::readCatalog(presetPathOverride_);duplicated=state.catalog.entries.size()==2&&state.catalog.entries[1].value.json()==captured.json();}
                 d->reject();
             });
-            showPresetManager();
+            showProductSettings(2);
             check(seen&&created&&defaulted&&renamed&&duplicated,"actual preset manager saves renames duplicates and assigns default");
             check(editor_->toPlainText()==beforeText&&editor_->textCursor().anchor()==sel.anchor()&&editor_->textCursor().position()==sel.position()&&
                 cleanDigest_==beforeDigest&&recoveryRevision_==beforeRevision&&editor_->document()->isModified()==beforeModified&&
@@ -6217,19 +6257,32 @@ int Lab::integration(QTextStream &log){
             check(startOutput()&&renderReady()&&!applyPresetValue(target,why)&&scriptDigest()==oldDigest,"active output preset apply refused");
             stopOutputImmediately();check(!output_||!output_->isVisible(),"preset guard output closed");
             auto next=catalog.catalog;check(next.add("Apply fixture",target)&&preset::writeCatalog(catalog,next).ok(),"save target for actual apply dialog");
-            bool applyClicked=false;
+            bool applyClicked=false,inlinePresetRefresh=false;
             QTimer::singleShot(0,this,[&]{
                 auto *d=qobject_cast<QDialog*>(QApplication::activeModalWidget());
-                if(!d||d->objectName()!="presetManagerDialog"){if(d)d->reject();return;}
+                if(!d||d->objectName()!="productSettingsDialog"){if(d)d->reject();return;}
                 auto *list=d->findChild<QComboBox*>("presetList");auto *apply=d->findChild<QPushButton*>("presetApply");
                 if(!list||!apply){d->reject();return;}
                 list->setCurrentIndex(list->findData("Apply fixture"));
                 if(!apply->isEnabled()){d->reject();return;}
                 QTimer::singleShot(0,d,[]{if(auto *confirm=qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))confirm->button(QMessageBox::Yes)->click();});
-                apply->click();applyClicked=true;if(d->isVisible())d->reject();
+                apply->click();applyClicked=true;
+                if(d->isVisible()){
+                    auto *nav=d->findChild<QListWidget*>("settingsNavigation");
+                    auto *step=d->findChild<QSpinBox*>("speedStep1");
+                    auto *marker=d->findChild<QCheckBox*>("showOutputMarkers");
+                    auto *geometry=d->findChild<QLabel*>("geometryEffective");
+                    auto *status=d->findChild<QLabel*>("presetStatus");
+                    inlinePresetRefresh=nav&&nav->currentRow()==2&&step&&step->value()==targetOps.speedSteps[0]&&marker&&marker->isChecked()==target.environment.showMarkers&&
+                        geometry&&outputGeometry_&&geometry->text().contains(QString::number(outputGeometry_->canvasHeight))&&status&&status->text().contains(QStringLiteral("적용 완료"));
+                    if(nav){nav->setCurrentRow(1);inlinePresetRefresh=inlinePresetRefresh&&step&&step->isVisible();}
+                    d->reject();
+                }
             });
-            const bool applied=showPresetManager();
+            const bool applied=showProductSettings(2);
             check(applied&&applyClicked&&waitLayout(),"actual preset apply button confirms and publishes");
+            check(inlinePresetRefresh,"preset apply retains settings window and refreshes geometry, markers and shortcut fields");
+            log<<"UI_SETTINGS_INLINE_PASS keys=1 conflict=1 navigation=1 discard=1 presets=1 refresh=1 diagnostics=1\n";log.flush();
             check(editor_->document()==docIdentity&&editor_->toPlainText()==beforeText&&editor_->textCursor().anchor()==sel.anchor()&&editor_->textCursor().position()==sel.position()&&
                 activeFile_&&beforeFile&&txt::sameStamp(*activeFile_,*beforeFile)&&cleanDigest_==beforeDigest&&dirtyCurrent()&&
                 txt::readFile(sourcePath).bytes==savedSource.bytes,"apply preserves live text selection bound file and original bytes");
@@ -6257,7 +6310,7 @@ int Lab::integration(QTextStream &log){
             bool exportClicked=false,duplicateRefused=false,sourceRefused=false;
             QTimer::singleShot(0,this,[&]{
                 auto *d=qobject_cast<QDialog*>(QApplication::activeModalWidget());
-                if(!d||d->objectName()!="presetManagerDialog"){if(d)d->reject();return;}
+                if(!d||d->objectName()!="productSettingsDialog"){if(d)d->reject();return;}
                 auto *list=d->findChild<QComboBox*>("presetList");auto *button=d->findChild<QPushButton*>("presetExport");auto *status=d->findChild<QLabel*>("presetStatus");
                 if(!list||!button||!status){d->reject();return;}
                 list->setCurrentIndex(list->findData("Apply fixture"));
@@ -6269,7 +6322,7 @@ int Lab::integration(QTextStream &log){
                 sourceRefused=status->text().contains(QStringLiteral("내보내기 실패"))&&txt::readFile(sourcePath).bytes==savedSource.bytes;
                 d->reject();
             });
-            check(!showPresetManager()&&exportClicked&&duplicateRefused&&sourceRefused,"actual export button creates new TXT and refuses existing files");
+            check(!showProductSettings(2)&&exportClicked&&duplicateRefused&&sourceRefused,"actual export button creates new TXT and refuses existing files");
             const auto exchange=txt::readFile(exchangeFile);const auto exportedPreset=preset::decodePortable(exchange.bytes);
             auto portableTarget=target;portableTarget.localShortcuts={};
             check(exchange.ok()&&exportedPreset.ok()&&exportedPreset.entry.name=="Apply fixture"&&
@@ -6278,7 +6331,7 @@ int Lab::integration(QTextStream &log){
             bool importReview=false,importClicked=false;
             QTimer::singleShot(0,this,[&]{
                 auto *d=qobject_cast<QDialog*>(QApplication::activeModalWidget());
-                if(!d||d->objectName()!="presetManagerDialog"){if(d)d->reject();return;}
+                if(!d||d->objectName()!="productSettingsDialog"){if(d)d->reject();return;}
                 auto *button=d->findChild<QPushButton*>("presetImport");auto *status=d->findChild<QLabel*>("presetStatus");
                 if(!button||!status||!button->isEnabled()){d->reject();return;}
                 QTimer::singleShot(0,d,[&,d]{
@@ -6290,7 +6343,7 @@ int Lab::integration(QTextStream &log){
                 });
                 button->click();importClicked=status->text().contains(QStringLiteral("가져오기 완료"));d->reject();
             });
-            check(!showPresetManager()&&importClicked&&importReview,"actual import button requires a new duplicate name and review");
+            check(!showProductSettings(2)&&importClicked&&importReview,"actual import button requires a new duplicate name and review");
             auto exchangeAfter=preset::readCatalog(presetPathOverride_);
             const int importedIndex=exchangeAfter.catalog.indexOf("Imported fixture");
             check(exchangeAfter.ok()&&importedIndex>=0&&exchangeAfter.catalog.entries.size()==exchangeBefore.catalog.entries.size()+1&&
@@ -6304,7 +6357,7 @@ int Lab::integration(QTextStream &log){
             bool legacyReviewed=false,legacyCancelled=false,legacyImported=false;
             QTimer::singleShot(0,this,[&]{
                 auto *d=qobject_cast<QDialog*>(QApplication::activeModalWidget());
-                if(!d||d->objectName()!="presetManagerDialog"){if(d)d->reject();return;}
+                if(!d||d->objectName()!="productSettingsDialog"){if(d)d->reject();return;}
                 auto *button=d->findChild<QPushButton*>("presetImport");auto *status=d->findChild<QLabel*>("presetStatus");
                 if(!button||!status||!button->isEnabled()){d->reject();return;}
                 QTimer::singleShot(0,d,[&]{if(auto *review=qobject_cast<QMessageBox*>(QApplication::activeModalWidget())){
@@ -6314,7 +6367,7 @@ int Lab::integration(QTextStream &log){
                 QTimer::singleShot(0,d,[]{if(auto *review=qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))review->button(QMessageBox::Yes)->click();});
                 button->click();legacyImported=status->text().contains(QStringLiteral("가져오기 완료"));d->reject();
             });
-            check(!showPresetManager()&&legacyReviewed&&legacyCancelled&&legacyImported,"legacy import shows warnings, cancel preserves catalog, confirm imports");
+            check(!showProductSettings(2)&&legacyReviewed&&legacyCancelled&&legacyImported,"legacy import shows warnings, cancel preserves catalog, confirm imports");
             const auto legacyCatalog=preset::readCatalog(presetPathOverride_);const int legacyIndex=legacyCatalog.catalog.indexOf("Legacy fixture");
             check(legacyCatalog.ok()&&legacyIndex>=0&&legacyCatalog.catalog.entries[legacyIndex].value.environment.speed==0&&
                 legacyCatalog.catalog.entries[legacyIndex].value.localShortcuts.isEmpty()&&legacyCatalog.catalog.defaultName==exchangeBefore.catalog.defaultName&&
@@ -6324,11 +6377,11 @@ int Lab::integration(QTextStream &log){
             presetImportOverride_=badPath;bool badRefused=false;
             QTimer::singleShot(0,this,[&]{
                 auto *d=qobject_cast<QDialog*>(QApplication::activeModalWidget());
-                if(!d||d->objectName()!="presetManagerDialog"){if(d)d->reject();return;}
+                if(!d||d->objectName()!="productSettingsDialog"){if(d)d->reject();return;}
                 auto *button=d->findChild<QPushButton*>("presetImport");auto *status=d->findChild<QLabel*>("presetStatus");
                 if(button&&status){button->click();badRefused=status->text().contains(QStringLiteral("가져오기 실패"));}d->reject();
             });
-            check(!showPresetManager()&&badRefused&&txt::sameStamp(legacyCatalog.stamp,preset::readCatalog(presetPathOverride_).stamp),"invalid imported file cannot change catalog");
+            check(!showProductSettings(2)&&badRefused&&txt::sameStamp(legacyCatalog.stamp,preset::readCatalog(presetPathOverride_).stamp),"invalid imported file cannot change catalog");
             check(capturePreset(current,why)&&current.json()==exchangeSettings&&scriptDigest()==exchangeDigest&&cleanDigest_==exchangeClean&&
                 recoveryRevision_==exchangeRevision&&playback_.position()==exchangePosition&&editor_->document()->availableUndoSteps()==exchangeUndo&&
                 editor_->textCursor().anchor()==exchangeCursor.anchor()&&editor_->textCursor().position()==exchangeCursor.position()&&
@@ -6341,12 +6394,12 @@ int Lab::integration(QTextStream &log){
             bool resetClicked=false;
             QTimer::singleShot(0,this,[&]{
                 auto *d=qobject_cast<QDialog*>(QApplication::activeModalWidget());
-                if(!d||d->objectName()!="presetManagerDialog"){if(d)d->reject();return;}
+                if(!d||d->objectName()!="productSettingsDialog"){if(d)d->reject();return;}
                 auto *reset=d->findChild<QPushButton*>("presetFactoryReset");if(!reset){d->reject();return;}
                 QTimer::singleShot(0,d,[]{if(auto *confirm=qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))confirm->button(QMessageBox::Yes)->click();});
                 reset->click();resetClicked=true;if(d->isVisible())d->reject();
             });
-            check(showPresetManager()&&resetClicked&&waitLayout(),"actual confirmed factory reset");
+            check(showProductSettings(2)&&resetClicked&&waitLayout(),"actual confirmed factory reset");
             check(capturePreset(current,why)&&current.json()==factoryPreset().json()&&editor_->toPlainText()==beforeText&&
                 fmtAt(0).foreground().color()==QColor("#FF3333")&&activeFile_&&txt::sameStamp(*activeFile_,*beforeFile)&&
                 txt::sameStamp(beforeReset.stamp,preset::readCatalog(presetPathOverride_).stamp),"factory reset keeps text local styles file and entire catalog/default");
