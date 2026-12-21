@@ -19,14 +19,14 @@ foreach ($dir in @('tls','networkinformation','sqldrivers','multimedia','positio
 Get-ChildItem $stage -Filter '*.dll' -File | ForEach-Object {
   if ($_.Name -notmatch '^Qt6[A-Za-z0-9]+\.dll$') { throw "Unexpected third-party runtime: $($_.Name)" }
 }
-if ((Get-Item $exe).VersionInfo.ProductVersion -ne '0.5.77') { throw "Windows version mismatch" }
+if ((Get-Item $exe).VersionInfo.ProductVersion -ne '0.5.78') { throw "Windows version mismatch" }
 Copy-Item 'native/packaging/README_TEST.txt' $stage
 Copy-Item 'native/packaging/THIRD_PARTY_NOTICES.txt' $stage
 Copy-Item 'qt-notices' (Join-Path $stage 'QT_NOTICES') -Recurse
 Set-Content -Path (Join-Path $stage 'qt.conf') -Encoding ascii -Value @('[Paths]','Prefix=.','Plugins=.')
 python native/packaging/package_checks.py manifest $stage windows-x64 $env:GITHUB_SHA; Check
 python native/packaging/package_checks.py verify $stage; Check
-$zip=Join-Path $out 'StudioPrompter-EngineLab-0.5.77-windows-x64.zip'
+$zip=Join-Path $out 'StudioPrompter-EngineLab-0.5.78-windows-x64.zip'
 Compress-Archive -Path "$stage\*" -DestinationPath $zip -CompressionLevel Optimal
 Expand-Archive -Path $zip -DestinationPath $verify
 python native/packaging/package_checks.py verify $verify; Check
@@ -42,6 +42,8 @@ if (-not $p.WaitForExit(240000)) { $p.Kill(); throw 'Package launch timeout' }
 if (Test-Path $report) { Get-Content $report }
 if ($p.ExitCode -ne 0) { throw "Package launch failed: $($p.ExitCode)" }
 if (!(Test-Path $report) -or !(Select-String -Path $report -Pattern "^INTEGRATION_PASS checks=" -Quiet)) { throw "Missing integration PASS" }
+if (!(Select-String -Path $report -Pattern '^UI_FORMAT_BUTTONS_PASS checkable=7 icons=5$' -Quiet)) { throw "Missing format button PASS" }
+if (!(Select-String -Path $report -Pattern '^UI_COLOR_PICKER_PASS drag=1 favorite_drop=1 invalid_outside=1 ' -Quiet)) { throw "Missing favorite drag PASS" }
 Write-Host "PACKAGE_INTEGRATION_PASS"
 
 # Separate isolated packaged processes exercise Qt fractional scale.

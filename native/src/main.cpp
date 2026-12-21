@@ -118,6 +118,7 @@
 #include <QEventLoop>
 #include <QSGRendererInterface>
 #include <QPainter>
+#include <QPainterPath>
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -655,6 +656,50 @@ private:
         const int v=int(std::lround(255*(1-std::clamp((pos.y()-a.top())/std::max(1,a.height()-1),0.0,1.0))));if(changed)changed(s,v);}
     int h_=0,s_=0,v_=255;
 };
+// In-dialog drag: the pressed sample owns the mouse until release. No
+// system clipboard, external drop payload, or event-loop nesting is needed.
+class ColorSample final : public QLabel {
+public:
+    bool draggable=false;
+    std::function<void(QPoint)> moved;
+    std::function<void(QPoint)> dropped;
+    std::function<void()> cancelled;
+    QColor color;
+protected:
+    void mousePressEvent(QMouseEvent *e)override{
+        if(e->button()!=Qt::LeftButton||!draggable){QLabel::mousePressEvent(e);return;}
+        pressed_=true;dragging_=false;start_=e->globalPosition().toPoint();e->accept();
+    }
+    void mouseMoveEvent(QMouseEvent *e)override{
+        if(!pressed_||!(e->buttons()&Qt::LeftButton)){QLabel::mouseMoveEvent(e);return;}
+        const auto pos=e->globalPosition().toPoint();
+        if(!dragging_&&(pos-start_).manhattanLength()>=QApplication::startDragDistance()){
+            dragging_=true;
+            QPixmap swatch(26,26);swatch.fill(Qt::transparent);
+            QPainter painter(&swatch);painter.fillRect(1,1,24,24,color);
+            painter.setPen(QColor("#e8e9ec"));painter.drawRect(1,1,23,23);painter.end();
+            setCursor(QCursor(swatch,13,13));
+        }
+        if(dragging_&&moved)moved(pos);e->accept();
+    }
+    void mouseReleaseEvent(QMouseEvent *e)override{
+        if(e->button()!=Qt::LeftButton||!pressed_){QLabel::mouseReleaseEvent(e);return;}
+        const bool commit=dragging_&&draggable;pressed_=false;dragging_=false;
+        setCursor(draggable?Qt::OpenHandCursor:Qt::ArrowCursor);
+        if(commit&&dropped)dropped(e->globalPosition().toPoint());
+        if(cancelled)cancelled();e->accept();
+    }
+    bool event(QEvent *e)override{
+        if((e->type()==QEvent::UngrabMouse||e->type()==QEvent::Hide)&&pressed_){
+            pressed_=false;dragging_=false;setCursor(draggable?Qt::OpenHandCursor:Qt::ArrowCursor);
+            if(cancelled)cancelled();
+        }
+        return QLabel::event(e);
+    }
+private:
+    QPoint start_;
+    bool pressed_=false,dragging_=false;
+};
 class ProductColorDialog final : public QDialog {
 public:
     ProductColorDialog(QWidget *parent,QString title,QColor initial,FavoriteColors favorites,int first,int count):QDialog(parent),colors_(favorites),first_(first),count_(count){
@@ -663,16 +708,21 @@ public:
         auto *hueRow=new QHBoxLayout;hueRow->addWidget(new QLabel(QStringLiteral("색상")));hue_=new QSlider(Qt::Horizontal);hue_->setObjectName("colorHue");hue_->setAccessibleName(QStringLiteral("색상"));
         hue_->setRange(0,359);hue_->setStyleSheet("QSlider::groove:horizontal{height:12px;border-radius:5px;background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #ff0000,stop:0.167 #ffff00,stop:0.333 #00ff00,stop:0.5 #00ffff,stop:0.667 #0000ff,stop:0.833 #ff00ff,stop:1 #ff0000);} QSlider::handle:horizontal{background:#eeeeee;width:12px;margin:-3px 0;border:1px solid #555;border-radius:4px;}");hueRow->addWidget(hue_,1);root->addLayout(hueRow);
         auto *hexRow=new QHBoxLayout;hexRow->addWidget(new QLabel("HEX"));hex_=new QLineEdit;hex_->setObjectName("colorHex");hex_->setAccessibleName(QStringLiteral("HEX 색상 코드"));hex_->setMaxLength(7);hexRow->addWidget(hex_,1);
-        sample_=new QLabel;sample_->setFixedSize(52,28);sample_->setAccessibleName(QStringLiteral("선택 색상 미리보기"));hexRow->addWidget(sample_);root->addLayout(hexRow);
+        sample_=new ColorSample;sample_->setObjectName("colorSample");sample_->setFixedSize(52,28);
+        sample_->setAccessibleName(count_?QStringLiteral("선택 색상 · 즐겨찾기로 끌어서 등록"):QStringLiteral("선택 색상 미리보기"));
+        if(count_)sample_->setToolTip(QStringLiteral("이 색상을 아래 즐겨찾기 칸으로 끌어 놓으세요."));
+        hexRow->addWidget(sample_);root->addLayout(hexRow);
         if(count_){
-            auto *favoriteRow=new QHBoxLayout;root->addWidget(new QLabel(QStringLiteral("즐겨찾기 · 클릭하여 색상 선택")));
+            auto *favoriteRow=new QHBoxLayout;root->addWidget(new QLabel(QStringLiteral("즐겨찾기 · 클릭하여 선택 / 끌어서 등록")));
             for(int i=0;i<count_;++i){auto *b=new QPushButton;b->setObjectName(QString("pickerFavorite%1").arg(i));slotButtons_.push_back(b);favoriteRow->addWidget(b);
                 connect(b,&QPushButton::clicked,this,[this,i]{setColor(colors_[size_t(first_+i)]);});}
             favoriteRow->addStretch();root->addLayout(favoriteRow);
-            auto *assignRow=new QHBoxLayout;auto *slot=new QComboBox;slot->setObjectName("favoriteSlot");slot->setAccessibleName(QStringLiteral("즐겨찾기 지정 위치"));
-            for(int i=0;i<count_;++i)slot->addItem(QStringLiteral("즐겨찾기 %1").arg(i+1));assignRow->addWidget(slot,1);
-            assign_=new QPushButton(QStringLiteral("현재 색상 지정"));assign_->setObjectName("assignFavorite");assignRow->addWidget(assign_);root->addLayout(assignRow);
-            connect(assign_,&QPushButton::clicked,this,[this,slot]{if(!validHex())return;colors_[size_t(first_+slot->currentIndex())]=color_;refreshSlots();});
+            sample_->moved=[this](QPoint pos){highlightSlot(slotAt(pos));};
+            sample_->dropped=[this](QPoint pos){
+                const int i=slotAt(pos);
+                if(i>=0&&validHex()){colors_[size_t(first_+i)]=color_;refreshSlots();}
+            };
+            sample_->cancelled=[this]{highlightSlot(-1);};
         }
         auto *buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);ok_=buttons->button(QDialogButtonBox::Ok);ok_->setText(QStringLiteral("적용"));ok_->setObjectName("colorApply");
         buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("취소"));buttons->button(QDialogButtonBox::Cancel)->setObjectName("colorCancel");root->addWidget(buttons);
@@ -686,7 +736,20 @@ public:
     const FavoriteColors &favorites()const{return colors_;}
 private:
     bool validHex()const{return pickerHex(hex_->text()).isValid();}
-    void refreshValidity(){const bool good=validHex();ok_->setEnabled(good);if(assign_)assign_->setEnabled(good);}
+    void refreshValidity(){
+        const bool good=validHex();ok_->setEnabled(good);
+        sample_->draggable=count_>0&&good;sample_->color=color_;
+        sample_->setCursor(sample_->draggable?Qt::OpenHandCursor:Qt::ArrowCursor);
+    }
+    int slotAt(QPoint global)const{
+        for(int i=0;i<count_;++i){const auto *slot=slotButtons_[size_t(i)];
+            if(slot->isVisible()&&slot->rect().contains(slot->mapFromGlobal(global)))return i;}
+        return -1;
+    }
+    void highlightSlot(int i){
+        if(hovered_==i)return;hovered_=i;refreshSlots();
+        if(i>=0)slotButtons_[size_t(i)]->setStyleSheet("padding:2px;border:2px solid #83b8ec;");
+    }
     void setHSV(int s,int v){s_=s;v_=v;color_=QColor::fromHsv(h_,s_,v_);refresh(true);}
     void setColor(QColor c,bool updateHex=true){c.setAlpha(255);color_=c;if(c.hsvHue()>=0)h_=c.hsvHue();s_=c.hsvSaturation();v_=c.value();refresh(updateHex);}
     void refresh(bool updateHex){
@@ -696,8 +759,25 @@ private:
     }
     void refreshSlots(){for(int i=0;i<count_;++i)paletteSwatch(slotButtons_[size_t(i)],colors_[size_t(first_+i)],QStringLiteral("즐겨찾기 %1").arg(i+1));}
     FavoriteColors colors_;int first_,count_,h_=0,s_=0,v_=255;QColor color_;ColorField *field_=nullptr;QSlider *hue_=nullptr;QLineEdit *hex_=nullptr;
-    QLabel *sample_=nullptr;QPushButton *ok_=nullptr,*assign_=nullptr;std::vector<QPushButton*> slotButtons_;
+    ColorSample *sample_=nullptr;QPushButton *ok_=nullptr;std::vector<QPushButton*> slotButtons_;int hovered_=-1;
 };
+enum class EditorIcon { Undo, Redo, Left, Center, Right };
+static QIcon editorIcon(EditorIcon kind){
+    QPixmap pix(40,40);pix.setDevicePixelRatio(2);pix.fill(Qt::transparent);
+    QPainter p(&pix);p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(QPen(QColor("#e8e9ec"),1.6,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+    if(kind==EditorIcon::Undo||kind==EditorIcon::Redo){
+        if(kind==EditorIcon::Redo){p.translate(20,0);p.scale(-1,1);}
+        QPainterPath path;path.moveTo(3,7);path.lineTo(11,7);path.cubicTo(19,7,19,17,11,17);
+        p.drawPath(path);p.drawLine(QPointF(3,7),QPointF(7.5,2.5));p.drawLine(QPointF(3,7),QPointF(7.5,11.5));
+    }else{
+        for(int i=0;i<4;++i){const int length=i%2?10:14;
+            const int x=kind==EditorIcon::Left?3:kind==EditorIcon::Right?17-length:10-length/2;
+            p.drawLine(QPointF(x,4+i*4),QPointF(x+length,4+i*4));
+        }
+    }
+    p.end();return QIcon(pix);
+}
 class Lab final : public QWidget {
     enum class HistoryAction { Read, Append, Erase };
     struct HistoryTask {
@@ -710,7 +790,7 @@ class Lab final : public QWidget {
 public:
     explicit Lab(txt::OutputSchema schema=txt::OutputSchema::Geometry):storageSchema_(schema){
         if(schema==txt::OutputSchema::Geometry)outputGeometry_=output::Geometry{};
-        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.77"));resize(1280,760);
+        setWindowTitle(QStringLiteral("Studio Prompter PRO 2.0 — 개발용 v0.5.78"));resize(1280,760);
         setMinimumSize(960,540);
         auto *main=new QVBoxLayout(this);main->setContentsMargins(12,10,12,10);main->setSpacing(7);
         auto *headerBar=new QWidget(this);headerBar->setObjectName("productHeader");
@@ -745,7 +825,7 @@ public:
         auto *redoButton=new QPushButton(QStringLiteral("↷"));redoButton->setObjectName("redoEdit");redoButton->setToolTip(QStringLiteral("다시 실행 · Ctrl/Cmd+Shift+Z"));redoButton->setAccessibleName(QStringLiteral("다시 실행"));redoButton->setEnabled(false);top->addWidget(redoButton);
         auto *font=new QFontComboBox;font->setObjectName("font");font->setMinimumWidth(112);font->setMaximumWidth(210);font->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);top->addWidget(font,1);
         auto *size=new QSpinBox;size->setObjectName("size");size->setRange(12,160);size->setValue(45);top->addWidget(new QLabel(QStringLiteral("크기")));top->addWidget(size);
-        auto *bold=new QCheckBox(QStringLiteral("굵게"));bold->setObjectName("bold");top->addWidget(bold);
+        auto *bold=new QPushButton(QStringLiteral("굵게"));bold->setObjectName("bold");top->addWidget(bold);
         auto *color=new QPushButton(QStringLiteral("글자색"));color->setObjectName("color");top->addWidget(color);
         auto *geometryRow=new QHBoxLayout;geometryRow->setSpacing(4);formatRows->addLayout(geometryRow);
         auto *spacing=new QDoubleSpinBox;spacing->setObjectName("spacing");spacing->setRange(-10,40);spacing->setSingleStep(.5);geometryRow->addWidget(new QLabel(QStringLiteral("자간")));geometryRow->addWidget(spacing);
@@ -757,9 +837,9 @@ public:
         auto *actionBar=new QWidget(this);actionBar->setObjectName("colorActionToolbar");
         auto *actionRows=new QVBoxLayout(actionBar);actionRows->setContentsMargins(8,4,8,4);actionRows->setSpacing(3);
         auto *extra=new QHBoxLayout;extra->setSpacing(5);actionRows->addLayout(extra);
-        auto *italic=new QCheckBox(QStringLiteral("기울임"));italic->setObjectName("italic");extra->addWidget(italic);
-        auto *underline=new QCheckBox(QStringLiteral("밑줄"));underline->setObjectName("underline");extra->addWidget(underline);
-        auto *strike=new QCheckBox(QStringLiteral("취소선"));strike->setObjectName("strike");extra->addWidget(strike);
+        auto *italic=new QPushButton(QStringLiteral("기울임"));italic->setObjectName("italic");extra->addWidget(italic);
+        auto *underline=new QPushButton(QStringLiteral("밑줄"));underline->setObjectName("underline");extra->addWidget(underline);
+        auto *strike=new QPushButton(QStringLiteral("취소선"));strike->setObjectName("strike");extra->addWidget(strike);
         auto *shade=new QPushButton(QStringLiteral("글자 음영"));shade->setObjectName("shade");extra->addWidget(shade);
         auto *clearShade=new QPushButton(QStringLiteral("음영 없음"));clearShade->setObjectName("clearShade");extra->addWidget(clearShade);
         auto *background=new QPushButton(QStringLiteral("프롬프터 배경"));background->setObjectName("background");extra->addWidget(background);
@@ -776,7 +856,11 @@ public:
         int decorationIndex=top->indexOf(bold)+1;
         for(auto *decoration:{italic,underline,strike}){extra->removeWidget(decoration);top->insertWidget(decorationIndex++,decoration);}
         top->removeWidget(color);extra->insertWidget(0,color);
-        auto compactDecoration=[](QCheckBox *b,const QString &glyph,const QString &name){b->setText(glyph);b->setAccessibleName(name);b->setToolTip(name);};
+        auto compactDecoration=[](QPushButton *b,const QString &glyph,const QString &name){
+            b->setCheckable(true);b->setAutoDefault(false);b->setText(glyph);b->setAccessibleName(name);b->setToolTip(name);
+            QFont f=b->font();f.setBold(glyph=="B");f.setItalic(glyph=="I");f.setUnderline(glyph=="U");f.setStrikeOut(glyph=="S");b->setFont(f);
+            b->setFixedWidth(34);b->setSizePolicy(QSizePolicy::Fixed,QSizePolicy::Fixed);
+        };
         compactDecoration(bold,QStringLiteral("B"),QStringLiteral("굵게"));
         compactDecoration(italic,QStringLiteral("I"),QStringLiteral("기울임"));
         compactDecoration(underline,QStringLiteral("U"),QStringLiteral("밑줄"));
@@ -811,8 +895,11 @@ public:
             b->setSizePolicy(QSizePolicy::Maximum,QSizePolicy::Fixed);
         for(auto *w:{spacing,row,blank})w->setSizePolicy(QSizePolicy::Maximum,QSizePolicy::Fixed);
         size->setSizePolicy(QSizePolicy::Maximum,QSizePolicy::Fixed);
-        for(auto *b:{undoButton,redoButton,leftAlign,center,rightAlign})
-            b->setFixedWidth(std::max(36,b->fontMetrics().horizontalAdvance(b->text())+20));
+        const std::array<QPushButton*,5> iconButtons{undoButton,redoButton,leftAlign,center,rightAlign};
+        const std::array<EditorIcon,5> icons{EditorIcon::Undo,EditorIcon::Redo,EditorIcon::Left,EditorIcon::Center,EditorIcon::Right};
+        for(size_t i=0;i<iconButtons.size();++i){
+            auto *b=iconButtons[i];b->setText(QString());b->setIcon(editorIcon(icons[i]));b->setIconSize(QSize(20,20));b->setFixedWidth(36);
+        }
         font->setSizePolicy(QSizePolicy::Preferred,QSizePolicy::Fixed);
         auto *editorPane=new QWidget;editorPane->setObjectName("editorPane");
         auto *editorLayout=new QVBoxLayout(editorPane);editorLayout->setContentsMargins(0,0,0,0);editorLayout->setSpacing(4);
@@ -1020,10 +1107,10 @@ public:
         auto fmt=[this](const QTextCharFormat &f){applyCharacter(*editor_->document(),editor_->textCursor(),f);};
         connect(font,&QFontComboBox::currentFontChanged,this,[fmt](const QFont &f){QTextCharFormat c;c.setFontFamilies({f.family()});fmt(c);});
         connect(size,qOverload<int>(&QSpinBox::valueChanged),this,[fmt](int v){QTextCharFormat c;c.setProperty(QTextFormat::FontPixelSize,v);fmt(c);});
-        connect(bold,&QCheckBox::toggled,this,[fmt](bool v){QTextCharFormat c;c.setFontWeight(v?QFont::Bold:QFont::Normal);fmt(c);});
-        connect(italic,&QCheckBox::toggled,this,[fmt](bool v){QTextCharFormat f;f.setFontItalic(v);fmt(f);});
-        connect(underline,&QCheckBox::toggled,this,[fmt](bool v){QTextCharFormat f;f.setFontUnderline(v);fmt(f);});
-        connect(strike,&QCheckBox::toggled,this,[fmt](bool v){QTextCharFormat f;f.setFontStrikeOut(v);fmt(f);});
+        connect(bold,&QPushButton::toggled,this,[fmt](bool v){QTextCharFormat c;c.setFontWeight(v?QFont::Bold:QFont::Normal);fmt(c);});
+        connect(italic,&QPushButton::toggled,this,[fmt](bool v){QTextCharFormat f;f.setFontItalic(v);fmt(f);});
+        connect(underline,&QPushButton::toggled,this,[fmt](bool v){QTextCharFormat f;f.setFontUnderline(v);fmt(f);});
+        connect(strike,&QPushButton::toggled,this,[fmt](bool v){QTextCharFormat f;f.setFontStrikeOut(v);fmt(f);});
         connect(color,&QPushButton::clicked,this,[this]{openProductColor(0);});
         connect(shade,&QPushButton::clicked,this,[this]{openProductColor(1);});
         connect(clearShade,&QPushButton::clicked,this,[fmt]{QTextCharFormat f;f.setBackground(QBrush(Qt::NoBrush));fmt(f);});
@@ -2996,7 +3083,7 @@ private:
         const auto f=currentToolbarFormat();
         auto *font=findChild<QFontComboBox*>("font");auto *size=findChild<QSpinBox*>("size");
         auto *spacing=findChild<QDoubleSpinBox*>("spacing");auto *row=findChild<QDoubleSpinBox*>("row");
-        auto *bold=findChild<QCheckBox*>("bold");auto *italic=findChild<QCheckBox*>("italic");auto *underline=findChild<QCheckBox*>("underline");auto *strike=findChild<QCheckBox*>("strike");
+        auto *bold=findChild<QPushButton*>("bold");auto *italic=findChild<QPushButton*>("italic");auto *underline=findChild<QPushButton*>("underline");auto *strike=findChild<QPushButton*>("strike");
         auto *blank=findChild<QDoubleSpinBox*>("blank");
         const QSignalBlocker b0(font),b1(size),b2(spacing),b3(row),b4(bold),b5(italic),b6(underline),b7(strike),b8(blank);
         blank->setValue(blankFactor(*editor_->document()));
@@ -3637,7 +3724,7 @@ int Lab::integration(QTextStream &log){
     auto waitLayout=[&]{return until(settled,90000);};
     auto spin=[&](const char *name){return findChild<QDoubleSpinBox*>(QString::fromLatin1(name));};
     auto button=[&](const char *name){return findChild<QPushButton*>(QString::fromLatin1(name));};
-    auto toggle=[&](const char *name){return findChild<QCheckBox*>(QString::fromLatin1(name));};
+    auto toggle=[&](const char *name){return findChild<QAbstractButton*>(QString::fromLatin1(name));};
     auto select=[&](int lo,int hi){QTextCursor c(editor_->document());c.setPosition(lo);c.setPosition(hi,QTextCursor::KeepAnchor);editor_->setTextCursor(c);refreshToolbar();};
     auto fmtAt=[&](int i){QTextCursor c(editor_->document());c.setPosition(i);c.setPosition(i+1,QTextCursor::KeepAnchor);return c.charFormat();};
     auto key=[&](QEvent::Type type,int k,Qt::KeyboardModifiers mods=Qt::NoModifier){
@@ -3709,7 +3796,15 @@ int Lab::integration(QTextStream &log){
         auto *colorChrome=findChild<QWidget*>("colorActionToolbar");
         check(findChild<QWidget*>("editorPaneHeader")->isVisible()&&findChild<QWidget*>("previewPaneHeader")->isVisible()&&findChild<QWidget*>("transportBar")->isAncestorOf(play_)&&findChild<QWidget*>("seekBar")->isAncestorOf(timeline_),"A-R3 native workspace and transport grouping");
         check(headerChrome&&formatChrome&&colorChrome&&headerChrome->isVisible()&&formatChrome->isVisible()&&colorChrome->isVisible(),"A-R3 named native toolbar chrome");
-        check(headerChrome->isAncestorOf(button("output"))&&headerChrome->isAncestorOf(button("productSettings"))&&formatChrome->isAncestorOf(findChild<QCheckBox*>("bold"))&&formatChrome->isAncestorOf(findChild<QCheckBox*>("italic"))&&formatChrome->isAncestorOf(button("alignCenter")),"A-R3 actual file output and typography groups");
+        check(headerChrome->isAncestorOf(button("output"))&&headerChrome->isAncestorOf(button("productSettings"))&&formatChrome->isAncestorOf(findChild<QPushButton*>("bold"))&&formatChrome->isAncestorOf(findChild<QPushButton*>("italic"))&&formatChrome->isAncestorOf(button("alignCenter")),"A-R3 actual file output and typography groups");
+        for(const auto *name:{"bold","italic","underline","strike","alignLeft","alignCenter","alignRight"}){
+            auto *b=button(name);check(b&&b->isCheckable()&&!b->accessibleName().isEmpty(),"format button is independently checkable and accessible");
+        }
+        for(const auto *name:{"undoEdit","redoEdit","alignLeft","alignCenter","alignRight"}){
+            auto *b=button(name);check(b&&b->text().isEmpty()&&!b->icon().isNull(),"direction and alignment use explicit painted icons");
+        }
+        check(button("undoEdit")->icon().pixmap(20,20).toImage()!=button("redoEdit")->icon().pixmap(20,20).toImage(),"undo and redo icons differ");
+        log<<"UI_FORMAT_BUTTONS_PASS checkable=7 icons=5\n";log.flush();
         check(colorChrome->isAncestorOf(button("color"))&&colorChrome->isAncestorOf(button("shade"))&&colorChrome->isAncestorOf(button("clearShade"))&&colorChrome->isAncestorOf(button("background"))&&colorChrome->isAncestorOf(button("insertMarker")),"A-R3 color group retains all original functional controls");
         check(button("color")->isVisible()&&button("shade")->isVisible()&&button("clearShade")->isVisible()&&button("background")->isVisible()&&button("alignCenter")->accessibleName()==QStringLiteral("가운데 정렬")&&!button("output")->property("outputLive").toBool(),"A-R3 initial controls accessible and output idle");
         check(editorPane_->isAncestorOf(formatChrome)&&editorPane_->isAncestorOf(colorChrome)&&!previewPane_->isAncestorOf(formatChrome),"format controls confined to editor pane");
@@ -4114,7 +4209,7 @@ int Lab::integration(QTextStream &log){
         toggle("mirrorY")->setChecked(false);check(requireOutputPixels("horizontal flip"),"horizontal flip remains independent");
         toggle("mirror")->setChecked(false);check(requireOutputPixels("unflipped"),"both flips restore original coordinates");
         // New character styles: actual UI actions, same selection contract, no changes to other text.
-        select(0,4);toggle("italic")->setChecked(true);toggle("underline")->setChecked(true);toggle("strike")->setChecked(true);
+        select(0,4);for(const auto *name:{"italic","underline","strike"})if(!button(name)->isChecked())button(name)->click();
         QTextCharFormat highlight;highlight.setBackground(QColor("#20D040"));applyCharacter(*editor_->document(),editor_->textCursor(),highlight);
         check(waitLayout()&&renderReady(),"decorations and highlight publish to both surfaces");
         auto styled=fmtAt(0),plain=fmtAt(6);
@@ -4133,6 +4228,22 @@ int Lab::integration(QTextStream &log){
         {
             const auto savedFavorites=favoriteColors_;const auto savedColor=fmtAt(0).foreground().color();
             const auto savedOther=fmtAt(6).foreground().color();const auto savedCanvas=background_;
+            auto dragSample=[](QDialog *dialog,QWidget *target){
+                auto *sample=dialog->findChild<QWidget*>("colorSample");
+                if(!sample||!target)return false;
+                const QPoint start=sample->rect().center(),globalStart=sample->mapToGlobal(start);
+                const QPoint globalEnd=target->mapToGlobal(target->rect().center()),end=sample->mapFromGlobal(globalEnd);
+                QMouseEvent press(QEvent::MouseButtonPress,start,start,globalStart,Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
+                QMouseEvent move(QEvent::MouseMove,end,end,globalEnd,Qt::NoButton,Qt::LeftButton,Qt::NoModifier);
+                QMouseEvent release(QEvent::MouseButtonRelease,end,end,globalEnd,Qt::LeftButton,Qt::NoButton,Qt::NoModifier);
+                QCoreApplication::sendEvent(sample,&press);QCoreApplication::sendEvent(sample,&move);QCoreApplication::sendEvent(sample,&release);
+                return true;
+            };
+            auto slotsAre=[](QDialog *d,int count){
+                if(d->findChild<QComboBox*>("favoriteSlot")||d->findChild<QPushButton*>("assignFavorite"))return false;
+                for(int i=0;i<7;++i)if(bool(d->findChild<QPushButton*>(QString("pickerFavorite%1").arg(i)))!=(i<count))return false;
+                return true;
+            };
             select(0,4);const auto originalRev=revision_;bool staged=false;
             QTimer::singleShot(0,this,[&]{
                 auto *d=qobject_cast<QDialog*>(QApplication::activeModalWidget());if(!d||d->objectName()!="productColorDialog")return;
@@ -4141,8 +4252,9 @@ int Lab::integration(QTextStream &log){
                 auto *field=d->findChild<QWidget*>("colorField");const QPointF pt(field->width()*.7,field->height()*.4);
                 QMouseEvent press(QEvent::MouseButtonPress,pt,pt,field->mapToGlobal(pt.toPoint()),Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
                 QCoreApplication::sendEvent(field,&press);const bool dragged=pickerHex(hex->text()).isValid();
-                hex->setText("#1267AB");d->findChild<QPushButton*>("assignFavorite")->click();
-                staged=invalid&&dragged&&revision_==originalRev&&favoriteColors_==savedFavorites&&fmtAt(0).foreground().color()==savedColor;
+                hex->setText("#1267AB");auto *slot=d->findChild<QPushButton*>("pickerFavorite0");
+                const bool dropped=dragSample(d,slot)&&slot->toolTip().contains("#1267AB");
+                staged=invalid&&dragged&&dropped&&revision_==originalRev&&favoriteColors_==savedFavorites&&fmtAt(0).foreground().color()==savedColor;
                 d->findChild<QPushButton*>("colorCancel")->click();
             });
             button("color")->click();
@@ -4150,8 +4262,16 @@ int Lab::integration(QTextStream &log){
             bool slotsCorrect=false;
             QTimer::singleShot(0,this,[&]{
                 auto *d=qobject_cast<QDialog*>(QApplication::activeModalWidget());if(!d||d->objectName()!="productColorDialog")return;
-                auto *slot=d->findChild<QComboBox*>("favoriteSlot");slotsCorrect=slot&&slot->count()==6;
-                d->findChild<QLineEdit*>("colorHex")->setText("#1267AB");d->findChild<QPushButton*>("assignFavorite")->click();d->findChild<QPushButton*>("colorApply")->click();
+                auto *slot=d->findChild<QPushButton*>("pickerFavorite0");
+                auto *hex=d->findChild<QLineEdit*>("colorHex");
+                slotsCorrect=slotsAre(d,6);
+                if(slot){
+                    const auto was=slot->toolTip();
+                    hex->setText("#BAD");dragSample(d,slot);slotsCorrect=slotsCorrect&&slot->toolTip()==was;
+                    hex->setText("#1267AB");dragSample(d,d->findChild<QWidget*>("colorField"));
+                    slotsCorrect=slotsCorrect&&slot->toolTip()==was&&dragSample(d,slot)&&slot->toolTip().contains("#1267AB");
+                }
+                d->findChild<QPushButton*>("colorApply")->click();
             });
             button("color")->click();
             check(slotsCorrect&&favoriteColors_[0]==QColor("#1267AB")&&fmtAt(0).foreground().color()==QColor("#1267AB")&&fmtAt(6).foreground().color()==savedOther&&background_==savedCanvas,"picker applies one selected foreground and staged favorite");
@@ -4159,18 +4279,19 @@ int Lab::integration(QTextStream &log){
             select(0,4);button("foregroundFavorite0")->click();check(fmtAt(0).foreground().color()==QColor("#1267AB")&&fmtAt(6).foreground().color()==savedOther,"favorite applies with one click to selection");editor_->undo();
             bool shadeSlots=false;
             QTimer::singleShot(0,this,[&]{auto *d=qobject_cast<QDialog*>(QApplication::activeModalWidget());if(!d||d->objectName()!="productColorDialog")return;
-                auto *slot=d->findChild<QComboBox*>("favoriteSlot");shadeSlots=slot&&slot->count()==4;d->findChild<QLineEdit*>("colorHex")->setText("#345678");d->findChild<QPushButton*>("colorApply")->click();});
-            select(0,4);button("shade")->click();check(shadeSlots&&fmtAt(0).background().color()==QColor("#345678")&&fmtAt(0).foreground().color()==savedColor,"shade picker has four editable slots and changes shade only");
+                auto *slot=d->findChild<QPushButton*>("pickerFavorite3");d->findChild<QLineEdit*>("colorHex")->setText("#345678");
+                shadeSlots=slotsAre(d,4)&&slot&&dragSample(d,slot)&&slot->toolTip().contains("#345678");d->findChild<QPushButton*>("colorApply")->click();});
+            select(0,4);button("shade")->click();check(shadeSlots&&favoriteColors_[9]==QColor("#345678")&&favoriteColors_[0]==QColor("#1267AB")&&fmtAt(0).background().color()==QColor("#345678")&&fmtAt(0).foreground().color()==savedColor,"shade picker has four editable slots and changes shade only");
             select(0,4);button("clearShade")->click();check(fmtAt(0).background().style()==Qt::NoBrush&&fmtAt(0).foreground().color()==savedColor&&background_==savedCanvas&&button("clearShade")->accessibleName()==QStringLiteral("음영 없음"),"fixed no-shade button isolates shade");
             bool noBackgroundSlots=false;
             QTimer::singleShot(0,this,[&]{auto *d=qobject_cast<QDialog*>(QApplication::activeModalWidget());if(!d||d->objectName()!="productColorDialog")return;
-                noBackgroundSlots=!d->findChild<QComboBox*>("favoriteSlot");d->findChild<QLineEdit*>("colorHex")->setText("#102030");d->findChild<QPushButton*>("colorApply")->click();});
+                noBackgroundSlots=slotsAre(d,0);d->findChild<QLineEdit*>("colorHex")->setText("#102030");d->findChild<QPushButton*>("colorApply")->click();});
             button("background")->click();check(noBackgroundSlots&&background_==QColor("#102030")&&fmtAt(0).foreground().color()==savedColor,"background picker has no favorites and applies globally");editor_->undo();check(background_==savedCanvas,"background picker undo");
             QTemporaryDir cfg;check(cfg.isValid(),"favorite preference sandbox");
             {QSettings settings(cfg.filePath("colors.ini"),QSettings::IniFormat);check(readFavorites(settings)==defaultFavorites()&&writeFavorites(settings,favoriteColors_),"favorite preferences default and persisted");}
             {QSettings settings(cfg.filePath("colors.ini"),QSettings::IniFormat);check(readFavorites(settings)==favoriteColors_,"favorite preferences reload exact");settings.setValue("ColorFavoritesV1/rgb",QStringList{"invalid"});settings.sync();check(readFavorites(settings)==defaultFavorites(),"invalid favorite preferences fall back safely");}
             favoriteColors_=savedFavorites;refreshFavoriteButtons();check(waitLayout()&&renderReady(),"picker changes and undo publish real layout");
-            log<<"UI_COLOR_PICKER_PASS drag=1 hex=1 cancel=1 foreground=6 shade=4 fixed_none=1 background=1 undo=1 persistence=1\n";log.flush();
+            log<<"UI_COLOR_PICKER_PASS drag=1 favorite_drop=1 invalid_outside=1 hex=1 cancel=1 foreground=6 shade=4 fixed_none=1 background=1 undo=1 persistence=1\n";log.flush();
         }
         const auto bgRevision=revision_;const auto bgPosition=playback_.position();
         setPromptBackground(QColor("#224466"));
@@ -6160,6 +6281,7 @@ static void applyProductTheme(QApplication &app){
     app.setStyleSheet(QStringLiteral(R"QSS(
 QPushButton { background:#292d34; border:1px solid #414650; border-radius:5px; padding:5px 9px; }
 QPushButton:hover { background:#353c46; }
+QPushButton:pressed { background:#31465c; border-color:#83b8ec; }
 QPushButton:checked { background:#31465c; border-color:#6599c9; color:#e7f2ff; }
 QPushButton[primary="true"] { background:#326eb8; border-color:#528bd0; color:white; font-weight:600; }
 QPushButton#output[outputLive="true"] { background:#713a42; border-color:#ce7380; color:#ffffff; font-weight:600; }
@@ -6167,7 +6289,8 @@ QPushButton:disabled { background:#202329; color:#818895; border-color:#30343b; 
 QPushButton#output:disabled { background:#34313a; color:#b9b2bf; border-color:#605360; }
 QWidget#productHeader { background:#1b1e24; border:1px solid #343943; border-radius:5px; }
 QWidget#formatToolbar,QWidget#colorActionToolbar { background:#22252c; border:1px solid #343943; border-radius:5px; }
-QWidget#formatToolbar QCheckBox { spacing:4px; font-weight:600; }
+QWidget#formatToolbar QPushButton#bold,QWidget#formatToolbar QPushButton#italic,QWidget#formatToolbar QPushButton#underline,QWidget#formatToolbar QPushButton#strike,
+QWidget#formatToolbar QPushButton#undoEdit,QWidget#formatToolbar QPushButton#redoEdit,QWidget#formatToolbar QPushButton#alignLeft,QWidget#formatToolbar QPushButton#alignCenter,QWidget#formatToolbar QPushButton#alignRight { padding:4px 5px; }
 QLabel#alignmentStatus { color:#bac7d8; }
 QLabel#mixedFormat { color:#bac7d8; background:#191c22; border:1px solid #343943; border-radius:4px; }
 QLineEdit,QComboBox,QSpinBox,QDoubleSpinBox { background:#252930; border:1px solid #414650; border-radius:4px; padding:4px; }

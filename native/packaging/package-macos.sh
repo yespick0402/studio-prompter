@@ -27,7 +27,7 @@ cp native/packaging/{README_TEST.txt,THIRD_PARTY_NOTICES.txt} "$STAGE/"
 ditto qt-notices "$STAGE/QT_NOTICES"
 python3 native/packaging/package_checks.py manifest "$STAGE" mac-arm64 "$GITHUB_SHA"
 python3 native/packaging/package_checks.py verify "$STAGE"
-ZIP="$OUT/StudioPrompter-EngineLab-0.5.77-mac-arm64.zip"
+ZIP="$OUT/StudioPrompter-EngineLab-0.5.78-mac-arm64.zip"
 ditto -c -k "$STAGE" "$ZIP"
 ditto -x -k "$ZIP" "$VERIFY"
 python3 native/packaging/package_checks.py verify "$VERIFY"
@@ -48,6 +48,8 @@ set -e
 cat "$OUT/integration-report.txt"
 test "$rc" = 0
 grep -q "^INTEGRATION_PASS checks=" "$OUT/integration-report.txt"
+grep -q "^UI_FORMAT_BUTTONS_PASS checkable=7 icons=5$" "$OUT/integration-report.txt"
+grep -q "^UI_COLOR_PICKER_PASS drag=1 favorite_drop=1 invalid_outside=1 " "$OUT/integration-report.txt"
 echo PACKAGE_INTEGRATION_PASS
 
 for scale in 1.25 1.5; do
