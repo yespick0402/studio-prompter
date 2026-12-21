@@ -40,7 +40,8 @@ static bool validLocalShortcuts(const QJsonObject &o){
         }
         return true;
     };
-    return (validList(o.value("operator"),13)||validList(o.value("operator"),14))&&validList(o.value("edit"),11);
+    return (validList(o.value("operator"),13)||validList(o.value("operator"),14)||validList(o.value("operator"),18))&&
+        (validList(o.value("edit"),11)||validList(o.value("edit"),15));
 }
 bool Value::valid()const{
     if(!environment.valid()||!validLocalShortcuts(localShortcuts))return false;

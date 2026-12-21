@@ -1,4 +1,4 @@
-Studio Prompter PRO 2.0 — ENGINE LAB v0.5.78 (PHASE 08-05B)
+Studio Prompter PRO 2.0 — ENGINE LAB v0.5.79 (PHASE 08-05C)
 핵심 엔진 시험 전용. 실제 방송 및 업무 대본 사용 금지. 정식 배포 아님.
 Windows x64: ZIP 전체를 풀고 PrompterEngineLab.exe 실행. DLL과 platforms 폴더를 분리하지 마십시오. Qt/개발 환경 설치 불필요. Microsoft Visual C++ v14 x64 런타임이 없는 PC는 Microsoft 공식 재배포 패키지 설치 필요: https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist
 macOS: Apple Silicon, macOS 14.4 이상. ZIP 전체를 풀고 PrompterEngineLab.app 실행. ad-hoc 서명(Developer ID/공증 없음). Gatekeeper 경고가 발생할 수 있으며 시스템 보안 기능 전체 해제 금지.
@@ -179,3 +179,5 @@ PHASE08-05A-R1: preserve legacy F6 Undo through shared startup/preset migration;
 PHASE08-05A-R2: avoid redundant native output level writes, especially on normal OFF gather/fullscreen teardown path. Log gather position, elapsed, speed, mode, stall and target evidence. Unchanged timing/safety gate.
 
 PHASE 08-05B: HEX 우측 견본을 즐겨찾기 칸으로 끌어 놓고 적용. 취소 시 기존 색/즐겨찾기 유지. 글자색 6칸, 음영 4색+고정 없음(툴바), 배경 즐겨찾기 없음. 편집창 B/I/U/S 토글, 정렬 아이콘 및 좌/우 방향 되돌리기/다시 실행 아이콘. 자동 검증 후 사용자 확인. 서식 단축키·속도 2단계/0 유지 및 설정 통합은 다음 소단계.
+
+PHASE 08-05C: 굵게 Ctrl/Cmd+B, 기울임 Ctrl/Cmd+I, 밑줄 Ctrl/Cmd+U, 취소선 Ctrl/Cmd+Shift+X (사용자 지정 가능). 속도 1 기본 2, 속도 2 기본 5, 두 번째 감속/가속 기본 Shift+왼쪽/오른쪽. 보호 역방향 감속 및 +/- 버튼은 속도 1 조절량 사용. 재생 도중 속도 0은 움직임만 멈추고 회차 유지, 가속하면 자동 재개. 명시적 일시정지/안전 정지와 구별. 구형 설정을 읽되 기존 키 충돌 시 신규 기본 키만 미지정. 환경설정 내부 통합은 후속 단계.

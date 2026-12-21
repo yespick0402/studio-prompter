@@ -30,6 +30,12 @@ int main(int argc,char **argv){
         check(withKeys.valid()&&Value::fromJson(withKeys.json(),parsed)&&parsed.json()==withKeys.json(),"local shortcut structural roundtrip");
         auto withPin=withKeys;auto extended=operators;extended.insert(7,QStringLiteral("F6"));withPin.localShortcuts.insert("operator",extended);
         check(withPin.valid()&&Value::fromJson(withPin.json(),parsed)&&parsed.json()==withPin.json(),"extended operator shortcut table structural roundtrip");
+        auto newer=withPin;extended.append("Shift+Left");extended.append("unassigned");extended.append("2");extended.append("5");
+        auto extendedEdit=edits;extendedEdit.append("Ctrl+B");extendedEdit.append("Ctrl+I");extendedEdit.append("Ctrl+U");extendedEdit.append("unassigned");
+        newer.localShortcuts.insert("operator",extended);newer.localShortcuts.insert("edit",extendedEdit);
+        check(newer.valid()&&Value::fromJson(newer.json(),parsed)&&parsed.json()==newer.json(),"two speed steps and formatting shortcut structural roundtrip");
+        const auto newPortable=encodePortable(Entry{QStringLiteral("new local"),newer});
+        check(newPortable.ok()&&!newPortable.bytes.contains("localShortcuts")&&decodePortable(newPortable.bytes).ok(),"portable export still excludes expanded local keys");
         check(Value::fromJson(v.json(),parsed)&&parsed.localShortcuts.isEmpty()&&parsed.json()==v.json(),"legacy value without shortcut table unchanged");
         auto malformed=withKeys;malformed.localShortcuts.insert("platform","unknown");
         check(!malformed.valid(),"unknown shortcut platform refused");

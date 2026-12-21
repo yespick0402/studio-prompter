@@ -75,7 +75,12 @@ public:
             if(session)reading_.elapsedSeconds+=dt;
             ++stalls_;stopReverse();pause();return;
         }
-        if(mode_==Mode::Paused){if(session)reading_.elapsedSeconds+=dt;return;}
+        if(mode_==Mode::Paused||speed_==0){
+            // Zero during active playback is a stationary hold, not a pause:
+            // the same reading round continues to accrue wall time only.
+            if(session){reading_.elapsedSeconds+=dt;if(mode_!=Mode::Paused&&!countMotion)noteManualMove();}
+            return;
+        }
         beginReading();
         if(!countMotion)noteManualMove();
         const auto direction=mode_;
@@ -128,10 +133,12 @@ private:
     void applySpeed(double next){
         // Zero must be an actual stop, even when an odd speed crosses the boundary.
         if((speed_<0&&next>0)||(speed_>0&&next<0))next=0;
-        const bool wasReverse=mode_==Mode::Reverse||reverseRecovery_;
+        const bool wasReverse=mode_==Mode::Reverse;
         const bool pausedNegative=mode_==Mode::Paused&&speed_<0;
         speed_=next;
-        if(next==0){mode_=Mode::Paused;velocity_=0;reverseRecovery_=wasReverse;return;}
+        // Leave active direction/mode intact at zero and clear momentum now.
+        // Explicit pause clears the active state, including reverse recovery.
+        if(next==0){velocity_=0;reverseRecovery_=wasReverse;return;}
         if(next<0){if(pausedNegative)return;if(mode_!=Mode::Reverse)velocity_=0;mode_=Mode::Reverse;reverseRecovery_=true;beginReading();return;}
         if(wasReverse&&end_>0){mode_=Mode::Forward;velocity_=0;beginReading();}
         reverseRecovery_=false;
